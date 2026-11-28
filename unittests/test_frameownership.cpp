@@ -310,6 +310,30 @@ TEST_F(FrameOwnership, ClosingTheMainWindowQuitsOnceAndOwnedFramesStillGoOnce) {
     });
 }
 
+TEST_F(FrameOwnership, AClosedWindowIsGoneBeforeItsFrameOwnedControllerIsFreed) {
+    LoopThread loop;
+    loop.run([&]() {
+        auto* main = Application::instance().createFrame<Probe<Frame>>("main");
+        Application::instance().setFrame(main);
+        showHidden(*main);
+        main->rootView().addChild(new ProbeView("main view"));
+        auto* controller = new ProbeController(*main, "controller");
+        main->addComponent(controller);
+        controller->onBefore = [main]() {
+            EXPECT_EQ(main->frameHandle(), nullptr);
+            EXPECT_EQ(countOf("deleted main view"), 1u);
+        };
+        ::SendMessage(main->frameHandle(), WM_CLOSE, 0, 0);
+        EXPECT_EQ(countOf("deleted main view"), 1u);
+        EXPECT_EQ(countOf("before controller"), 0u) << "freed on a later turn, not inside WM_DESTROY";
+        takeQuit();
+    });
+    loop.run([&]() {
+        EXPECT_EQ(countOf("before controller"), 1u);
+        EXPECT_EQ(countOf("deleted controller"), 1u);
+    });
+}
+
 TEST_F(FrameOwnership, ASecondFrameClosingDoesNotQuit) {
     Frame main;
     Application::instance().setFrame(&main);

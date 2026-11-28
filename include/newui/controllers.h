@@ -74,8 +74,10 @@ namespace newui {
     // The other window events are forwarded the same way (frameShouldClose / frameWillClose / frameDidResize), so a subclass overrides what it
     // needs and never subscribes to the Frame itself.
     //
-    // The controller belongs to its frame: attach it with frame->addComponent(new T(*frame)) and the frame frees it, while the window
-    // still exists. It does not own the Frame. This is enforced when it loads: a controller its frame does not own asserts in debug
+    // The controller belongs to its frame: attach it with frame->addComponent(new T(*frame)) and the frame frees it. frame->free() does
+    // that while the window still exists; when the window is closed or destroyed first, the controller is freed afterwards, with the
+    // window and views already gone, so its beforeDestruction() and destructor must not read them (frameWillClose() still can).
+    // It does not own the Frame. This is enforced when it loads: a controller its frame does not own asserts in debug
     // builds, does not run frameDidLoad(), and reports it in loadError() (which quits the application when the window was being created).
     //
     // A controller made for a Frame whose window already exists is loaded by calling load() once it is attached to the frame; load() is a

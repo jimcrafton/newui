@@ -70,6 +70,99 @@ Or run the test binary directly:
 build\unittests\Debug\newui_tests.exe
 ```
 
+## Lifetime and ownership
+
+`Component` (views, models, controllers and frames) can own other components, after Delphi's
+`TComponent`. [demos/sketch](demos/sketch/main.cpp) is the reference example.
+
+### The rule
+
+An owned component is a heap object with one owner, and the owner frees it. Never `delete` it,
+hold it in a `unique_ptr` or put it on the stack.
+
+```cpp
+auto* frame = app.createFrame<newui::Frame>();         // the application owns the frame
+app.setFrame(frame);
+frame->addComponent(new MainController(*frame));       // the frame owns its controller
+
+// in MainController::frameDidLoad(), search_ being a ComponentRef<SearchController>:
+search_ = frame().rootView().createOwned<SearchController>(frame().rootView());
+```
+
+`createOwned<T>(args...)` makes and attaches in one step. `addComponent` takes an object that
+already exists, moving it from any previous owner. `removeComponent` hands it back without freeing.
+
+Ownership is opt-in: a component nothing owns, and that owns nothing, behaves as any other C++
+object. The exception is `FrameController`, which loads only when its frame owns it.
+
+Ownership is separate from the view tree. Destroying a view deletes the children nothing owns and
+only detaches the owned ones, so an owned view can move between parents, and between windows.
+
+A stack `Frame` still works while it owns nothing but its root view. One that owns more (a
+controller, a tool frame) must come from `createFrame`, or from `new` and be ended with `free()`.
+
+### Who owns what
+
+| Object | Owner |
+|---|---|
+| Main and other long-lived frames | the application (`createFrame`) |
+| A `FrameController` | its frame |
+| Controllers for a window's features | that window's root view |
+| Tool and popup frames | whatever opened them: a controller or a frame |
+
+A frame's component owner and its native owner window are separate: pass the latter to
+`initialize()`.
+
+### `free()` and `release()`
+
+- `free()` destroys the component now, with everything it owns, last added first.
+- `release()` marks it destroying and frees it on the next run-loop turn. Use it from inside the
+  component's own event handlers, or a frame's or its views'.
+
+Override `beforeDestruction()` to stop what would otherwise reach the object later: timers,
+background work, run-loop actions. It runs while the object is whole, after its `connections()`
+have been disconnected.
+
+### Close order
+
+When the user closes a window:
+
+1. `onClosing` (`FrameController::frameShouldClose`), which may veto. Nothing is freed on a veto.
+2. `FrameController::frameWillClose`: the window and views still exist.
+3. The window is destroyed. The root view frees what it owns, then tears down its views. Closing
+   the main frame also ends the run loop.
+4. An owned frame releases itself, freeing its controller. This happens on a later loop turn, or
+   when `Application::run()` ends: **the views are already gone.** (A `Dialog` stays until freed,
+   so its caller can read it.)
+
+`frame->free()` instead frees what the frame owns while the window exists, last added first, so
+owned tool frames and the controller go before the window and root view.
+
+`run()` frees the application's frames before it returns. Call `app.freeFrames()` on any path that
+creates frames and returns without calling `run()`. Anything a controller refers to but does not
+own, such as a document on the stack in `main`, must outlive the frame. A value needed after
+`run()` must be copied out first, for example in an `onFreeing()` listener.
+
+A `ToolFrame`'s close button only hides it and fires `onClosed`. To free it then, call `release()`
+from that handler.
+
+### Pointing at things you do not own
+
+| Use | For |
+|---|---|
+| `ComponentRef<T>` ([componentref.h](include/newui/componentref.h)) | a pointer that reads as null once its component starts being freed |
+| `connect(delegate, fn)`, inside a component | a subscription that ends when the component starts being freed |
+| `Connections` | the same for several subscriptions held by a non-component |
+| `ScopedConnection` | one subscription that ends with the variable holding it |
+| `Callback<R(Args...)>` ([callback.h](include/newui/callback.h)) | one listener that returns a value, unset once its owner goes |
+| `freeNotification(other)` | being told, through `notification()`, that another component is going |
+
+A plain `delegate += fn` lasts as long as the delegate does: use it only when what `fn` captures
+lives at least that long. A `ComponentRef` from an owned component to its owner reads as null
+while the owner is freeing it.
+
+Ownership calls belong to the UI thread.
+
 ## GUI automation (opt-in)
 
 `newui_automation` is a separate library that lets a test driver find named views and read state

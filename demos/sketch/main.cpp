@@ -107,34 +107,56 @@ int main(int argc, char** argv) {
     registerSketchReflection();
     const Options options = parseOptions(argc, argv);
 
-    newui::Frame frame;
+    // Ownership (see "Lifetime and ownership" in newui's README.md): the application owns the frame, the frame owns its root view
+    // and the window controller. app.run() frees them before it returns; every way out that skips run() calls freeFrames().
     newui::Application& app = newui::Application::instance();
     app.setName("sketch");
-    app.setFrame(&frame);
+    newui::Frame* frame = app.createFrame<newui::Frame>();
+    app.setFrame(frame);
 
     // Bundle::loadFrame() resolves "Resources/<frame name>.newui" next to the exe; CMake copies demos/sketch/Resources there after each build.
-    frame.setName("sketch");
-    if (!newui::Bundle::instance().loadFrame(frame)) {
+    frame->setName("sketch");
+    if (!newui::Bundle::instance().loadFrame(*frame)) {
         std::printf("sketch: could not load Resources/sketch.newui\n");
+        app.freeFrames();
         return 1;
     }
     if (options.checkNewDocument) {
-        return sketch::NewDocumentDialog::check() + sketch::TraceDialog::check();
+        const int failures = sketch::NewDocumentDialog::check() + sketch::TraceDialog::check();
+        app.freeFrames();
+        return failures;
     }
     if (options.check) {
-        return printLayouts(frame, options.checkDepth);
+        const int result = printLayouts(*frame, options.checkDepth);
+        app.freeFrames();
+        return result;
     }
 
-    // The model, then the controller that wires it to the views (it lives as long as the window does).
+    // The model, then the controller that wires it to the views. The model is not owned by the frame, so it must outlive it.
     sketch::SketchDocument document;
-    sketch::SketchWindowController window(frame, document);
+    auto* window = new sketch::SketchWindowController(*frame, document);
+    frame->addComponent(window);
     if (options.checkTools) {
-        return sketch::runToolChecks(window);
+        window->load();   // no native window in this run, so nothing else will load it
+        int failures = 1;
+        if (window->loadError().empty()) {
+            failures = sketch::runToolChecks(*window);
+        } else {
+            std::printf("sketch: %s\n", window->loadError().c_str());
+        }
+        app.freeFrames();
+        return failures;
     }
-    window.start(options.startupPath);
+    // The controller is freed before app.run() returns, so what is needed afterwards is read as it goes.
+    bool loadFailed = false;
+    window->onFreeing() += [&loadFailed, window](newui::Component&) {
+        loadFailed = !window->loadError().empty();
+        return newui::SyncReturn::Handled;
+    };
+    app.runLoop().post([window, path = options.startupPath]() { window->start(path); });   // runs once the window exists
 #ifdef SKETCH_GUI_AUTOMATION
     if (!options.automationPipe.empty()) {
-        newui::Automation::expose(frame.rootView());
+        newui::Automation::expose(frame->rootView());
         newui::Automation::start(options.automationPipe, app.runLoop());
     }
 #endif
@@ -142,5 +164,5 @@ int main(int argc, char** argv) {
 #ifdef SKETCH_GUI_AUTOMATION
     newui::Automation::stop();
 #endif
-    return 0;
+    return loadFailed ? 1 : 0;
 }
