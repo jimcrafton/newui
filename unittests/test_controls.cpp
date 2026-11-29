@@ -4624,8 +4624,9 @@ TEST(TextControlFontRuns, ItalicChangesTheDrawnGlyphs) {
 #include "newui/textstyle.h"
 
 namespace {
-    std::shared_ptr<TextStyleSheet> sampleSheet(const Color& keywordColor) {
-        auto sheet = std::make_shared<TextStyleSheet>();
+    // Made unowned when owner is null.
+    TextStyleSheet* sampleSheet(const Color& keywordColor, TestOwner* owner = nullptr) {
+        auto* sheet = owner != nullptr ? owner->make<TextStyleSheet>() : new TextStyleSheet();
         auto* keyword = new TextStyle("keyword");
         keyword->setBold(true);
         keyword->setColor(keywordColor);
@@ -4643,7 +4644,8 @@ namespace {
 }
 
 TEST(TextStyles, ExpandTurnsEachStyleIntoRunsAndDecorations) {
-    auto sheet = sampleSheet(Color(0.0f, 0.0f, 1.0f, 1.0f));
+    TestOwner owner;
+    auto* sheet = sampleSheet(Color(0.0f, 0.0f, 1.0f, 1.0f), &owner);
     text::ExpandedTextStyles out = text::expandTextStyles(*sheet, {
         { 0, 4, "keyword" }, { 5, 6, "comment" }, { 12, 3, "error" }, { 16, 2, "noSuchStyle" } });
 
@@ -4663,7 +4665,8 @@ TEST(TextStyles, ExpandTurnsEachStyleIntoRunsAndDecorations) {
 }
 
 TEST(TextStyles, ARangesAnnotationBecomesALineAnnotationInTheStylesColor) {
-    auto sheet = sampleSheet(Color(0.0f, 0.0f, 1.0f, 1.0f));
+    TestOwner owner;
+    auto* sheet = sampleSheet(Color(0.0f, 0.0f, 1.0f, 1.0f), &owner);
     text::TextStyleRange range;
     range.start = 12;
     range.length = 3;
@@ -4679,7 +4682,8 @@ TEST(TextStyles, ARangesAnnotationBecomesALineAnnotationInTheStylesColor) {
 }
 
 TEST(TextStyles, AStyleWithALineBackgroundTintsItsLineEvenWithoutAMessage) {
-    auto sheet = sampleSheet(Color(0.0f, 0.0f, 1.0f, 1.0f));
+    TestOwner owner;
+    auto* sheet = sampleSheet(Color(0.0f, 0.0f, 1.0f, 1.0f), &owner);
     sheet->style("error")->setLineBackgroundColor(Color(1.0f, 0.0f, 0.0f, 0.2f));
     text::ExpandedTextStyles out = text::expandTextStyles(*sheet, { { 12, 3, "error" }, { 0, 4, "keyword" } });
 
@@ -4707,12 +4711,11 @@ TEST(TextStyles, ATextControlStylesItsRangesAndRestylesWhenTheSheetChanges) {
 }
 
 TEST(TextStyles, AStyleFontSizeChangesTheLayout) {
-    auto sheet = std::make_shared<TextStyleSheet>();
-    auto* big = new TextStyle("big");
-    big->setFontSize(36.0f);
-    sheet->addStyle(big);
-
     TestOwner owner;
+    auto* sheet = owner.make<TextStyleSheet>();
+    auto* big = sheet->addStyle(new TextStyle("big"));
+    big->setFontSize(36.0f);
+
     auto& plain = *owner.make<TextControl>();
     plain.setBounds(Rect(0, 0, 400, 80));
     plain.setText(L"small BIG");
@@ -4733,15 +4736,20 @@ TEST(TextStyles, AStyleFontSizeChangesTheLayout) {
 }
 
 TEST(TextStyles, AStyleSheetSurvivesSaveAndLoad) {
-    auto sheet = sampleSheet(Color(0.0f, 0.0f, 1.0f, 1.0f));
+    TestOwner owner;
+    auto* sheet = sampleSheet(Color(0.0f, 0.0f, 1.0f, 1.0f), &owner);
     sheet->setName("lightTheme");
     reflection::ObjectWriter writer;
-    writer.write(sheet.get());
+    writer.write(sheet);
 
     reflection::ObjectReader reader;
     ASSERT_FALSE(json5::from_string(json5::to_string(writer.doc), reader.doc));
-    std::unique_ptr<TextStyleSheet> loaded(reader.readNew<TextStyleSheet>());
+    TextStyleSheet* loaded = reader.readNew<TextStyleSheet>();
     ASSERT_NE(loaded, nullptr);
+    owner.component().addComponent(loaded);
+    for (TextStyle* style : loaded->styles()) {
+        EXPECT_EQ(style->owner(), loaded);
+    }
     EXPECT_EQ(loaded->name(), "lightTheme");
     ASSERT_EQ(loaded->styles().size(), 3u);
     TextStyle* keyword = loaded->style("keyword");
@@ -4752,6 +4760,94 @@ TEST(TextStyles, AStyleSheetSurvivesSaveAndLoad) {
     ASSERT_NE(error, nullptr);
     EXPECT_EQ(error->decoration(), text::TextDecorationKind::Squiggle);
     EXPECT_TRUE(loaded->style("comment")->isItalic());
+}
+
+TEST(TextStyles, ASheetOwnsItsStyles) {
+    TestOwner owner;
+    auto* sheet = owner.make<TextStyleSheet>();
+    auto* style = new TextStyle("keyword");
+
+    EXPECT_EQ(sheet->addStyle(style), style);
+    EXPECT_EQ(style->owner(), sheet);
+    EXPECT_EQ(sheet->addStyle(style), style) << "adding it again changes nothing";
+    EXPECT_EQ(sheet->styles().size(), 1u);
+}
+
+TEST(TextStyles, RemovingAStyleGivesItUp) {
+    TestOwner owner;
+    auto* sheet = owner.make<TextStyleSheet>();
+    auto* style = sheet->addStyle(new TextStyle("keyword"));
+
+    sheet->removeStyle(style);
+
+    EXPECT_TRUE(sheet->styles().empty());
+    EXPECT_EQ(style->owner(), nullptr);
+    owner.component().addComponent(style);
+}
+
+TEST(TextStyles, AFreedStyleLeavesItsSheet) {
+    TestOwner owner;
+    auto* sheet = owner.make<TextStyleSheet>();
+    auto* style = sheet->addStyle(new TextStyle("keyword"));
+    sheet->addStyle(new TextStyle("comment"));
+
+    style->free();
+
+    ASSERT_EQ(sheet->styles().size(), 1u);
+    EXPECT_EQ(sheet->style("keyword"), nullptr);
+    EXPECT_NE(sheet->style("comment"), nullptr);
+}
+
+TEST(TextStyles, FreeingASheetFreesItsStyles) {
+    Watched<TextStyle> style;
+    {
+        TestOwner owner;
+        auto* sheet = owner.make<TextStyleSheet>();
+        style = sheet->addStyle(new TextStyle("keyword"));
+    }
+    EXPECT_FALSE(style);
+}
+
+TEST(TextStyles, ATextControlAdoptsAnUnownedSheetAndFreesItWhenReplaced) {
+    TestOwner owner;
+    auto& textControl = *owner.make<TextControl>();
+    Watched<TextStyleSheet> first(sampleSheet(Color(0.0f, 0.0f, 1.0f, 1.0f)));
+
+    textControl.setStyleSheet(first.get());
+    EXPECT_EQ(first->owner(), &textControl);
+
+    textControl.setStyleSheet(sampleSheet(Color(0.0f, 0.5f, 0.0f, 1.0f)));
+    EXPECT_FALSE(first);
+}
+
+TEST(TextStyles, ATextControlOnlyUsesASheetOwnedElsewhere) {
+    TestOwner owner;
+    auto* shared = sampleSheet(Color(0.0f, 0.0f, 1.0f, 1.0f), &owner);
+    Watched<TextStyleSheet> watched(shared);
+    {
+        TestOwner controls;
+        auto& one = *controls.make<TextControl>();
+        auto& two = *controls.make<TextControl>();
+        one.setStyleSheet(shared);
+        two.setStyleSheet(shared);
+        EXPECT_EQ(shared->owner(), &owner.component());
+
+        one.setStyleSheet(nullptr);
+        EXPECT_TRUE(watched) << "a sheet the control does not own is not freed when replaced";
+        EXPECT_EQ(two.styleSheet(), shared);
+    }
+    EXPECT_TRUE(watched) << "nor when the controls go";
+}
+
+TEST(TextStyles, ATextControlForgetsItsSheetWhenItIsTakenAway) {
+    TestOwner owner;
+    auto& textControl = *owner.make<TextControl>();
+    auto* sheet = sampleSheet(Color(0.0f, 0.0f, 1.0f, 1.0f));
+    textControl.setStyleSheet(sheet);
+
+    owner.component().addComponent(sheet);
+
+    EXPECT_EQ(textControl.styleSheet(), nullptr);
 }
 
 namespace {

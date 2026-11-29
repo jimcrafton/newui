@@ -2260,11 +2260,12 @@ namespace newui {
         // Styling by name instead of raw runs: ranges name TextStyles in the sheet, and are
         // expanded into color runs, font runs and decorations (text::expandTextStyles()), replacing
         // whatever those held. Swapping the sheet (a light/dark theme, say) restyles the same
-        // ranges; so does restyle() after editing a style in place. The sheet may be shared.
+        // ranges; so does restyle() after editing a style in place. An unowned sheet is adopted; one owned elsewhere is only
+        // used (its owner keeps it until this control is gone or set another); a replaced sheet this control owns is freed.
         //@reflect ignore=true
-        void setStyleSheet(std::shared_ptr<const TextStyleSheet> sheet) { styleSheet_ = std::move(sheet); restyle(); }
+        void setStyleSheet(TextStyleSheet* sheet);
         //@reflect ignore=true
-        const std::shared_ptr<const TextStyleSheet>& styleSheet() const { return styleSheet_; }
+        const TextStyleSheet* styleSheet() const { return styleSheet_; }
         //@reflect ignore=true
         void setStyledRanges(std::vector<text::TextStyleRange> ranges) { styledRanges_ = std::move(ranges); restyle(); }
         //@reflect ignore=true
@@ -2337,7 +2338,10 @@ namespace newui {
 
         TextController* controller_ = nullptr;
         Connection modelChangedConnection_;  // to controller_->model().onChanged; moved on a model or controller swap
-        std::shared_ptr<const TextStyleSheet> styleSheet_;
+        void notification(Component& component, Operation operation) override;
+        void freeOwnedComponent(Component& component) override;
+
+        TextStyleSheet* styleSheet_ = nullptr;
         std::vector<text::TextStyleRange> styledRanges_;
         text::TextRenderer renderer_;
         ThemedEditStyle* editStyle_ = nullptr;

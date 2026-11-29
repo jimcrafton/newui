@@ -132,9 +132,10 @@ int main(int argc, char** argv) {
         return result;
     }
 
-    // The model, then the controller that wires it to the views. The model is not owned by the frame, so it must outlive it.
-    sketch::SketchDocument document;
-    auto* window = new sketch::SketchWindowController(*frame, document);
+    // The model, then the controller that wires it to the views, both owned by the frame: it frees its views first, then the
+    // rest newest first, so the controller and the views are gone before the document.
+    auto* document = frame->createOwned<sketch::SketchDocument>();
+    auto* window = new sketch::SketchWindowController(*frame, *document);
     frame->addComponent(window);
     if (options.checkTools) {
         window->load();   // no native window in this run, so nothing else will load it

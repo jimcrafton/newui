@@ -520,6 +520,37 @@ TEST(TabControl, RemovingAPageFromThePagesAreaRemovesItsButton) {
     delete tabs;
 }
 
+namespace {
+
+// Records whether its owner was still a whole view when it was told it was going.
+class ButtonWatcher : public newui::Component {
+public:
+    explicit ButtonWatcher(bool& sawAView) : sawAView_(sawAView) {}
+
+protected:
+    void beforeDestruction() override { sawAView_ = dynamic_cast<newui::SubView*>(owner()) != nullptr; }
+
+private:
+    bool& sawAView_;
+};
+
+}  // namespace
+
+TEST(TabControl, ARemovedPagesButtonIsFreedWithItsOwnedComponentsFirst) {
+    auto* tabs = new newui::TabControl();
+    newui::SubView* a = tabs->addTab("A", MakePage("a"));
+    tabs->addTab("B", MakePage("b"));
+    bool sawAView = false;
+    tabs->tabButton(0)->createOwned<ButtonWatcher>(sawAView);
+
+    tabs->childViews()[1]->removeChild(a);
+
+    EXPECT_TRUE(sawAView);
+    EXPECT_EQ(tabs->tabCount(), 1u);
+    a->free();
+    tabs->free();
+}
+
 TEST(TabControl, ReorderingPagesReordersTheButtonsAndKeepsTheSameTabSelected) {
     auto* tabs = new newui::TabControl();
     newui::SubView* a = tabs->addTab("A", MakePage("a"));

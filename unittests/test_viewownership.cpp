@@ -394,6 +394,16 @@ TEST_F(ViewOwnership, AViewControllerStillDeletesAViewNothingOwns) {
     dispose(container);
 }
 
+TEST_F(ViewOwnership, AViewControllerFreesAViewNothingOwnsSoItsTeardownRuns) {
+    auto* container = new ProbeView("container");
+    {
+        OnePaneController controller;
+        controller.present(container);
+    }
+    EXPECT_EQ(g_events, (std::vector<std::string>{"before controlled", "destroyed controlled", "deleted controlled"}));
+    dispose(container);
+}
+
 TEST_F(ViewOwnership, AViewControllerLeavesAnOwnedViewToItsOwner) {
     Component* keeper = new Component();
     auto* container = new ProbeView("container");

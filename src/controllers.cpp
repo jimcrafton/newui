@@ -155,8 +155,7 @@ namespace newui
             }
             // An owned view is its owner's to free.
             if (view->owner() == nullptr) {
-                view->destroy();
-                delete view;
+                view->free();
             }
         }
     }

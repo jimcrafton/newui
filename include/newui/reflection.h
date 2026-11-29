@@ -1900,10 +1900,14 @@ namespace newui::reflection {
                             removeFn_(*static_cast<SourceT*>(instance), existing);
                         }
                         if (countFn_(*static_cast<SourceT*>(instance)) < countBefore && !detail::isOwnedComponent(existing)) {
-                            if constexpr (detail::has_destroy_method_v<PointeeT>) {
+                            if constexpr (std::is_base_of_v<newui::Component, PointeeT>) {
+                                existing->free();
+                            } else if constexpr (detail::has_destroy_method_v<PointeeT>) {
                                 existing->destroy();
+                                delete existing;
+                            } else {
+                                delete existing;
                             }
-                            delete existing;
                         }
                     }
                 }

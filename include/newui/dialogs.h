@@ -108,6 +108,10 @@ namespace newui {
     // safe. (Earlier the tree was freed synchronously inside WM_CLOSE -> WM_DESTROY, before
     // showModal() ever returned - every such read was a use-after-free.)
     //
+    // A modal dialog may be a stack value in the function that shows it: never free() it or give it an owner, and keep
+    // its state in a plain session object, not in components it owns (they are freed after a subclass's members are gone).
+    // A dialog that owns controllers or stays open without blocking is a heap object with an owner.
+    //
     // Single-show: once closed, its native window is torn down for good
     // (Frame itself has no way to recreate a destroyed window) - build a
     // new Dialog to show another one. Add content via rootView() any time

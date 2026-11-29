@@ -180,7 +180,7 @@ namespace newui {
         // subclass's version (its part of the object is already gone by
         // the time ~ViewController runs), so this only does the non-
         // virtual cleanup: detach view() from its container if still
-        // attached, then destroy()+delete it - unless a component owns it
+        // attached, then free() it - unless a component owns it
         // (it is then left to that owner), or it has been destroyed already.
         // Call dismiss() first for a clean lifecycle-callback-driven teardown.
         virtual ~ViewController();

@@ -21,6 +21,7 @@
 #include <typeindex>
 
 #include "testowner.h"
+#include "watched.h"
 
 // Bundle::resourcesDir() won't already exist under a fresh build's output
 // directory - tests that need an on-disk resource create/remove it
@@ -376,6 +377,7 @@ TEST_F(NewuiFileFixture, LoadFrameReplacesAChildWhoseTypeChangedAtTheSamePositio
     ASSERT_TRUE(newui::Bundle::instance().loadFrame(frame));
     ASSERT_EQ(frame.rootView().childViews().size(), 1u);
     ASSERT_EQ(std::type_index(typeid(*frame.rootView().childViews()[0])), std::type_index(typeid(newui::SubView)));
+    Watched<newui::SubView> stale(frame.rootView().childViews()[0]);
 
     writeFile("BundleTestFrameTypeSwap", R"({
         type: "Frame",
@@ -394,6 +396,7 @@ TEST_F(NewuiFileFixture, LoadFrameReplacesAChildWhoseTypeChangedAtTheSamePositio
     newui::SubView* replaced = frame.rootView().childViews()[0];
     EXPECT_EQ(std::type_index(typeid(*replaced)), std::type_index(typeid(newui::Button)));
     EXPECT_EQ(replaced->name(), "child1Button");
+    EXPECT_FALSE(stale);
 }
 
 TEST_F(NewuiFileFixture, LoadFrameFailsWithNoNameSet) {

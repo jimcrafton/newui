@@ -186,7 +186,7 @@ private:
 
     Component& frameOwner();
 
-    std::unique_ptr<Component> frameOwner_;
+    Component* frameOwner_ = nullptr;
     mutable std::mutex mutex_;
     std::string name_;
     Frame* frame_ = nullptr;

@@ -747,6 +747,21 @@ TEST_F(FrameOwnership, FreeFramesFreesNewestFirst) {
     EXPECT_TRUE(app.frames().empty());
 }
 
+TEST_F(FrameOwnership, TheApplicationOwnsFramesMadeAfterAllItsFramesWereFreed) {
+    Application& app = Application::instance();
+    app.createFrame<Probe<Frame>>("first");
+    app.freeFrames();
+    ASSERT_TRUE(app.frames().empty());
+
+    auto* second = app.createFrame<Probe<Frame>>("second");
+
+    ASSERT_EQ(app.frames().size(), 1u);
+    EXPECT_EQ(app.frames().front(), second);
+    EXPECT_NE(second->owner(), nullptr);
+    app.freeFrames();
+    EXPECT_EQ(countOf("deleted second"), 1u);
+}
+
 namespace {
 
 class OpenableDropDownList : public newui::DropDownList {

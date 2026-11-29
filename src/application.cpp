@@ -42,15 +42,19 @@ Application::Application() {
 
 Application::~Application() {
     // Frames still here (run() frees them) are left alone: this is static destruction, too late to tear windows down.
-    if (frameOwner_ != nullptr && frameOwner_->componentCount() > 0) {
-        frameOwner_.release();
+    if (frameOwner_ != nullptr && frameOwner_->componentCount() == 0) {
+        frameOwner_->free();
     }
+    frameOwner_ = nullptr;
 }
 
 Component& Application::frameOwner() {
     // A new one whenever it is empty, so that component ownership's thread is the one making the frames now.
     if (frameOwner_ == nullptr || frameOwner_->componentCount() == 0) {
-        frameOwner_ = std::make_unique<Component>();
+        if (frameOwner_ != nullptr) {
+            frameOwner_->free();
+        }
+        frameOwner_ = new Component();
     }
     return *frameOwner_;
 }

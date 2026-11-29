@@ -3783,6 +3783,33 @@ namespace newui {
         onContentSizeChanged(*this);
     }
 
+    void TextControl::setStyleSheet(TextStyleSheet* sheet) {
+        TextStyleSheet* const replaced = styleSheet_;
+        styleSheet_ = sheet;
+        if (sheet != nullptr && sheet != replaced && sheet->owner() == nullptr) {
+            addComponent(sheet);
+        }
+        if (replaced != nullptr && replaced != sheet && replaced->owner() == this) {
+            replaced->free();
+        }
+        restyle();
+    }
+
+    void TextControl::notification(Component& component, Operation operation) {
+        if (operation == Operation::Removing && &component == styleSheet_) {
+            styleSheet_ = nullptr;
+        }
+        Control::notification(component, operation);
+    }
+
+    // notification() is not called while this is being freed.
+    void TextControl::freeOwnedComponent(Component& component) {
+        if (&component == styleSheet_) {
+            styleSheet_ = nullptr;
+        }
+        Control::freeOwnedComponent(component);
+    }
+
     void TextControl::restyle() {
         if (styleSheet_ == nullptr) {
             return;
@@ -6190,10 +6217,7 @@ void TabControl::pageRemoved(std::size_t index) {
         return;
     }
 
-    SubView* button = buttons[index];
-    stripRow_->removeChild(button);
-    button->destroy();
-    delete button;
+    buttons[index]->free();
 
     for (std::size_t i = 0; i < buttons.size(); ++i) {
         static_cast<TabItemButtonView*>(buttons[i])->tabIndex = i;
