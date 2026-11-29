@@ -113,40 +113,40 @@ namespace sketch {
 
         // Fill / Stroke wells in the tool palette choose what the Color panel edits.
         if (auto* well = find<SubView>("fillWell")) {
-            well->onMouseDown += [this](View&, const Point&, std::uint32_t, std::uint32_t) {
+            connect(well->onMouseDown, [this](View&, const Point&, std::uint32_t, std::uint32_t) {
                 setTarget(Target::Fill);
                 return SyncReturn::Handled;
-            };
+            });
         }
         if (auto* well = find<SubView>("strokeWell")) {
-            well->onMouseDown += [this](View&, const Point&, std::uint32_t, std::uint32_t) {
+            connect(well->onMouseDown, [this](View&, const Point&, std::uint32_t, std::uint32_t) {
                 setTarget(Target::Stroke);
                 return SyncReturn::Handled;
-            };
+            });
         }
 
         // The "Fill / Stroke" text in the Color panel header toggles the target too (the wells sit at the very
         // bottom of the tool palette, which is easy to miss or to have clipped by a short window).
         if (auto* info = find<View>("colorPanelHeaderInfo")) {
-            info->onMouseDown += [this](View&, const Point&, std::uint32_t, std::uint32_t) {
+            connect(info->onMouseDown, [this](View&, const Point&, std::uint32_t, std::uint32_t) {
                 setTarget(target_ == Target::Fill ? Target::Stroke : Target::Fill);
                 return SyncReturn::Handled;
-            };
+            });
         }
 
         // Sliders: a drag is live while the button is down and one undo step on release. The four component
         // sliders change meaning and range with the color mode (see kLayouts) - refresh() sets them; alpha is 0..100.
         for (const char* name : kColorSliders) {
             if (auto* slider = find<Slider>(name)) {
-                slider->onMouseDown += [this](View&, const Point&, std::uint32_t, std::uint32_t) {
+                connect(slider->onMouseDown, [this](View&, const Point&, std::uint32_t, std::uint32_t) {
                     beginDrag();
                     return SyncReturn::Ignored;  // the slider still needs the press
-                };
-                slider->onMouseUp += [this](View&, const Point&, std::uint32_t, std::uint32_t) {
+                });
+                connect(slider->onMouseUp, [this](View&, const Point&, std::uint32_t, std::uint32_t) {
                     endDrag();
                     return SyncReturn::Ignored;
-                };
-                slider->onValueChanged += [this, name](Slider& changed) {
+                });
+                connect(slider->onValueChanged, [this, name](Slider& changed) {
                     if (updating_) {
                         return SyncReturn::Ignored;
                     }
@@ -157,11 +157,11 @@ namespace sketch {
                     }
                     applySlidersAsColor();
                     return SyncReturn::Handled;
-                };
+                });
             }
             // Typing a number in the value box moves the slider (and so applies the color).
             if (auto* field = find<TextField>((std::string(name) + "Value").c_str())) {
-                field->onReturnPressed += [this, name](TextField& typed) {
+                connect(field->onReturnPressed, [this, name](TextField& typed) {
                     double number = 0.0;
                     if (auto* slider = find<Slider>(name)) {
                         if (leadingNumber(typed.text(), number)) {
@@ -171,20 +171,20 @@ namespace sketch {
                         }
                     }
                     return SyncReturn::Handled;
-                };
+                });
             }
         }
 
         if (auto* opacity = find<Slider>("opacitySlider")) {
-            opacity->onMouseDown += [this](View&, const Point&, std::uint32_t, std::uint32_t) {
+            connect(opacity->onMouseDown, [this](View&, const Point&, std::uint32_t, std::uint32_t) {
                 beginDrag();
                 return SyncReturn::Ignored;
-            };
-            opacity->onMouseUp += [this](View&, const Point&, std::uint32_t, std::uint32_t) {
+            });
+            connect(opacity->onMouseUp, [this](View&, const Point&, std::uint32_t, std::uint32_t) {
                 endDrag();
                 return SyncReturn::Ignored;
-            };
-            opacity->onValueChanged += [this](Slider& changed) {
+            });
+            connect(opacity->onValueChanged, [this](Slider& changed) {
                 if (updating_) {
                     return SyncReturn::Ignored;
                 }
@@ -195,10 +195,10 @@ namespace sketch {
                 }
                 applyOpacity();
                 return SyncReturn::Handled;
-            };
+            });
         }
         if (auto* field = find<TextField>("opacitySliderValue")) {
-            field->onReturnPressed += [this](TextField& typed) {
+            connect(field->onReturnPressed, [this](TextField& typed) {
                 double number = 0.0;
                 if (auto* slider = find<Slider>("opacitySlider")) {
                     if (leadingNumber(typed.text(), number)) {
@@ -208,34 +208,34 @@ namespace sketch {
                     }
                 }
                 return SyncReturn::Handled;
-            };
+            });
         }
 
         if (auto* hex = find<TextField>("hexField")) {
-            hex->onReturnPressed += [this](TextField&) {
+            connect(hex->onReturnPressed, [this](TextField&) {
                 applyHex();
                 return SyncReturn::Handled;
-            };
-            hex->onLostFocus += [this](View&) {
+            });
+            connect(hex->onLostFocus, [this](View&) {
                 applyHex();
                 return SyncReturn::Handled;
-            };
+            });
         }
         if (auto* weight = find<TextField>("strokeWeightField")) {
-            weight->onReturnPressed += [this](TextField&) {
+            connect(weight->onReturnPressed, [this](TextField&) {
                 applyStrokeWeight();
                 return SyncReturn::Handled;
-            };
-            weight->onLostFocus += [this](View&) {
+            });
+            connect(weight->onLostFocus, [this](View&) {
                 applyStrokeWeight();
                 return SyncReturn::Handled;
-            };
+            });
         }
 
         // Cap and join are radio groups of toggle buttons: checking one applies it, unchecking the active one snaps back.
         auto wireOption = [this](const char* name, std::function<void(StrokeOptions&)> set, const char* what) {
             if (auto* button = find<ToolbarButton>(name)) {
-                button->onCheckedChanged += [this, set, what](ToolbarButton& changed) {
+                connect(button->onCheckedChanged, [this, set, what](ToolbarButton& changed) {
                     if (updating_) {
                         return SyncReturn::Ignored;
                     }
@@ -244,7 +244,7 @@ namespace sketch {
                     }
                     refresh();
                     return SyncReturn::Handled;
-                };
+                });
             }
         };
         wireOption("capButtButton", [](StrokeOptions& o) { o.cap = StrokeCap::Butt; }, "Butt Cap");
@@ -260,7 +260,7 @@ namespace sketch {
         // Arrows: the heads on the ends of an open path, and their size.
         for (bool atEnd : {false, true}) {
             if (auto* combo = find<DropDownList>(atEnd ? "arrowEndCombo" : "arrowStartCombo")) {
-                combo->onSelectionChanged += [this, atEnd](DropDownList& changed) {
+                connect(combo->onSelectionChanged, [this, atEnd](DropDownList& changed) {
                     std::optional<std::size_t> index = changed.selectedIndex();
                     if (updating_ || !index.has_value()) {
                         return SyncReturn::Ignored;
@@ -268,70 +268,70 @@ namespace sketch {
                     const ArrowStyle style = *index < 4 ? ArrowStyle(*index) : ArrowStyle::None;
                     applyStrokeOptions([atEnd, style](StrokeOptions& o) { (atEnd ? o.arrowEnd : o.arrowStart) = style; }, atEnd ? "End Arrow" : "Start Arrow");
                     return SyncReturn::Handled;
-                };
+                });
             }
         }
         if (auto* scale = find<TextField>("arrowScaleField")) {
-            scale->onReturnPressed += [this](TextField&) {
+            connect(scale->onReturnPressed, [this](TextField&) {
                 applyArrowScale();
                 return SyncReturn::Handled;
-            };
-            scale->onLostFocus += [this](View&) {
+            });
+            connect(scale->onLostFocus, [this](View&) {
                 applyArrowScale();
                 return SyncReturn::Handled;
-            };
+            });
         }
         // Width profiles: presets for the variable-width stroke (the Width tool edits the points by hand).
         wireOption("profileUniformButton", [](StrokeOptions& o) { o.widths.clear(); }, "Uniform Width");
         wireOption("profileTaperButton", [](StrokeOptions& o) { o.widths = taperProfile(); }, "Taper Width");
         wireOption("profileBulgeButton", [](StrokeOptions& o) { o.widths = bulgeProfile(); }, "Bulge Width");
         if (auto* miter = find<TextField>("miterLimitField")) {
-            miter->onReturnPressed += [this](TextField&) {
+            connect(miter->onReturnPressed, [this](TextField&) {
                 applyMiterLimit();
                 return SyncReturn::Handled;
-            };
-            miter->onLostFocus += [this](View&) {
+            });
+            connect(miter->onLostFocus, [this](View&) {
                 applyMiterLimit();
                 return SyncReturn::Handled;
-            };
+            });
         }
 
         // Dashes: the toggle turns the pattern on (from the four fields, 12/6 when blank); editing a field re-applies it.
         if (auto* toggle = find<Toggle>("dashedToggle")) {
-            toggle->onCheckedChanged += [this](Toggle&) {
+            connect(toggle->onCheckedChanged, [this](Toggle&) {
                 applyDashes();
                 return SyncReturn::Handled;
-            };
+            });
         }
         for (const char* name : {"dashField", "gapField", "dash2Field", "gap2Field"}) {
             if (auto* field = find<TextField>(name)) {
-                field->onReturnPressed += [this](TextField&) {
+                connect(field->onReturnPressed, [this](TextField&) {
                     applyDashes();
                     return SyncReturn::Handled;
-                };
-                field->onLostFocus += [this](View&) {
+                });
+                connect(field->onLostFocus, [this](View&) {
                     applyDashes();
                     return SyncReturn::Handled;
-                };
+                });
             }
         }
 
         // Appearance stack: choose a row, then add / duplicate / delete / reorder / hide / clear.
         if (auto* stack = find<ListView>("appearanceStack")) {
-            stack->onSelectionChanged += [this](ListView& list) {
+            connect(stack->onSelectionChanged, [this](ListView& list) {
                 std::optional<std::size_t> row = list.selectedIndex();
                 if (!updating_ && row.has_value()) {
                     stackRowChosen(*row);
                 }
                 return SyncReturn::Handled;
-            };
+            });
         }
         auto onTool = [this](const char* name, std::function<void()> action) {
             if (auto* button = find<Control>(name)) {
-                button->onClick += [action](Control&) {
+                connect(button->onClick, [action](Control&) {
                     action();
                     return SyncReturn::Handled;
-                };
+                });
             }
         };
         onTool("newEffectButton", [this]() { showEffectMenu(); });
@@ -348,18 +348,18 @@ namespace sketch {
                 {"effectSizeField", EffectField::Size}, {"effectColorField", EffectField::Color}}) {
             if (auto* edit = find<TextField>(name)) {
                 EffectField which = field;
-                edit->onReturnPressed += [this, which](TextField&) {
+                connect(edit->onReturnPressed, [this, which](TextField&) {
                     applyEffectField(which);
                     return SyncReturn::Handled;
-                };
-                edit->onLostFocus += [this, which](View&) {
+                });
+                connect(edit->onLostFocus, [this, which](View&) {
                     applyEffectField(which);
                     return SyncReturn::Handled;
-                };
+                });
             }
         }
         if (auto* eye = find<ToolbarButton>("itemVisibleButton")) {
-            eye->onCheckedChanged += [this](ToolbarButton& changed) {
+            connect(eye->onCheckedChanged, [this](ToolbarButton& changed) {
                 if (updating_ || baseRowSelected_ || document_.selection().empty()) {
                     return SyncReturn::Ignored;
                 }
@@ -367,14 +367,14 @@ namespace sketch {
                 AppearanceKind kind = targetKind();
                 edit(visible ? "Show Item" : "Hide Item", [this, kind, visible]() { document_.setSelectionItemVisible(kind, visible); }, []() {});
                 return SyncReturn::Handled;
-            };
+            });
         }
 
         if (auto* styles = find<SwatchGrid>("graphicStyleGrid")) {
-            styles->onSwatchPicked += [this](SwatchGrid&) {
+            connect(styles->onSwatchPicked, [this](SwatchGrid&) {
                 styleTilePicked();
                 return SyncReturn::Handled;
-            };
+            });
         }
         onTool("newGraphicStyleButton", [this]() {
             if (document_.addGraphicStyleFromSelection()) {
@@ -405,7 +405,7 @@ namespace sketch {
             refreshSwatches();
         });
         if (auto* swatches = find<SwatchGrid>("swatchGrid")) {
-            swatches->onSwatchPicked += [this](SwatchGrid& grid) {
+            connect(swatches->onSwatchPicked, [this](SwatchGrid& grid) {
                 std::size_t index = grid.selectedIndex();
                 if (index < grid.swatches().size()) {
                     try {
@@ -416,14 +416,14 @@ namespace sketch {
                     }
                 }
                 return SyncReturn::Handled;
-            };
+            });
         }
 
         // Fill type: none / solid / linear / radial. Switching between kinds keeps what it can (a gradient's
         // selected stop becomes the solid color, a solid becomes the gradient's first stop).
         auto wireType = [this](const char* name, int kind) {
             if (auto* button = find<ToolbarButton>(name)) {
-                button->onCheckedChanged += [this, kind](ToolbarButton& changed) {
+                connect(button->onCheckedChanged, [this, kind](ToolbarButton& changed) {
                     if (updating_) {
                         return SyncReturn::Ignored;
                     }
@@ -442,7 +442,7 @@ namespace sketch {
                     }
                     refresh();
                     return SyncReturn::Handled;
-                };
+                });
             }
         };
         wireType("fillNoneButton", 0);
@@ -452,21 +452,21 @@ namespace sketch {
 
         // The gradient bar: click/drag stops. Dragging is live and one undo step on release, like a slider.
         if (auto* bar = find<GradientBar>("gradientBar")) {
-            bar->onMouseDown += [this](View&, const Point&, std::uint32_t, std::uint32_t) {
+            connect(bar->onMouseDown, [this](View&, const Point&, std::uint32_t, std::uint32_t) {
                 beginDrag();
                 return SyncReturn::Ignored;
-            };
-            bar->onMouseUp += [this](View&, const Point&, std::uint32_t, std::uint32_t) {
+            });
+            connect(bar->onMouseUp, [this](View&, const Point&, std::uint32_t, std::uint32_t) {
                 endDrag();
                 return SyncReturn::Ignored;
-            };
-            bar->onStopSelected += [this](GradientBar& changed) {
+            });
+            connect(bar->onStopSelected, [this](GradientBar& changed) {
                 selectedStop_ = changed.selectedStop();
                 refresh();
                 onStopSelected(*this);
                 return SyncReturn::Handled;
-            };
-            bar->onStopsEdited += [this](GradientBar& changed) {
+            });
+            connect(bar->onStopsEdited, [this](GradientBar& changed) {
                 SketchPaint paint = targetPaint();
                 if (!paint.isGradient()) {
                     refresh();  // the bar only edits a gradient paint
@@ -480,26 +480,26 @@ namespace sketch {
                 selectedStop_ = changed.selectedStop();
                 applyGradient(gradient, paint.kind(), "Edit Gradient");
                 return SyncReturn::Handled;
-            };
+            });
         }
         for (const char* name : {"stopOffsetField", "gradientAngleField"}) {
             if (auto* field = find<TextField>(name)) {
-                field->onReturnPressed += [this](TextField&) {
+                connect(field->onReturnPressed, [this](TextField&) {
                     applyGradientFields();
                     return SyncReturn::Handled;
-                };
-                field->onLostFocus += [this](View&) {
+                });
+                connect(field->onLostFocus, [this](View&) {
                     applyGradientFields();
                     return SyncReturn::Handled;
-                };
+                });
             }
         }
         auto wireButton = [this](const char* name, std::function<void()> action) {
             if (auto* button = find<ToolbarButton>(name)) {
-                button->onClick += [action](Control&) {
+                connect(button->onClick, [action](Control&) {
                     action();
                     return SyncReturn::Handled;
-                };
+                });
             }
         };
         wireButton("addStopButton", [this]() {
@@ -550,7 +550,7 @@ namespace sketch {
             refresh();
         });
         if (auto* spread = find<DropDownList>("spreadCombo")) {
-            spread->onSelectionChanged += [this](DropDownList& combo) {
+            connect(spread->onSelectionChanged, [this](DropDownList& combo) {
                 SketchPaint paint = targetPaint();
                 std::optional<std::size_t> index = combo.selectedIndex();
                 if (updating_ || !paint.isGradient() || !index.has_value()) {
@@ -562,24 +562,24 @@ namespace sketch {
                     applyGradient(gradient, paint.kind(), "Gradient Spread");
                 }
                 return SyncReturn::Handled;
-            };
+            });
         }
 
         // Blend mode of the selected objects (the Appearance panel's list; it follows the list's order).
         if (auto* blend = find<DropDownList>("blendModeCombo")) {
-            blend->onSelectionChanged += [this](DropDownList& combo) {
+            connect(blend->onSelectionChanged, [this](DropDownList& combo) {
                 std::optional<std::size_t> index = combo.selectedIndex();
                 if (updating_ || !index.has_value() || document_.selection().empty()) {
                     return SyncReturn::Ignored;
                 }
                 applyBlendMode(*index);
                 return SyncReturn::Handled;
-            };
+            });
         }
 
         // Apply: across the object (default) or, for a stroke, along its length.
         if (auto* apply = find<DropDownList>("gradientApplyCombo")) {
-            apply->onSelectionChanged += [this](DropDownList& combo) {
+            connect(apply->onSelectionChanged, [this](DropDownList& combo) {
                 SketchPaint paint = targetPaint();
                 std::optional<std::size_t> index = combo.selectedIndex();
                 if (updating_ || !paint.isGradient() || !index.has_value()) {
@@ -591,13 +591,13 @@ namespace sketch {
                     applyGradient(gradient, paint.kind(), "Gradient Along Stroke");
                 }
                 return SyncReturn::Handled;
-            };
+            });
         }
 
         // The color-mode control shows the space of the color being edited; clicking another converts that
         // color into it (one undo step). With no paint there is nothing to convert, so it just snaps back.
         if (auto* mode = find<SegmentedControl>("colorModeControl")) {
-            mode->onSelectionChanged += [this](SegmentedControl& changed) {
+            connect(mode->onSelectionChanged, [this](SegmentedControl& changed) {
                 if (updating_) {
                     return SyncReturn::Ignored;
                 }
@@ -611,19 +611,19 @@ namespace sketch {
                 }
                 refresh();
                 return SyncReturn::Handled;
-            };
+            });
         }
 
-        document_.onSelectionChanged += [this](SketchDocument&) {
+        connect(document_.onSelectionChanged, [this](SketchDocument&) {
             refresh();
             return SyncReturn::Handled;
-        };
-        document_.onChanged += [this](SketchDocument&) {
+        });
+        connect(document_.onChanged, [this](SketchDocument&) {
             if (!dragging_) {
                 refresh();
             }
             return SyncReturn::Handled;
-        };
+        });
         // Dragging a caption scrubs its number. The plain step is the unit; Shift makes it a tenth, Ctrl+Shift a hundredth.
         bindScrub("strokeWeightLabel", "strokeWeightField", 0.5, 0.0, 1000.0);
         bindScrub("miterLimitLabel", "miterLimitField", 1.0, 1.0, 500.0);
@@ -663,7 +663,7 @@ namespace sketch {
             }
         };
         callbacks.end = [this](bool) { endDrag(); };
-        NumberScrubber::attach(*label, unit, minimum, maximum, std::move(callbacks));
+        NumberScrubber::attach(connections(), *label, unit, minimum, maximum, std::move(callbacks));
     }
 
     namespace {
@@ -743,9 +743,9 @@ namespace sketch {
         }
         auto* model = dynamic_cast<StringListModel*>(list->model());
         if (model == nullptr || model->items() != rows) {
-            auto fresh = std::make_unique<StringListModel>();
+            auto* fresh = new StringListModel();
             fresh->items() = rows;
-            list->setModel(std::move(fresh));
+            list->setModel(fresh);
         }
         if (first == nullptr) {
             list->clearSelection();
@@ -1346,7 +1346,7 @@ namespace sketch {
             return;
         }
         // A throwaway menu: the parent item only holds the children the popup is built from.
-        MenuItem menu;
+        MenuItem* menu = createOwned<MenuItem>();
         static const EffectKind kKinds[] = {EffectKind::DropShadow, EffectKind::OuterGlow, EffectKind::InnerShadow, EffectKind::GaussianBlur,
             EffectKind::RoundCorners, EffectKind::OffsetPath, EffectKind::Roughen};
         for (EffectKind kind : kKinds) {
@@ -1355,12 +1355,13 @@ namespace sketch {
                 addEffect(kind);
                 return SyncReturn::Handled;
             };
-            menu.addChild(item);
+            menu->addChild(item);
         }
         POINT cursor{0, 0};
         ::GetCursorPos(&cursor);
         ContextMenu popup;
-        popup.show(root_.windowHandle(), menu, cursor.x, cursor.y);
+        popup.show(root_.windowHandle(), *menu, cursor.x, cursor.y);
+        menu->free();
     }
 
     void StylePanel::refreshEffectOptions(const SketchObject* first) {

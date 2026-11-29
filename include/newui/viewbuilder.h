@@ -11,9 +11,8 @@ namespace newui {
 // reflection::ClassBuilder<T>'s chainable-setter shape (reflection.h), but
 // builds a real live instance instead of registering reflection metadata.
 //
-// View/SubView are heap-only, parent-owned-by-raw-pointer (see View's own
-// class comment: a parent's childViews_ delete()s them in its destructor).
-// ViewBuilder doesn't change that convention - build() just hands back the
+// View/SubView are heap-only: a child view goes with its parent, any other
+// view with its owner. build() just hands back the
 // ViewT* built so far, unattached to anything until addChild() runs on it
 // (child<ChildT>() below does that automatically for a nested build).
 //
@@ -143,9 +142,8 @@ public:
 
     // Hands back the built ViewT* - still unattached to any parent unless
     // this builder was itself reached via child<ViewT>() above. Ownership
-    // follows the same raw-pointer convention as the rest of newui: from
-    // here, whatever addChild()s it (or, at the root, whatever explicitly
-    // delete()s it) owns it.
+    // follows the same convention as the rest of newui: from here, it is a
+    // child of whatever addChild()s it, or owned by whatever addComponent()s it.
     ViewT* build() { return view_; }
 
     // Implicit conversion, for a call site that just wants the pointer

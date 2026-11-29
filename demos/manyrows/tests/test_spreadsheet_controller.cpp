@@ -16,15 +16,14 @@ namespace {
     struct Fixture {
         TimedTableView* view = new TimedTableView();
         ManyRowsModel* model = nullptr;
-        std::unique_ptr<SpreadsheetController> controller;
+        SpreadsheetController* controller = nullptr;   // owned by the view, freed first as it is destroyed
         int edited = 0;
         int viewChanged = 0;
         int history = 0;
 
         Fixture(bool generated = false) {
             view->setBounds(newui::Rect(0, 0, 600, 300));
-            auto owned = std::make_unique<ManyRowsModel>(generated ? 1000000u : 0u);
-            model = owned.get();
+            model = new ManyRowsModel(generated ? 1000000u : 0u);
             if (!generated) {
                 model->beginLoad(3, {"Name", "Qty", "Day"});
                 model->appendRow({"bob", "10", "2024-03-01"});
@@ -34,8 +33,8 @@ namespace {
                 model->appendRow({"Eve", "2", "2024-05-05"});
                 model->endLoad();
             }
-            view->setModel(std::move(owned));
-            controller = std::make_unique<SpreadsheetController>(*view, *model);
+            view->setModel(model);
+            controller = view->createOwned<SpreadsheetController>(*view, *model);
             controller->onEdited += [this](SpreadsheetController&) {
                 ++edited;
                 return newui::SyncReturn::Handled;
@@ -51,7 +50,6 @@ namespace {
         }
 
         ~Fixture() {
-            controller.reset();   // it registered handlers on the view: it goes first
             view->destroy();
             delete view;
         }
@@ -291,7 +289,35 @@ TEST(SpreadsheetController, TheFormulaBarFollowsTheSelectionAndCommits) {
     EXPECT_EQ(f.view->activeColumn(), 2u);
     EXPECT_EQ(nameBox->text(), L"C3");
 
-    f.controller.reset();
+    f.controller->free();
+    f.controller = nullptr;
+    nameBox->destroy();
+    formula->destroy();
+    delete nameBox;
+    delete formula;
+}
+
+TEST(SpreadsheetController, FreedItsHandlersOnTheTableTheModelAndTheFormulaBarEnd) {
+    Fixture f;
+    auto* nameBox = new newui::TextField();
+    auto* formula = new newui::TextField();
+    f.controller->setFormulaBar(nameBox, formula);
+    f.view->setActiveCell(1, 1);
+    const std::size_t owned = f.view->componentCount();
+    f.controller->free();
+    f.controller = nullptr;
+    EXPECT_EQ(f.view->componentCount(), owned - 1);
+
+    f.key(newui::vkDelete);   // was the controller's "clear the selection"
+    EXPECT_EQ(f.model->cellText(1, 1), "2");
+    f.view->setActiveCell(2, 2);   // the name box no longer follows the selection
+    EXPECT_EQ(nameBox->text(), L"B2");
+    f.model->makeBlank(2, 2);   // the model's onChanged no longer reaches it
+    formula->setText(L"99");
+    formula->onReturnPressed(*formula);
+    EXPECT_EQ(f.model->cellText(1, 1), "");
+    EXPECT_EQ(f.edited, 0);
+
     nameBox->destroy();
     formula->destroy();
     delete nameBox;

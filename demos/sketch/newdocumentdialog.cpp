@@ -228,11 +228,11 @@ namespace sketch {
                 updating_ = true;
                 rows_ = NewDocumentModel::presetsIn(category);
                 if (list_ != nullptr) {
-                    auto items = std::make_unique<StringListModel>();
+                    auto* items = new StringListModel();
                     for (std::size_t index : rows_) {
                         items->addItem(NewDocumentModel::rowText(NewDocumentModel::presets()[index]));
                     }
-                    list_->setModel(std::move(items));
+                    list_->setModel(items);
                     if (!rows_.empty()) {
                         list_->setSelectedIndex(std::size_t(0));
                     }

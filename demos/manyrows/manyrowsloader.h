@@ -16,7 +16,8 @@ namespace manyrows {
 
     // Reads one file into a table on a worker thread, so a million-row file never freezes the window.
     //
-    // The worker builds a PRIVATE staging table (never the one on screen); the UI thread watches
+    // The worker builds a staging table the caller supplies (never the one on screen, an empty one the caller
+    // owns and keeps until the loader is gone, and does not touch meanwhile); the UI thread watches
     // state()/fraction()/rowsRead() (plain atomics - poll them from a timer) and, once the state is Done,
     // hands table() to ManyRowsModel::adoptLoaded(), which is an O(1) swap. Nothing the UI reads is ever
     // touched by the worker, so no locking is needed beyond the atomics.
@@ -35,7 +36,8 @@ namespace manyrows {
     public:
         enum class State { Running, AwaitingSheet, Done, Failed, Cancelled };
 
-        explicit ManyRowsLoader(std::string path);
+        // Reads `path` into `staging`.
+        ManyRowsLoader(std::string path, ManyRowsModel& staging);
         ~ManyRowsLoader();
 
         ManyRowsLoader(const ManyRowsLoader&) = delete;
@@ -81,7 +83,7 @@ namespace manyrows {
         void run();
 
         std::string path_;
-        ManyRowsModel staging_{0};   // built by the worker only, until state() is Done
+        ManyRowsModel& staging_;   // built by the worker only, until state() is Done
         std::atomic<State> state_{State::Running};
         std::atomic<bool> cancel_{false};
         std::atomic<std::size_t> rows_{0};

@@ -571,6 +571,8 @@ TEST(LabelStyle, TextIsCenteredWithinClientBounds) {
 
     BLImage image(width, height, BL_FORMAT_PRGB32);
     BLContext ctx(image);
+    // A new image's pixels are uninitialised: without this, garbage counts as ink.
+    ctx.clear_all();
 
     newui::LabelStyle style;
     style.setText("Test");

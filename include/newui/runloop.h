@@ -1,11 +1,13 @@
 #pragma once
 
 #include "newui/newui.h"
+#include "newui/actioncontext.h"
 #include "newui/custom_message_constants.h"
 #include "newui/delegate.h"
 
 #include <chrono>
 #include <condition_variable>
+#include <cstdint>
 #include <deque>
 #include <functional>
 #include <future>
@@ -84,12 +86,22 @@ public:
 
     // Enqueues task to run on the loop's thread and wakes the loop.
     void post(std::function<void()> task) {
+        post(nullptr, std::move(task));
+    }
+
+    // As post(), with the object the task belongs to: cancelPosts(owner) withdraws it. Any thread.
+    void post(const void* owner, std::function<void()> task) {
         {
             std::lock_guard<std::mutex> lock(mutex_);
-            tasks_.push_back(std::move(task));
+            tasks_.push_back(Task{ owner, ++taskSequence_, std::move(task) });
         }
         postTaskMsg();
     }
+
+    // Withdraws every post(), postIdle() and postDelayed() task queued for owner that has not run yet (including an idle
+    // or timer task that is running now: it is not run again). Call it from the loop's thread, once whatever posts for
+    // owner from other threads has stopped.
+    void cancelPosts(const void* owner);
 
 
 
@@ -127,9 +139,13 @@ public:
     // idle (no pending Windows messages) - see idleProcessing() - until it
     // reports it's done
     void postIdle(std::function<bool()> task) {
+        postIdle(nullptr, std::move(task));
+    }
+
+    void postIdle(const void* owner, std::function<bool()> task) {
         {
             std::lock_guard<std::mutex> lock(mutex_);
-            idleTasks_.push_back(std::move(task));
+            idleTasks_.push_back(IdleTask{ owner, std::move(task) });
         }
         postTaskMsg();
     }
@@ -142,7 +158,11 @@ public:
 
     // Like postIdle(), but task only actually runs once per interval has
     // elapsed, rather than on every idle tick 
-    TimerHandle postDelayed(std::chrono::milliseconds interval, std::function<bool()> task);
+    // Spelled out in full: reflectgen copies the return type of an overload as written.
+    newui::RunLoop::TimerHandle postDelayed(std::chrono::milliseconds interval, std::function<bool()> task) {
+        return postDelayed(nullptr, interval, std::move(task));
+    }
+    newui::RunLoop::TimerHandle postDelayed(const void* owner, std::chrono::milliseconds interval, std::function<bool()> task);
 
     // Cancels a timer started via postDelayed() before it finishes on its
     // own - a no-op if handle is kInvalidTimerHandle or already
@@ -166,8 +186,23 @@ public:
     // registered (or is nullptr).
     void unregisterAction(Action* action);
 
+    // The context hierarchy (trace -> canvas -> global) that action
+    // bindings are matched against; see ActionContext.
+    ActionContextTree& contexts() { return contexts_; }
+
+    // Called on each keystroke for the contexts that are active right
+    // now (the most specific ones; their ancestors count too). Without a
+    // provider only global bindings match.
+    void setActiveContextsProvider(std::function<std::vector<ActionContext>()> provider) {
+        activeContextsProvider_ = std::move(provider);
+    }
+
+    // Called when the first stroke of a chord has been taken (pending true) and when the wait ends (pending false), with that first stroke;
+    // an app shows "Ctrl+K, ..." while it waits. A single-stroke binding that matches always wins over a chord that starts with the same stroke.
+    std::function<void(bool pending, std::uint32_t key, std::uint32_t mask)> onChordPending;
+
     // Runs a nested modal message loop directly on the calling thread -
-    
+
     bool runModal(HWND modalHandle, HWND ownerHandle, std::function<bool()> isDone);
 
     // Fired right as run()'s own message pump starts/ends - see run().
@@ -212,22 +247,45 @@ private:
     std::mutex mutex_;
     std::condition_variable startedCv_;
     bool started_ = false;
-    std::deque<std::function<void()>> tasks_;
-    std::deque<std::function<bool()>> idleTasks_;
+    struct Task {
+        const void* owner = nullptr;
+        std::uint64_t sequence = 0;
+        std::function<void()> fn;
+    };
+    struct IdleTask {
+        const void* owner = nullptr;
+        std::function<bool()> fn;
+    };
+    struct TimerTask {
+        const void* owner = nullptr;
+        std::function<bool()> fn;
+    };
+
+    std::deque<Task> tasks_;
+    std::uint64_t taskSequence_ = 0;
+    std::deque<IdleTask> idleTasks_;
+    // The idle or timer task being run, so cancelPosts() from inside it keeps it from being queued again.
+    const void* runningOwner_ = nullptr;
+    bool runningCancelled_ = false;
 
     // postDelayed()'s live timers, keyed by the handle ::SetTimer()
     // returned. Only ever touched from this RunLoop's own thread (see
     // postDelayed()'s own doc comment on why it doesn't support being
     // called cross-thread the way tasks_/idleTasks_ do) - no mutex_
     // guarding this one.
-    std::unordered_map<TimerHandle, std::function<bool()>> timerTasks_;
+    std::unordered_map<TimerHandle, TimerTask> timerTasks_;
 
     // registerAction()'d Actions - checked against every WM_KEYDOWN/
     // WM_SYSKEYDOWN in run(). Not owned; see registerAction()'s own doc
     // comment. Only ever touched from this RunLoop's own thread, same
     // as timerTasks_ above.
     std::vector<Action*> actions_;
-    
+    ActionContextTree contexts_;
+    std::function<std::vector<ActionContext>()> activeContextsProvider_;
+    bool chordPending_ = false;
+    std::uint32_t chordKey_ = 0;
+    std::uint32_t chordMask_ = 0;
+
     static void CALLBACK TimerProc(HWND hwnd, UINT message, UINT_PTR idEvent, DWORD dwTime);
 
     void checkCalledFromLoopThread(const char* what);

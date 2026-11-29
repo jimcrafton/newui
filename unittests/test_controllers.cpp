@@ -10,6 +10,8 @@
 
 #include <gtest/gtest.h>
 
+#include "testowner.h"
+
 // Covers the fully headless-testable surface of Model/Controller/Control/
 // ViewController - no live HWND, RootView, or RunLoop needed, same as
 // test_tabcontrol.cpp's simulated-click pattern. The one piece this
@@ -205,7 +207,8 @@ TEST(FieldPointee, ConnectFlagIsOnlySetWhereMarked) {
 // ---------------------------------------------------------------------
 
 TEST(Model, AddViewIncreasesCount) {
-    Model model;
+    TestOwner owner;
+    auto& model = *owner.make<Model>();
     auto* view = new SubView();
 
     EXPECT_EQ(model.viewCount(), 0u);
@@ -218,7 +221,8 @@ TEST(Model, AddViewIncreasesCount) {
 }
 
 TEST(Model, AddingSameViewTwiceIsNoOp) {
-    Model model;
+    TestOwner owner;
+    auto& model = *owner.make<Model>();
     auto* view = new SubView();
 
     model.addView(view);
@@ -231,7 +235,8 @@ TEST(Model, AddingSameViewTwiceIsNoOp) {
 }
 
 TEST(Model, RemoveViewDecreasesCount) {
-    Model model;
+    TestOwner owner;
+    auto& model = *owner.make<Model>();
     auto* view = new SubView();
 
     model.addView(view);
@@ -242,21 +247,29 @@ TEST(Model, RemoveViewDecreasesCount) {
     delete view;
 }
 
-TEST(Model, ViewDestroyedAutoRemovesFromModel) {
-    Model model;
+TEST(Model, RemovingAViewThatIsNotThereIsANoOp) {
+    TestOwner owner;
+    auto& model = *owner.make<Model>();
     auto* view = new SubView();
+    auto* other = new SubView();
 
     model.addView(view);
-    ASSERT_EQ(model.viewCount(), 1u);
+    model.removeView(other);
+    model.removeView(nullptr);
+    EXPECT_EQ(model.viewCount(), 1u);
+    model.addView(nullptr);
+    EXPECT_EQ(model.viewCount(), 1u);
 
+    model.removeView(view);
     view->destroy();
     delete view;
-
-    EXPECT_EQ(model.viewCount(), 0u);
+    other->destroy();
+    delete other;
 }
 
 TEST(Model, UpdateAllViewsDoesNotCrashWithRegisteredViews) {
-    Model model;
+    TestOwner owner;
+    auto& model = *owner.make<Model>();
     auto* a = new SubView();
     auto* b = new SubView();
 
@@ -277,7 +290,8 @@ TEST(Model, UpdateAllViewsDoesNotCrashWithRegisteredViews) {
 }
 
 TEST(Model, SizeDefaultsToZero) {
-    Model model;
+    TestOwner owner;
+    auto& model = *owner.make<Model>();
     EXPECT_EQ(model.size(), 0u);
 }
 
@@ -292,7 +306,8 @@ public:
 }  // namespace
 
 TEST(Model, SizeIsOverridableByASubclass) {
-    FixedSizeModel model;
+    TestOwner owner;
+    auto& model = *owner.make<FixedSizeModel>();
     EXPECT_EQ(model.size(), 0u);
 
     model.count = 42;
@@ -300,7 +315,8 @@ TEST(Model, SizeIsOverridableByASubclass) {
 }
 
 TEST(TreeModel, ChildCountAndHasChildrenDefaultToZeroAndFalse) {
-    TreeModel model;
+    TestOwner owner;
+    auto& model = *owner.make<TreeModel>();
     EXPECT_EQ(model.childCount({}), 0u);
     EXPECT_FALSE(model.hasChildren({}));
     EXPECT_EQ(model.childCount({ 0u, 1u }), 0u);
@@ -319,7 +335,8 @@ public:
 }  // namespace
 
 TEST(TreeModel, ChildCountAndHasChildrenAreOverridableByASubclass) {
-    FixedTreeModel model;
+    TestOwner owner;
+    auto& model = *owner.make<FixedTreeModel>();
     EXPECT_FALSE(model.hasChildren({}));
 
     model.rootChildren = 3;
@@ -332,11 +349,11 @@ TEST(TreeModel, ChildCountAndHasChildrenAreOverridableByASubclass) {
 // ---------------------------------------------------------------------
 
 TEST(Controller, SetModelWiresModelChanged) {
-    RecordingController controller;
-    auto modelOwner = std::make_unique<Model>();
-    Model& model = *modelOwner;
+    TestOwner owner;
+    auto& controller = *owner.make<RecordingController>();
+    Model& model = *new Model();
 
-    controller.setModel(std::move(modelOwner));
+    controller.setModel(&model);
     EXPECT_EQ(controller.modelChangedCount, 0);
 
     model.setValue(std::any(42));
@@ -360,40 +377,135 @@ private:
 
 }  // namespace
 
-TEST(Controller, ReplacingModelDestroysThePreviousAndOnlyTheNewOneNotifies) {
-    RecordingController controller;
-    bool previousDestroyed = false;
-    controller.setModel(std::make_unique<DestructionFlagModel>(previousDestroyed));
-    auto replacementOwner = std::make_unique<Model>();
-    Model& replacement = *replacementOwner;
+TEST(Controller, AModelNobodyOwnsBecomesTheControllers) {
+    TestOwner owner;
+    auto& controller = *owner.make<RecordingController>();
+    Model* model = new Model();
 
-    controller.setModel(std::move(replacementOwner));
+    controller.setModel(model);
+
+    EXPECT_EQ(model->owner(), &controller);
+    EXPECT_EQ(controller.model(), model);
+}
+
+TEST(Controller, ReplacingModelFreesThePreviousAndOnlyTheNewOneNotifies) {
+    TestOwner owner;
+    auto& controller = *owner.make<RecordingController>();
+    bool previousDestroyed = false;
+    Model* previous = new DestructionFlagModel(previousDestroyed);
+    controller.setModel(previous);
+    previous->setValue(std::any(0));
+    Model& replacement = *new Model();
+
+    controller.setModel(&replacement);
 
     EXPECT_TRUE(previousDestroyed);
     EXPECT_EQ(controller.model(), &replacement);
+    EXPECT_EQ(controller.componentCount(), 1u);
     replacement.setValue(std::any(1));
-    EXPECT_EQ(controller.modelChangedCount, 1);
+    EXPECT_EQ(controller.modelChangedCount, 2);
 }
 
-TEST(Controller, SettingNullDetachesAndDestroysTheModel) {
-    RecordingController controller;
+TEST(Controller, SettingNullDetachesAndFreesTheModel) {
+    TestOwner owner;
+    auto& controller = *owner.make<RecordingController>();
     bool destroyed = false;
-    controller.setModel(std::make_unique<DestructionFlagModel>(destroyed));
+    controller.setModel(new DestructionFlagModel(destroyed));
 
     controller.setModel(nullptr);
 
     EXPECT_TRUE(destroyed);
     EXPECT_EQ(controller.model(), nullptr);
+    EXPECT_EQ(controller.componentCount(), 0u);
 }
 
-TEST(Controller, DestroyingTheControllerDestroysItsModel) {
+TEST(Controller, SettingTheSameModelAgainKeepsIt) {
+    TestOwner owner;
+    auto& controller = *owner.make<RecordingController>();
     bool destroyed = false;
-    {
-        RecordingController controller;
-        controller.setModel(std::make_unique<DestructionFlagModel>(destroyed));
-        EXPECT_FALSE(destroyed);
-    }
+    Model* model = new DestructionFlagModel(destroyed);
+    controller.setModel(model);
+
+    controller.setModel(model);
+
+    EXPECT_FALSE(destroyed);
+    model->setValue(std::any(1));
+    EXPECT_EQ(controller.modelChangedCount, 1);
+}
+
+TEST(Controller, DeletingTheControllerDestroysItsModel) {
+    bool destroyed = false;
+    auto* controller = new RecordingController();
+    controller->setModel(new DestructionFlagModel(destroyed));
+    EXPECT_FALSE(destroyed);
+    delete controller;   // the plain delete path, as opposed to free() below
     EXPECT_TRUE(destroyed);
+}
+
+TEST(Controller, FreeingTheControllerFreesItsModel) {
+    bool destroyed = false;
+    auto* controller = new RecordingController();
+    controller->setModel(new DestructionFlagModel(destroyed));
+
+    controller->free();
+
+    EXPECT_TRUE(destroyed);
+}
+
+TEST(Controller, AModelOwnedElsewhereIsOnlyUsedAndOutlivesTheController) {
+    TestOwner owner;
+    bool destroyed = false;
+    Model* model = owner.make<DestructionFlagModel>(destroyed);
+    auto* controller = new RecordingController();
+
+    controller->setModel(model);
+    EXPECT_EQ(model->owner(), &owner.component());
+    model->setValue(std::any(1));
+    EXPECT_EQ(controller->modelChangedCount, 1);
+
+    controller->free();
+    EXPECT_FALSE(destroyed);
+    model->setValue(std::any(2));   // the freed controller is no longer subscribed
+}
+
+TEST(Controller, ReplacingAModelOwnedElsewhereLeavesItAlone) {
+    TestOwner owner;
+    bool destroyed = false;
+    Model* shared = owner.make<DestructionFlagModel>(destroyed);
+    auto& controller = *owner.make<RecordingController>();
+    controller.setModel(shared);
+
+    controller.setModel(new Model());
+
+    EXPECT_FALSE(destroyed);
+    EXPECT_EQ(shared->owner(), &owner.component());
+    shared->setValue(std::any(1));
+    EXPECT_EQ(controller.modelChangedCount, 0);
+}
+
+TEST(Controller, FreeingItsOwnModelDirectlyClearsModel) {
+    TestOwner owner;
+    auto& controller = *owner.make<RecordingController>();
+    Model* model = new Model();
+    controller.setModel(model);
+
+    model->free();
+
+    EXPECT_EQ(controller.model(), nullptr);
+}
+
+TEST(Controller, OneModelCanBackTwoControllers) {
+    TestOwner owner;
+    Model* shared = owner.make<Model>();
+    auto& first = *owner.make<RecordingController>();
+    auto& second = *owner.make<RecordingController>();
+    first.setModel(shared);
+    second.setModel(shared);
+
+    shared->setValue(std::any(1));
+
+    EXPECT_EQ(first.modelChangedCount, 1);
+    EXPECT_EQ(second.modelChangedCount, 1);
 }
 
 // ---------------------------------------------------------------------
@@ -502,7 +614,8 @@ TEST(Control, DisablingMidPressCancelsTracking) {
 // ---------------------------------------------------------------------
 
 TEST(ViewController, ViewIsLazilyBuiltOnFirstAccessOnly) {
-    RecordingViewController vc;
+    TestOwner owner;
+    auto& vc = *owner.make<RecordingViewController>();
 
     EXPECT_FALSE(vc.isViewLoaded());
     EXPECT_EQ(vc.loadViewCallCount, 0);
@@ -518,7 +631,8 @@ TEST(ViewController, ViewIsLazilyBuiltOnFirstAccessOnly) {
 
 TEST(ViewController, PresentAttachesViewAndFiresLifecycleInOrder) {
     std::vector<std::string> log;
-    RecordingViewController vc;
+    TestOwner owner;
+    auto& vc = *owner.make<RecordingViewController>();
     vc.log = &log;
 
     auto* container = new SubView();
@@ -536,7 +650,8 @@ TEST(ViewController, PresentAttachesViewAndFiresLifecycleInOrder) {
 
 TEST(ViewController, DismissDetachesViewAndFiresLifecycleInOrder) {
     std::vector<std::string> log;
-    RecordingViewController vc;
+    TestOwner owner;
+    auto& vc = *owner.make<RecordingViewController>();
     vc.log = &log;
 
     auto* container = new SubView();
@@ -554,7 +669,8 @@ TEST(ViewController, DismissDetachesViewAndFiresLifecycleInOrder) {
 
 TEST(ViewController, DismissWithoutPresentIsNoOp) {
     std::vector<std::string> log;
-    RecordingViewController vc;
+    TestOwner owner;
+    auto& vc = *owner.make<RecordingViewController>();
     vc.log = &log;
 
     vc.dismiss();
@@ -563,7 +679,8 @@ TEST(ViewController, DismissWithoutPresentIsNoOp) {
 }
 
 TEST(ViewController, AddChildControllerSetsContainmentAndAttachesIntoParentsView) {
-    RecordingViewController parent;
+    TestOwner owner;
+    auto& parent = *owner.make<RecordingViewController>();
     auto* child = new RecordingViewController();
 
     parent.addChildController(child);
@@ -584,8 +701,9 @@ TEST(ViewController, AddChildControllerSetsContainmentAndAttachesIntoParentsView
 }
 
 TEST(ViewController, RemoveFromParentControllerClearsContainment) {
-    RecordingViewController parent;
-    RecordingViewController child;
+    TestOwner owner;
+    auto& parent = *owner.make<RecordingViewController>();
+    auto& child = *owner.make<RecordingViewController>();
 
     parent.addChildController(&child);
     child.removeFromParentController();
@@ -600,48 +718,47 @@ TEST(ViewController, RemoveFromParentControllerClearsContainment) {
 // ---------------------------------------------------------------------
 
 TEST(RootController, ViewReturnsTheConstructorArgument) {
-    RootView root(nullptr, nullptr, Rect(0, 0, 100, 100), "root");
-    RootController controller(&root);
+    TestOwner owner;
+    auto& root = *owner.make<RootView>(nullptr, nullptr, Rect(0, 0, 100, 100), "root");
+    auto& controller = *owner.make<RootController>(&root);
 
     EXPECT_EQ(controller.view(), &root);
-
-    root.destroy();
 }
 
 TEST(RootController, ViewIsNullWhenConstructedWithNullptr) {
-    RootController controller(nullptr);
+    TestOwner owner;
+    auto& controller = *owner.make<RootController>(nullptr);
 
     EXPECT_EQ(controller.view(), nullptr);
 }
 
 TEST(RootController, ResolveFindsANamedChildAndCastsIt) {
-    RootView root(nullptr, nullptr, Rect(0, 0, 100, 100), "root");
+    TestOwner owner;
+    auto& root = *owner.make<RootView>(nullptr, nullptr, Rect(0, 0, 100, 100), "root");
     auto* child = new SubView();
     child->setName("child_");
     root.addChild(child);
 
-    RecordingRootController controller(&root);
+    auto& controller = *owner.make<RecordingRootController>(&root);
     EXPECT_TRUE(controller.initialize());
 
     EXPECT_TRUE(controller.internalInitCalled);
     EXPECT_EQ(controller.resolvedChild, child);
-
-    root.destroy();
 }
 
 TEST(RootController, ResolveReturnsNullptrForAMissingName) {
-    RootView root(nullptr, nullptr, Rect(0, 0, 100, 100), "root");
+    TestOwner owner;
+    auto& root = *owner.make<RootView>(nullptr, nullptr, Rect(0, 0, 100, 100), "root");
 
-    RecordingRootController controller(&root);
+    auto& controller = *owner.make<RecordingRootController>(&root);
     EXPECT_TRUE(controller.initialize());
 
     EXPECT_EQ(controller.resolvedChild, nullptr);
-
-    root.destroy();
 }
 
 TEST(RootController, ResolveReturnsNullptrWithNoView) {
-    RecordingRootController controller(nullptr);
+    TestOwner owner;
+    auto& controller = *owner.make<RecordingRootController>(nullptr);
 
     EXPECT_TRUE(controller.initialize());
 
@@ -650,7 +767,8 @@ TEST(RootController, ResolveReturnsNullptrWithNoView) {
 
 TEST(RootController, InitializeAutoBindsReflectedViewFieldsByName) {
     registerAutoBoundController();
-    RootView root(nullptr, nullptr, Rect(0, 0, 100, 100), "root");
+    TestOwner owner;
+    auto& root = *owner.make<RootView>(nullptr, nullptr, Rect(0, 0, 100, 100), "root");
     auto* child = new SubView();
     child->setName("child");
     root.addChild(child);
@@ -661,7 +779,7 @@ TEST(RootController, InitializeAutoBindsReflectedViewFieldsByName) {
     third->setName("unflagged");
     root.addChild(third);
 
-    AutoBoundController controller(&root);
+    auto& controller = *owner.make<AutoBoundController>(&root);
     EXPECT_TRUE(controller.initialize());
 
     EXPECT_EQ(controller.unflagged_, nullptr);  // no connect=true, so never touched
@@ -669,37 +787,33 @@ TEST(RootController, InitializeAutoBindsReflectedViewFieldsByName) {
     EXPECT_EQ(controller.wrongType_, nullptr);  // found view isn't a Button
     EXPECT_EQ(controller.missing_, nullptr);
     EXPECT_EQ(controller.seenInInit, child);    // bound before internal_init() ran
-
-    root.destroy();
 }
 
 TEST(RootController, AutoBindsAPrivateFieldWithoutAFriendMacro) {
     registerPrivateFieldController();
-    RootView root(nullptr, nullptr, Rect(0, 0, 100, 100), "root");
+    TestOwner owner;
+    auto& root = *owner.make<RootView>(nullptr, nullptr, Rect(0, 0, 100, 100), "root");
     auto* panel = new SubView();
     panel->setName("panel");
     root.addChild(panel);
 
-    PrivateFieldController controller(&root);
+    auto& controller = *owner.make<PrivateFieldController>(&root);
     EXPECT_TRUE(controller.initialize());
 
     EXPECT_EQ(controller.panel(), panel);
-
-    root.destroy();
 }
 
 TEST(RootController, InitializeIsIdempotent) {
-    RootView root(nullptr, nullptr, Rect(0, 0, 100, 100), "root");
+    TestOwner owner;
+    auto& root = *owner.make<RootView>(nullptr, nullptr, Rect(0, 0, 100, 100), "root");
     auto* child = new SubView();
     child->setName("child_");
     root.addChild(child);
 
-    RecordingRootController controller(&root);
+    auto& controller = *owner.make<RecordingRootController>(&root);
     EXPECT_TRUE(controller.initialize());
     controller.internalInitCalled = false;
 
     EXPECT_TRUE(controller.initialize());
     EXPECT_FALSE(controller.internalInitCalled);  // second call is a no-op, per Component::initialize()
-
-    root.destroy();
 }

@@ -9,6 +9,8 @@
 
 #include <gtest/gtest.h>
 
+#include "testowner.h"
+
 #include <any>
 #include <chrono>
 #include <condition_variable>
@@ -780,26 +782,30 @@ TEST(TextSelection, DrawIgnoresRangesWithNoMatchingRect) {
 }
 
 TEST(TextModel, DefaultConstructedIsEmpty) {
-    TextModel model;
+    TestOwner owner;
+    auto& model = *owner.make<TextModel>();
     EXPECT_TRUE(model.empty());
     EXPECT_EQ(model.length(), 0u);
     EXPECT_EQ(model.text(), L"");
 }
 
 TEST(TextModel, ConstructedFromStringHoldsItDirectly) {
-    TextModel model(L"hello");
+    TestOwner owner;
+    auto& model = *owner.make<TextModel>(L"hello");
     EXPECT_FALSE(model.empty());
     EXPECT_EQ(model.length(), 5u);
     EXPECT_EQ(model.text(), L"hello");
 }
 
 TEST(TextModel, StorageReflectsCurrentContent) {
-    TextModel model(L"hello");
+    TestOwner owner;
+    auto& model = *owner.make<TextModel>(L"hello");
     EXPECT_EQ(model.storage().text(), L"hello");
 }
 
 TEST(TextModel, SetTextReplacesContentAndFiresOnChanged) {
-    TextModel model(L"hello");
+    TestOwner owner;
+    auto& model = *owner.make<TextModel>(L"hello");
     int onChangedCount = 0;
     model.onChanged.add([&](newui::Model&) {
         ++onChangedCount;
@@ -813,7 +819,8 @@ TEST(TextModel, SetTextReplacesContentAndFiresOnChanged) {
 }
 
 TEST(TextModel, InsertUpdatesTextAndFiresOnChanged) {
-    TextModel model(L"hlo");
+    TestOwner owner;
+    auto& model = *owner.make<TextModel>(L"hlo");
     int onChangedCount = 0;
     model.onChanged.add([&](newui::Model&) {
         ++onChangedCount;
@@ -827,7 +834,8 @@ TEST(TextModel, InsertUpdatesTextAndFiresOnChanged) {
 }
 
 TEST(TextModel, RemoveUpdatesTextAndFiresOnChanged) {
-    TextModel model(L"hello world");
+    TestOwner owner;
+    auto& model = *owner.make<TextModel>(L"hello world");
     int onChangedCount = 0;
     model.onChanged.add([&](newui::Model&) {
         ++onChangedCount;
@@ -841,7 +849,8 @@ TEST(TextModel, RemoveUpdatesTextAndFiresOnChanged) {
 }
 
 TEST(TextModel, ReplaceUpdatesTextAndFiresOnChanged) {
-    TextModel model(L"hello world");
+    TestOwner owner;
+    auto& model = *owner.make<TextModel>(L"hello world");
     int onChangedCount = 0;
     model.onChanged.add([&](newui::Model&) {
         ++onChangedCount;
@@ -855,7 +864,8 @@ TEST(TextModel, ReplaceUpdatesTextAndFiresOnChanged) {
 }
 
 TEST(TextModel, ClearEmptiesContentAndFiresOnClearedAndOnChanged) {
-    TextModel model(L"hello");
+    TestOwner owner;
+    auto& model = *owner.make<TextModel>(L"hello");
     int onClearedCount = 0;
     int onChangedCount = 0;
     model.onCleared.add([&](newui::Model&) {
@@ -875,14 +885,16 @@ TEST(TextModel, ClearEmptiesContentAndFiresOnClearedAndOnChanged) {
 }
 
 TEST(TextModel, ValueReturnsCurrentTextBoxedAsWstring) {
-    TextModel model(L"hello");
+    TestOwner owner;
+    auto& model = *owner.make<TextModel>(L"hello");
     std::any result = model.value();
     ASSERT_TRUE(result.has_value());
     EXPECT_EQ(std::any_cast<std::wstring>(result), L"hello");
 }
 
 TEST(TextModel, SetValueWithWstringReplacesTextAndFiresOnChanged) {
-    TextModel model(L"hello");
+    TestOwner owner;
+    auto& model = *owner.make<TextModel>(L"hello");
     int onChangedCount = 0;
     model.onChanged.add([&](newui::Model&) {
         ++onChangedCount;
@@ -896,13 +908,15 @@ TEST(TextModel, SetValueWithWstringReplacesTextAndFiresOnChanged) {
 }
 
 TEST(TextModel, SetValueWithWrongTypeIsANoOp) {
-    TextModel model(L"hello");
+    TestOwner owner;
+    auto& model = *owner.make<TextModel>(L"hello");
     model.setValue(std::any(std::string("goodbye")));  // not a wstring
     EXPECT_EQ(model.text(), L"hello");
 }
 
-TEST(TextModel, AddViewThenMutatingDoesNotCrashAndViewIsAutoRemovedOnDestruction) {
-    TextModel model(L"hello");
+TEST(TextModel, AddViewThenMutatingDoesNotCrashAndARemovedViewIsLeftAlone) {
+    TestOwner owner;
+    auto& model = *owner.make<TextModel>(L"hello");
     auto* view = new newui::SubView();
     model.addView(view);
     EXPECT_EQ(model.viewCount(), 1u);
@@ -910,16 +924,11 @@ TEST(TextModel, AddViewThenMutatingDoesNotCrashAndViewIsAutoRemovedOnDestruction
     // Exercises updateAllViews() against a real registered View.
     model.setText(L"goodbye");
 
-    // onDestroyed (what Model's auto-unregister subscribes to) fires from
-    // View::destroy(), not from ~View() itself - a bare delete skips it,
-    // same reasoning ViewDestroy's own tests (test_view.cpp) already
-    // establish the destroy()-then-delete convention for.
+    model.removeView(view);   // whoever registered it removes it before it goes
     view->destroy();
     delete view;
     EXPECT_EQ(model.viewCount(), 0u);
 
-    // Mutating again after the view is gone must not crash or touch freed
-    // memory.
     model.setText(L"final");
     EXPECT_EQ(model.text(), L"final");
 }
@@ -1058,7 +1067,8 @@ struct TextModelEventCounters {
 }  // namespace
 
 TEST(TextModel, SingleCharacterInsertFiresOnlyCharEvents) {
-    TextModel model(L"hllo");
+    TestOwner owner;
+    auto& model = *owner.make<TextModel>(L"hllo");
     TextModelEventCounters counters(model);
 
     model.insert(1, L"e");
@@ -1075,7 +1085,8 @@ TEST(TextModel, SingleCharacterInsertFiresOnlyCharEvents) {
 }
 
 TEST(TextModel, MultiCharacterInsertFiresOnlyRangeChangedEvents) {
-    TextModel model(L"hlo");
+    TestOwner owner;
+    auto& model = *owner.make<TextModel>(L"hlo");
     TextModelEventCounters counters(model);
 
     model.insert(1, L"el");
@@ -1090,7 +1101,8 @@ TEST(TextModel, MultiCharacterInsertFiresOnlyRangeChangedEvents) {
 }
 
 TEST(TextModel, SingleCharacterRemoveFiresOnlyCharEventsWithTheRemovedCharacter) {
-    TextModel model(L"hello");
+    TestOwner owner;
+    auto& model = *owner.make<TextModel>(L"hello");
     TextModelEventCounters counters(model);
 
     model.remove(TextRange(1, 1));  // removes 'e'
@@ -1106,7 +1118,8 @@ TEST(TextModel, SingleCharacterRemoveFiresOnlyCharEventsWithTheRemovedCharacter)
 }
 
 TEST(TextModel, MultiCharacterRemoveFiresOnlyRangeChangedEvents) {
-    TextModel model(L"hello world");
+    TestOwner owner;
+    auto& model = *owner.make<TextModel>(L"hello world");
     TextModelEventCounters counters(model);
 
     model.remove(TextRange(5, 6));
@@ -1121,7 +1134,8 @@ TEST(TextModel, MultiCharacterRemoveFiresOnlyRangeChangedEvents) {
 }
 
 TEST(TextModel, ReplaceAlwaysFiresRangeChangedEvenAtSingleCharacterLength) {
-    TextModel model(L"hxllo");
+    TestOwner owner;
+    auto& model = *owner.make<TextModel>(L"hxllo");
     TextModelEventCounters counters(model);
 
     // A 1-for-1 replace isn't treated as a Char event - see TextModel's
@@ -1139,7 +1153,8 @@ TEST(TextModel, ReplaceAlwaysFiresRangeChangedEvenAtSingleCharacterLength) {
 }
 
 TEST(TextModel, SetTextFiresRangeChangedWithTheFullOldRangeAndNewText) {
-    TextModel model(L"hello");
+    TestOwner owner;
+    auto& model = *owner.make<TextModel>(L"hello");
     TextModelEventCounters counters(model);
 
     model.setText(L"goodbye");
@@ -1151,7 +1166,8 @@ TEST(TextModel, SetTextFiresRangeChangedWithTheFullOldRangeAndNewText) {
 }
 
 TEST(TextModel, ClearFiresRangeChangedWithTheFullOldRange) {
-    TextModel model(L"hello");
+    TestOwner owner;
+    auto& model = *owner.make<TextModel>(L"hello");
     TextModelEventCounters counters(model);
     int onClearedCount = 0;
     model.onCleared.add([&](newui::Model&) {
@@ -1169,7 +1185,8 @@ TEST(TextModel, ClearFiresRangeChangedWithTheFullOldRange) {
 }
 
 TEST(TextModel, VetoingBeforeCharPreventsInsertAndSuppressesEverythingAfter) {
-    TextModel model(L"hllo");
+    TestOwner owner;
+    auto& model = *owner.make<TextModel>(L"hllo");
     model.onBeforeChar.add([](TextModel&, size_t, wchar_t, CharChangeKind, bool& canChange) {
         canChange = false;
         return newui::SyncReturn::Handled;
@@ -1184,7 +1201,8 @@ TEST(TextModel, VetoingBeforeCharPreventsInsertAndSuppressesEverythingAfter) {
 }
 
 TEST(TextModel, VetoingBeforeRangeChangedPreventsReplaceAndSuppressesEverythingAfter) {
-    TextModel model(L"hello world");
+    TestOwner owner;
+    auto& model = *owner.make<TextModel>(L"hello world");
     model.onBeforeRangeChanged.add([](TextModel&, const TextRange&, const std::wstring&, bool& canChange) {
         canChange = false;
         return newui::SyncReturn::Handled;
@@ -1199,7 +1217,8 @@ TEST(TextModel, VetoingBeforeRangeChangedPreventsReplaceAndSuppressesEverythingA
 }
 
 TEST(TextModel, VetoingBeforeRangeChangedPreventsClearAndOnClearedDoesNotFire) {
-    TextModel model(L"hello");
+    TestOwner owner;
+    auto& model = *owner.make<TextModel>(L"hello");
     model.onBeforeRangeChanged.add([](TextModel&, const TextRange&, const std::wstring&, bool& canChange) {
         canChange = false;
         return newui::SyncReturn::Handled;

@@ -20,6 +20,9 @@
 #include <memory>
 #include <typeindex>
 
+#include "testowner.h"
+#include "watched.h"
+
 // Bundle::resourcesDir() won't already exist under a fresh build's output
 // directory - tests that need an on-disk resource create/remove it
 // themselves, mirroring the explicit new/delete cleanup discipline
@@ -261,7 +264,8 @@ TEST_F(NewuiFileFixture, LoadFrameAppliesTitleAndRebuildsRootViewChildren) {
         },
     })");
 
-    newui::Frame frame;
+    TestOwner owner;
+    auto& frame = *owner.make<newui::Frame>();
     frame.setName("BundleTestFrame1");
 
     EXPECT_TRUE(newui::Bundle::instance().loadFrame(frame));
@@ -287,7 +291,8 @@ TEST_F(NewuiFileFixture, LoadFrameAppliesBoundsAndVisibleOntoRebuiltChildren) {
         },
     })");
 
-    newui::Frame frame;
+    TestOwner owner;
+    auto& frame = *owner.make<newui::Frame>();
     frame.setName("BundleTestFrame1b");
 
     ASSERT_TRUE(newui::Bundle::instance().loadFrame(frame));
@@ -327,7 +332,8 @@ TEST_F(NewuiFileFixture, LoadFrameLeavesAFreshChildsOwnConstructorSetStyleAloneW
         },
     })");
 
-    newui::Frame frame;
+    TestOwner owner;
+    auto& frame = *owner.make<newui::Frame>();
     frame.setName("BundleTestFrameNoStyle");
 
     ASSERT_TRUE(newui::Bundle::instance().loadFrame(frame));
@@ -364,12 +370,14 @@ TEST_F(NewuiFileFixture, LoadFrameReplacesAChildWhoseTypeChangedAtTheSamePositio
         },
     })");
 
-    newui::Frame frame;
+    TestOwner owner;
+    auto& frame = *owner.make<newui::Frame>();
     frame.setName("BundleTestFrameTypeSwap");
 
     ASSERT_TRUE(newui::Bundle::instance().loadFrame(frame));
     ASSERT_EQ(frame.rootView().childViews().size(), 1u);
     ASSERT_EQ(std::type_index(typeid(*frame.rootView().childViews()[0])), std::type_index(typeid(newui::SubView)));
+    Watched<newui::SubView> stale(frame.rootView().childViews()[0]);
 
     writeFile("BundleTestFrameTypeSwap", R"({
         type: "Frame",
@@ -388,15 +396,18 @@ TEST_F(NewuiFileFixture, LoadFrameReplacesAChildWhoseTypeChangedAtTheSamePositio
     newui::SubView* replaced = frame.rootView().childViews()[0];
     EXPECT_EQ(std::type_index(typeid(*replaced)), std::type_index(typeid(newui::Button)));
     EXPECT_EQ(replaced->name(), "child1Button");
+    EXPECT_FALSE(stale);
 }
 
 TEST_F(NewuiFileFixture, LoadFrameFailsWithNoNameSet) {
-    newui::Frame frame;
+    TestOwner owner;
+    auto& frame = *owner.make<newui::Frame>();
     EXPECT_FALSE(newui::Bundle::instance().loadFrame(frame));
 }
 
 TEST_F(NewuiFileFixture, LoadFrameFailsForMissingFile) {
-    newui::Frame frame;
+    TestOwner owner;
+    auto& frame = *owner.make<newui::Frame>();
     frame.setName("NoSuchBundleTestFrame");
     EXPECT_FALSE(newui::Bundle::instance().loadFrame(frame));
 }
@@ -413,7 +424,8 @@ TEST_F(NewuiFileFixture, LoadDialogDelegatesToUnderlyingFrame) {
         },
     })");
 
-    newui::Dialog dialog;
+    TestOwner owner;
+    auto& dialog = *owner.make<newui::Dialog>();
     dialog.setName("BundleTestFrame2");
 
     EXPECT_TRUE(newui::Bundle::instance().loadDialog(dialog));
@@ -435,7 +447,8 @@ TEST_F(NewuiFileFixture, LoadRootViewOnlyTouchesRootViewNotFramesOwnProperties) 
         },
     })");
 
-    newui::Frame frame;
+    TestOwner owner;
+    auto& frame = *owner.make<newui::Frame>();
     frame.setName("BundleTestFrame3");
     frame.setTitle("Original Title");
 
@@ -459,7 +472,8 @@ TEST_F(NewuiFileFixture, LoadRootViewWithExplicitBundleNameWorksWithNoFrame) {
         },
     })");
 
-    newui::RootView root(nullptr, newui::Rect(0, 0, 10, 10), "standaloneRoot");
+    TestOwner owner;
+    auto& root = *owner.make<newui::RootView>(nullptr, newui::Rect(0, 0, 10, 10), "standaloneRoot");
     ASSERT_EQ(root.getFrame(), nullptr);
 
     EXPECT_TRUE(newui::Bundle::instance().loadRootView(root, "BundleTestFrameless"));
@@ -469,7 +483,8 @@ TEST_F(NewuiFileFixture, LoadRootViewWithExplicitBundleNameWorksWithNoFrame) {
 }
 
 TEST_F(NewuiFileFixture, LoadRootViewWithExplicitBundleNameFailsWhenNameIsEmpty) {
-    newui::RootView root(nullptr, newui::Rect(0, 0, 10, 10), "standaloneRoot");
+    TestOwner owner;
+    auto& root = *owner.make<newui::RootView>(nullptr, newui::Rect(0, 0, 10, 10), "standaloneRoot");
 
     EXPECT_FALSE(newui::Bundle::instance().loadRootView(root, ""));
 }
@@ -491,7 +506,8 @@ TEST_F(NewuiFileFixture, LoadRootViewIntoARegisteredProxyTypeAlsoWorks) {
         },
     })");
 
-    newui::RootViewProxy proxy;
+    TestOwner owner;
+    auto& proxy = *owner.make<newui::RootViewProxy>();
     EXPECT_TRUE(newui::Bundle::instance().loadRootView(proxy, "BundleTestProxyLoad"));
 
     ASSERT_EQ(proxy.childViews().size(), 1u);
@@ -508,7 +524,8 @@ TEST_F(NewuiFileFixture, LoadRootViewWithDesignModePropagatesDesignTimeOntoFresh
         },
     })");
 
-    newui::RootViewProxy proxy;
+    TestOwner owner;
+    auto& proxy = *owner.make<newui::RootViewProxy>();
     ASSERT_TRUE(newui::Bundle::instance().loadRootView(proxy, "BundleTestProxyDesignMode", /*designMode=*/true));
 
     ASSERT_EQ(proxy.childViews().size(), 1u);
@@ -525,7 +542,8 @@ TEST_F(NewuiFileFixture, LoadRootViewWithoutDesignModeLeavesFreshChildrenNotDesi
         },
     })");
 
-    newui::RootViewProxy proxy;
+    TestOwner owner;
+    auto& proxy = *owner.make<newui::RootViewProxy>();
     ASSERT_TRUE(newui::Bundle::instance().loadRootView(proxy, "BundleTestProxyNoDesignMode"));  // designMode defaults false
 
     ASSERT_EQ(proxy.childViews().size(), 1u);
@@ -535,7 +553,8 @@ TEST_F(NewuiFileFixture, LoadRootViewWithoutDesignModeLeavesFreshChildrenNotDesi
 TEST_F(NewuiFileFixture, WriteRootViewFromAProxyWithDesignModeWritesTheRealClassName) {
     trackFile("BundleTestProxyWriteDesignMode");
 
-    newui::RootViewProxy proxy;
+    TestOwner owner;
+    auto& proxy = *owner.make<newui::RootViewProxy>();
     ASSERT_TRUE(newui::Bundle::instance().writeRootView(proxy, "BundleTestProxyWriteDesignMode", /*designMode=*/true));
 
     // A real running app's own loadRootView(RootView&, name) never actually
@@ -551,7 +570,8 @@ TEST_F(NewuiFileFixture, WriteRootViewFromAProxyWithDesignModeWritesTheRealClass
 TEST_F(NewuiFileFixture, WriteRootViewFromAProxyWithoutDesignModeWritesItsOwnClassName) {
     trackFile("BundleTestProxyWriteNoDesignMode");
 
-    newui::RootViewProxy proxy;
+    TestOwner owner;
+    auto& proxy = *owner.make<newui::RootViewProxy>();
     ASSERT_TRUE(newui::Bundle::instance().writeRootView(proxy, "BundleTestProxyWriteNoDesignMode"));  // designMode defaults false
 
     std::string written = newui::Bundle::instance().loadTextFile("BundleTestProxyWriteNoDesignMode.newui");
@@ -585,7 +605,8 @@ TEST_F(NewuiFileFixture, LoadViewReturnsNullForMissingFile) {
 TEST_F(NewuiFileFixture, WriteFrameRoundTripsTitleAndRootViewChildren) {
     trackFile("BundleWriteFrame1");
 
-    newui::Frame frame;
+    TestOwner owner;
+    auto& frame = *owner.make<newui::Frame>();
     frame.setName("BundleWriteFrame1");
     frame.setTitle("Written Title");
     frame.setBounds(newui::Rect(10, 20, 300, 200));
@@ -596,7 +617,7 @@ TEST_F(NewuiFileFixture, WriteFrameRoundTripsTitleAndRootViewChildren) {
 
     ASSERT_TRUE(newui::Bundle::instance().writeFrame(frame));
 
-    newui::Frame reloaded;
+    auto& reloaded = *owner.make<newui::Frame>();
     reloaded.setName("BundleWriteFrame1");
     ASSERT_TRUE(newui::Bundle::instance().loadFrame(reloaded));
 
@@ -607,28 +628,31 @@ TEST_F(NewuiFileFixture, WriteFrameRoundTripsTitleAndRootViewChildren) {
 }
 
 TEST_F(NewuiFileFixture, WriteFrameFailsWithNoNameSet) {
-    newui::Frame frame;
+    TestOwner owner;
+    auto& frame = *owner.make<newui::Frame>();
     EXPECT_FALSE(newui::Bundle::instance().writeFrame(frame));
 }
 
 TEST_F(NewuiFileFixture, WriteRootViewRoundTripsChildrenWithNoExistingFile) {
     trackFile("BundleWriteRootViewFresh");
 
-    newui::RootView root(nullptr, newui::Rect(0, 0, 10, 10), "standaloneRoot");
+    TestOwner owner;
+    auto& root = *owner.make<newui::RootView>(nullptr, newui::Rect(0, 0, 10, 10), "standaloneRoot");
     newui::SubView* child = new newui::SubView();
     child->setName("writtenChild");
     root.addChild(child);
 
     ASSERT_TRUE(newui::Bundle::instance().writeRootView(root, "BundleWriteRootViewFresh"));
 
-    newui::RootView reloaded(nullptr, newui::Rect(0, 0, 10, 10), "standaloneRoot");
+    auto& reloaded = *owner.make<newui::RootView>(nullptr, newui::Rect(0, 0, 10, 10), "standaloneRoot");
     ASSERT_TRUE(newui::Bundle::instance().loadRootView(reloaded, "BundleWriteRootViewFresh"));
     ASSERT_EQ(reloaded.childViews().size(), 1u);
     EXPECT_EQ(reloaded.childViews()[0]->name(), "writtenChild");
 }
 
 TEST_F(NewuiFileFixture, WriteRootViewFailsWithEmptyBundleName) {
-    newui::RootView root(nullptr, newui::Rect(0, 0, 10, 10), "standaloneRoot");
+    TestOwner owner;
+    auto& root = *owner.make<newui::RootView>(nullptr, newui::Rect(0, 0, 10, 10), "standaloneRoot");
     EXPECT_FALSE(newui::Bundle::instance().writeRootView(root, ""));
 }
 
@@ -639,7 +663,8 @@ TEST_F(NewuiFileFixture, WriteRootViewFailsWithEmptyBundleName) {
 TEST_F(NewuiFileFixture, WriteRootViewPreservesOtherTopLevelKeysFromAnExistingFile) {
     trackFile("BundleWriteRootViewMerge");
 
-    newui::Frame originalFrame;
+    TestOwner owner;
+    auto& originalFrame = *owner.make<newui::Frame>();
     originalFrame.setName("BundleWriteRootViewMerge");
     originalFrame.setTitle("Original Frame Title");
     originalFrame.setBounds(newui::Rect(5, 6, 400, 300));
@@ -650,14 +675,14 @@ TEST_F(NewuiFileFixture, WriteRootViewPreservesOtherTopLevelKeysFromAnExistingFi
 
     // A totally separate, Frame-less RootView - standing in for
     // DesignerEditor's own standalone tree - with different content.
-    newui::RootView editedRoot(nullptr, newui::Rect(0, 0, 10, 10), "standaloneRoot");
+    auto& editedRoot = *owner.make<newui::RootView>(nullptr, newui::Rect(0, 0, 10, 10), "standaloneRoot");
     newui::SubView* newChild = new newui::SubView();
     newChild->setName("newChild");
     editedRoot.addChild(newChild);
 
     ASSERT_TRUE(newui::Bundle::instance().writeRootView(editedRoot, "BundleWriteRootViewMerge"));
 
-    newui::Frame reloadedFrame;
+    auto& reloadedFrame = *owner.make<newui::Frame>();
     reloadedFrame.setName("BundleWriteRootViewMerge");
     ASSERT_TRUE(newui::Bundle::instance().loadFrame(reloadedFrame));
 
@@ -722,7 +747,8 @@ TEST_F(NewuiAbsolutePathFixture, LoadFrameFromFileAppliesTitleAndRebuildsRootVie
         },
     })");
 
-    newui::Frame frame;
+    TestOwner owner;
+    auto& frame = *owner.make<newui::Frame>();
     EXPECT_TRUE(newui::Bundle::instance().loadFrameFromFile(frame, pathFor("AbsFrame1.newui")));
 
     EXPECT_EQ(frame.getTitle(), "Loaded Title");
@@ -731,7 +757,8 @@ TEST_F(NewuiAbsolutePathFixture, LoadFrameFromFileAppliesTitleAndRebuildsRootVie
 }
 
 TEST_F(NewuiAbsolutePathFixture, LoadFrameFromFileFailsForMissingFile) {
-    newui::Frame frame;
+    TestOwner owner;
+    auto& frame = *owner.make<newui::Frame>();
     EXPECT_FALSE(newui::Bundle::instance().loadFrameFromFile(frame, pathFor("NoSuchFile.newui")));
 }
 
@@ -745,7 +772,8 @@ TEST_F(NewuiAbsolutePathFixture, LoadRootViewFromFileWorksWithAnArbitraryPath) {
         },
     })");
 
-    newui::RootView root(nullptr, newui::Rect(0, 0, 10, 10), "standaloneRoot");
+    TestOwner owner;
+    auto& root = *owner.make<newui::RootView>(nullptr, newui::Rect(0, 0, 10, 10), "standaloneRoot");
     EXPECT_TRUE(newui::Bundle::instance().loadRootViewFromFile(root, pathFor("AbsFrameless.newui")));
 
     ASSERT_EQ(root.childViews().size(), 1u);
@@ -753,7 +781,8 @@ TEST_F(NewuiAbsolutePathFixture, LoadRootViewFromFileWorksWithAnArbitraryPath) {
 }
 
 TEST_F(NewuiAbsolutePathFixture, LoadRootViewFromFileFailsWhenPathIsEmpty) {
-    newui::RootView root(nullptr, newui::Rect(0, 0, 10, 10), "standaloneRoot");
+    TestOwner owner;
+    auto& root = *owner.make<newui::RootView>(nullptr, newui::Rect(0, 0, 10, 10), "standaloneRoot");
     EXPECT_FALSE(newui::Bundle::instance().loadRootViewFromFile(root, ""));
 }
 
@@ -767,7 +796,8 @@ TEST_F(NewuiAbsolutePathFixture, LoadRootViewFromFileIntoARegisteredProxyTypeAls
         },
     })");
 
-    newui::RootViewProxy proxy;
+    TestOwner owner;
+    auto& proxy = *owner.make<newui::RootViewProxy>();
     EXPECT_TRUE(newui::Bundle::instance().loadRootViewFromFile(proxy, pathFor("AbsProxyLoad.newui")));
 
     ASSERT_EQ(proxy.childViews().size(), 1u);
@@ -784,7 +814,8 @@ TEST_F(NewuiAbsolutePathFixture, LoadRootViewFromFileWithDesignModePropagatesDes
         },
     })");
 
-    newui::RootViewProxy proxy;
+    TestOwner owner;
+    auto& proxy = *owner.make<newui::RootViewProxy>();
     ASSERT_TRUE(newui::Bundle::instance().loadRootViewFromFile(proxy, pathFor("AbsProxyDesignMode.newui"), /*designMode=*/true));
 
     ASSERT_EQ(proxy.childViews().size(), 1u);
@@ -794,21 +825,23 @@ TEST_F(NewuiAbsolutePathFixture, LoadRootViewFromFileWithDesignModePropagatesDes
 TEST_F(NewuiAbsolutePathFixture, WriteRootViewToFileRoundTripsChildrenWithNoExistingFile) {
     std::string path = pathFor("AbsWriteFresh.newui");
 
-    newui::RootView root(nullptr, newui::Rect(0, 0, 10, 10), "standaloneRoot");
+    TestOwner owner;
+    auto& root = *owner.make<newui::RootView>(nullptr, newui::Rect(0, 0, 10, 10), "standaloneRoot");
     newui::SubView* child = new newui::SubView();
     child->setName("writtenChild");
     root.addChild(child);
 
     ASSERT_TRUE(newui::Bundle::instance().writeRootViewToFile(root, path));
 
-    newui::RootView reloaded(nullptr, newui::Rect(0, 0, 10, 10), "standaloneRoot");
+    auto& reloaded = *owner.make<newui::RootView>(nullptr, newui::Rect(0, 0, 10, 10), "standaloneRoot");
     ASSERT_TRUE(newui::Bundle::instance().loadRootViewFromFile(reloaded, path));
     ASSERT_EQ(reloaded.childViews().size(), 1u);
     EXPECT_EQ(reloaded.childViews()[0]->name(), "writtenChild");
 }
 
 TEST_F(NewuiAbsolutePathFixture, WriteRootViewToFileFailsWithEmptyPath) {
-    newui::RootView root(nullptr, newui::Rect(0, 0, 10, 10), "standaloneRoot");
+    TestOwner owner;
+    auto& root = *owner.make<newui::RootView>(nullptr, newui::Rect(0, 0, 10, 10), "standaloneRoot");
     EXPECT_FALSE(newui::Bundle::instance().writeRootViewToFile(root, ""));
 }
 
@@ -824,7 +857,8 @@ TEST_F(NewuiAbsolutePathFixture, WriteRootViewToFilePreservesOtherTopLevelKeysFr
         },
     })");
 
-    newui::RootView editedRoot(nullptr, newui::Rect(0, 0, 10, 10), "standaloneRoot");
+    TestOwner owner;
+    auto& editedRoot = *owner.make<newui::RootView>(nullptr, newui::Rect(0, 0, 10, 10), "standaloneRoot");
     newui::SubView* newChild = new newui::SubView();
     newChild->setName("newChild");
     editedRoot.addChild(newChild);
@@ -836,7 +870,7 @@ TEST_F(NewuiAbsolutePathFixture, WriteRootViewToFilePreservesOtherTopLevelKeysFr
     ss << in.rdbuf();
     EXPECT_NE(ss.str().find("Original Frame Title"), std::string::npos);  // survived - never touched by writeRootViewToFile()
 
-    newui::RootView reloadedRoot(nullptr, newui::Rect(0, 0, 10, 10), "standaloneRoot");
+    auto& reloadedRoot = *owner.make<newui::RootView>(nullptr, newui::Rect(0, 0, 10, 10), "standaloneRoot");
     ASSERT_TRUE(newui::Bundle::instance().loadRootViewFromFile(reloadedRoot, path));
     ASSERT_EQ(reloadedRoot.childViews().size(), 1u);
     EXPECT_EQ(reloadedRoot.childViews()[0]->name(), "newChild");  // reflects the new edit, not the old content
@@ -845,7 +879,8 @@ TEST_F(NewuiAbsolutePathFixture, WriteRootViewToFilePreservesOtherTopLevelKeysFr
 TEST_F(NewuiAbsolutePathFixture, WriteRootViewToFileNeverTouchesBundleResourcesDir) {
     std::string path = pathFor("AbsWriteNoResourcesDirTouch.newui");
 
-    newui::RootView root(nullptr, newui::Rect(0, 0, 10, 10), "standaloneRoot");
+    TestOwner owner;
+    auto& root = *owner.make<newui::RootView>(nullptr, newui::Rect(0, 0, 10, 10), "standaloneRoot");
     ASSERT_TRUE(newui::Bundle::instance().writeRootViewToFile(root, path));
 
     std::string wouldBeBundlePath = newui::Bundle::instance().resourcesDir() + "\\AbsWriteNoResourcesDirTouch.newui.newui";
@@ -856,13 +891,14 @@ TEST_F(NewuiAbsolutePathFixture, WriteRootViewToFileNeverTouchesBundleResourcesD
 TEST_F(NewuiFileFixture, WriteDialogDelegatesToUnderlyingFrame) {
     trackFile("BundleWriteFrame2");
 
-    newui::Dialog dialog;
+    TestOwner owner;
+    auto& dialog = *owner.make<newui::Dialog>();
     dialog.setName("BundleWriteFrame2");
     dialog.setTitle("Written Dialog Title");
 
     ASSERT_TRUE(newui::Bundle::instance().writeDialog(dialog));
 
-    newui::Frame reloaded;
+    auto& reloaded = *owner.make<newui::Frame>();
     reloaded.setName("BundleWriteFrame2");
     ASSERT_TRUE(newui::Bundle::instance().loadFrame(reloaded));
     EXPECT_EQ(reloaded.getTitle(), "Written Dialog Title");
@@ -871,7 +907,8 @@ TEST_F(NewuiFileFixture, WriteDialogDelegatesToUnderlyingFrame) {
 TEST_F(NewuiFileFixture, WriteViewRoundTripsUsingItsRealRuntimeType) {
     trackFile("BundleWritePanel");
 
-    newui::SubView panel;
+    TestOwner owner;
+    auto& panel = *owner.make<newui::SubView>();
     panel.setName("writtenPanel");
 
     newui::SubView* grandchild = new newui::SubView();
@@ -892,7 +929,8 @@ TEST_F(NewuiFileFixture, WriteViewRoundTripsUsingItsRealRuntimeType) {
 }
 
 TEST_F(NewuiFileFixture, WriteViewFailsWithEmptyName) {
-    newui::SubView panel;
+    TestOwner owner;
+    auto& panel = *owner.make<newui::SubView>();
     EXPECT_FALSE(newui::Bundle::instance().writeView(panel, ""));
 }
 
@@ -906,7 +944,8 @@ TEST_F(NewuiFileFixture, WriteViewFailsWithEmptyName) {
 TEST_F(NewuiFileFixture, WriteViewRoundTripsItsLayoutAndStyle) {
     trackFile("BundleWriteLayoutStyle");
 
-    newui::SubView panel;
+    TestOwner owner;
+    auto& panel = *owner.make<newui::SubView>();
     panel.setName("layoutStylePanel");
     auto flex = std::make_unique<newui::FlexLayout>(newui::Orientation::Horizontal);
     flex->setSpacing(7.0f);
@@ -942,7 +981,8 @@ TEST_F(NewuiFileFixture, WriteViewRoundTripsItsLayoutAndStyle) {
 TEST_F(NewuiFileFixture, WriteViewRoundTripsAGridLayoutsTracksAndSpacing) {
     trackFile("BundleWriteGridTracks");
 
-    newui::SubView panel;
+    TestOwner owner;
+    auto& panel = *owner.make<newui::SubView>();
     auto grid = std::make_unique<newui::GridLayout>();
     grid->addFixedRow(40.0f);
     grid->addStarRow(2.0f);
@@ -986,7 +1026,8 @@ TEST_F(NewuiFileFixture, WriteFrameThenLoadFrameRoundTripsAnAnimationTargetingAR
 
     newui::AnimationTargetRegistry::registerTarget<newui::Slider, float>();
 
-    newui::Frame frame;
+    TestOwner owner;
+    auto& frame = *owner.make<newui::Frame>();
     frame.setName("BundleAnimationFrame1");
 
     newui::Slider* slider = new newui::Slider();
@@ -1006,7 +1047,7 @@ TEST_F(NewuiFileFixture, WriteFrameThenLoadFrameRoundTripsAnAnimationTargetingAR
     newui::AnimationManager::clear();
     newui::PropertyManager::clear();
 
-    newui::Frame reloaded;
+    auto& reloaded = *owner.make<newui::Frame>();
     reloaded.setName("BundleAnimationFrame1");
     ASSERT_TRUE(newui::Bundle::instance().loadFrame(reloaded));
 
@@ -1100,7 +1141,8 @@ TEST(Bundle, AppNameFallsBackToApplicationNameWithoutInfoJson) {
 TEST_F(NewuiFileFixture, WriteFrameThenLoadFrameRoundTripsATabControlsTabsAndTitles) {
     trackFile("BundleTabControlFrame1");
 
-    newui::Frame frame;
+    TestOwner owner;
+    auto& frame = *owner.make<newui::Frame>();
     frame.setName("BundleTabControlFrame1");
 
     auto* tabs = new newui::TabControl();
@@ -1115,7 +1157,7 @@ TEST_F(NewuiFileFixture, WriteFrameThenLoadFrameRoundTripsATabControlsTabsAndTit
 
     ASSERT_TRUE(newui::Bundle::instance().writeFrame(frame));
 
-    newui::Frame reloaded;
+    auto& reloaded = *owner.make<newui::Frame>();
     reloaded.setName("BundleTabControlFrame1");
     ASSERT_TRUE(newui::Bundle::instance().loadFrame(reloaded));
 
@@ -1145,19 +1187,20 @@ TEST_F(NewuiFileFixture, WriteFrameThenLoadFrameRoundTripsATabControlsTabsAndTit
 TEST_F(NewuiFileFixture, WriteFrameThenLoadFrameRoundTripsAListViewsStringListModel) {
     trackFile("BundleListModelFrame1");
 
-    newui::Frame frame;
+    TestOwner owner;
+    auto& frame = *owner.make<newui::Frame>();
     frame.setName("BundleListModelFrame1");
 
     auto* list = new newui::ListView();
     list->setName("myList");
-    auto model = std::make_unique<newui::StringListModel>();
+    auto* model = new newui::StringListModel();
     model->items() = { "alpha", "beta", "gamma" };
-    list->setModel(std::move(model));
+    list->setModel(model);
     frame.rootView().addChild(list);
 
     ASSERT_TRUE(newui::Bundle::instance().writeFrame(frame));
 
-    newui::Frame reloaded;
+    auto& reloaded = *owner.make<newui::Frame>();
     reloaded.setName("BundleListModelFrame1");
     ASSERT_TRUE(newui::Bundle::instance().loadFrame(reloaded));
 
@@ -1171,8 +1214,9 @@ TEST_F(NewuiFileFixture, WriteFrameThenLoadFrameRoundTripsAListViewsStringListMo
     EXPECT_EQ(loadedModel->items()[0], "alpha");
     EXPECT_EQ(loadedModel->items()[2], "gamma");
 
-    // Attached to the view's controller, not just held.
+    // Attached to the view's controller, not just held, and owned by it.
     EXPECT_EQ(loaded->controller().itemCount(), 3u);
+    EXPECT_EQ(loadedModel->owner(), &loaded->controller());
 }
 
 // Same as the ListView test above, for TreeView + StringTreeModel - rows() is a reflected
@@ -1181,19 +1225,20 @@ TEST_F(NewuiFileFixture, WriteFrameThenLoadFrameRoundTripsAListViewsStringListMo
 TEST_F(NewuiFileFixture, WriteFrameThenLoadFrameRoundTripsATreeViewsStringTreeModel) {
     trackFile("BundleTreeModelFrame1");
 
-    newui::Frame frame;
+    TestOwner owner;
+    auto& frame = *owner.make<newui::Frame>();
     frame.setName("BundleTreeModelFrame1");
 
     auto* tree = new newui::TreeView();
     tree->setName("myTree");
-    auto model = std::make_unique<newui::StringTreeModel>();
+    auto* model = new newui::StringTreeModel();
     model->rows() = { { 0, "Fruits" }, { 1, "Apple" }, { 0, "Vegetables" } };
-    tree->setModel(std::move(model));
+    tree->setModel(model);
     frame.rootView().addChild(tree);
 
     ASSERT_TRUE(newui::Bundle::instance().writeFrame(frame));
 
-    newui::Frame reloaded;
+    auto& reloaded = *owner.make<newui::Frame>();
     reloaded.setName("BundleTreeModelFrame1");
     ASSERT_TRUE(newui::Bundle::instance().loadFrame(reloaded));
 
@@ -1218,7 +1263,8 @@ TEST_F(NewuiFileFixture, WriteFrameThenLoadFrameRoundTripsATreeViewsStringTreeMo
 TEST_F(NewuiFileFixture, WriteFrameThenLoadFrameRoundTripsAMenuBarsMenuTree) {
     trackFile("BundleMenuBarFrame1");
 
-    newui::Frame frame;
+    TestOwner owner;
+    auto& frame = *owner.make<newui::Frame>();
     frame.setName("BundleMenuBarFrame1");
 
     auto* bar = new newui::MenuBar();
@@ -1228,7 +1274,7 @@ TEST_F(NewuiFileFixture, WriteFrameThenLoadFrameRoundTripsAMenuBarsMenuTree) {
     auto* recent = new newui::MenuItem("Recent");
     recent->addChild(new newui::MenuItem("a.txt"));
     file->addChild(recent);
-    file->addChild(newui::MenuItem::Separator().release());
+    file->addChild(newui::MenuItem::Separator());
     auto* exitItem = new newui::MenuItem("Exit");
     exitItem->setShortcutText("Alt+F4");
     file->addChild(exitItem);
@@ -1238,7 +1284,7 @@ TEST_F(NewuiFileFixture, WriteFrameThenLoadFrameRoundTripsAMenuBarsMenuTree) {
 
     ASSERT_TRUE(newui::Bundle::instance().writeFrame(frame));
 
-    newui::Frame reloaded;
+    auto& reloaded = *owner.make<newui::Frame>();
     reloaded.setName("BundleMenuBarFrame1");
     ASSERT_TRUE(newui::Bundle::instance().loadFrame(reloaded));
 
@@ -1258,6 +1304,8 @@ TEST_F(NewuiFileFixture, WriteFrameThenLoadFrameRoundTripsAMenuBarsMenuTree) {
     ASSERT_EQ(loadedRecent->children().size(), 1u);
     EXPECT_EQ(loadedRecent->children()[0]->text(), "a.txt");
     EXPECT_EQ(loadedRecent->children()[0]->parent(), loadedRecent);
+    EXPECT_EQ(loadedRecent->children()[0]->owner(), loadedRecent);
+    EXPECT_EQ(loadedFile->owner(), &loaded->root());
     EXPECT_TRUE(loadedFile->children()[2]->isSeparator());
     EXPECT_EQ(loadedFile->children()[3]->shortcutText(), "Alt+F4");
 
@@ -1267,7 +1315,8 @@ TEST_F(NewuiFileFixture, WriteFrameThenLoadFrameRoundTripsAMenuBarsMenuTree) {
 
 // The text counterparts the designer's Source view uses - same format as the file versions.
 TEST(BundleText, WriteThenLoadRootViewTextRoundTripsAndKeepsOtherTopLevelKeys) {
-    newui::Frame frame;
+    TestOwner owner;
+    auto& frame = *owner.make<newui::Frame>();
     frame.setName("BundleTextFrame");
     auto* button = new newui::Button();
     button->setName("okButton");
@@ -1279,7 +1328,7 @@ TEST(BundleText, WriteThenLoadRootViewTextRoundTripsAndKeepsOtherTopLevelKeys) {
     EXPECT_NE(text.find("My Window"), std::string::npos) << "other top-level keys are kept";
     EXPECT_NE(text.find("okButton"), std::string::npos);
 
-    newui::Frame reloaded;
+    auto& reloaded = *owner.make<newui::Frame>();
     reloaded.setName("BundleTextFrame");
     std::string error;
     ASSERT_TRUE(newui::Bundle::instance().loadRootViewFromText(reloaded.rootView(), text, false, &error)) << error;
@@ -1290,7 +1339,8 @@ TEST(BundleText, WriteThenLoadRootViewTextRoundTripsAndKeepsOtherTopLevelKeys) {
 }
 
 TEST(BundleText, LoadRootViewFromTextReportsWhereTheTextIsBroken) {
-    newui::Frame frame;
+    TestOwner owner;
+    auto& frame = *owner.make<newui::Frame>();
     std::string error;
     EXPECT_FALSE(newui::Bundle::instance().loadRootViewFromText(frame.rootView(), "{ rootView: { ", false, &error));
     EXPECT_FALSE(error.empty());
@@ -1298,7 +1348,8 @@ TEST(BundleText, LoadRootViewFromTextReportsWhereTheTextIsBroken) {
 }
 
 TEST(BundleText, LoadRootViewFromTextNeedsARootViewObject) {
-    newui::Frame frame;
+    TestOwner owner;
+    auto& frame = *owner.make<newui::Frame>();
     std::string error;
     EXPECT_FALSE(newui::Bundle::instance().loadRootViewFromText(frame.rootView(), "{ title: \"x\" }", false, &error));
     EXPECT_NE(error.find("rootView"), std::string::npos);
@@ -1333,7 +1384,8 @@ namespace {
 }
 
 TEST(DelegateDescriptorRoundTrip, AddDescriptorListenerRecordsItOnceAndConnectsNothing) {
-    newui::Button button;
+    TestOwner owner;
+    auto& button = *owner.make<newui::Button>();
     std::vector<const newui::reflection::Delegate*> storage;
     const newui::reflection::Delegate* onClick = findDelegate("Button", "onClick", storage);
     ASSERT_NE(onClick, nullptr);
@@ -1347,7 +1399,8 @@ TEST(DelegateDescriptorRoundTrip, AddDescriptorListenerRecordsItOnceAndConnectsN
 }
 
 TEST(DelegateDescriptorRoundTrip, RemoveDescriptorListenerDropsOnlyThatOne) {
-    newui::Button button;
+    TestOwner owner;
+    auto& button = *owner.make<newui::Button>();
     std::vector<const newui::reflection::Delegate*> storage;
     const newui::reflection::Delegate* onClick = findDelegate("Button", "onClick", storage);
     ASSERT_NE(onClick, nullptr);
@@ -1364,7 +1417,8 @@ TEST(DelegateDescriptorRoundTrip, RemoveDescriptorListenerDropsOnlyThatOne) {
 }
 
 TEST(DelegateDescriptorRoundTrip, ADesignLoadKeepsTheRecordedTargetAndASaveWritesItBack) {
-    newui::Frame frame;
+    TestOwner owner;
+    auto& frame = *owner.make<newui::Frame>();
     frame.setName("RoundTripFrame");
     auto* button = new newui::Button();
     button->setName("okButton");
@@ -1376,7 +1430,7 @@ TEST(DelegateDescriptorRoundTrip, ADesignLoadKeepsTheRecordedTargetAndASaveWrite
     ASSERT_NE(text.find(kDescriptor), std::string::npos) << text;
 
     // Design-mode load: the descriptor comes back as a listener...
-    newui::Frame reloaded;
+    auto& reloaded = *owner.make<newui::Frame>();
     reloaded.setName("RoundTripFrame");
     std::string error;
     ASSERT_TRUE(newui::Bundle::instance().loadRootViewFromText(reloaded.rootView(), text, true, &error)) << error;
@@ -1390,7 +1444,8 @@ TEST(DelegateDescriptorRoundTrip, ADesignLoadKeepsTheRecordedTargetAndASaveWrite
 }
 
 TEST(DelegateDescriptorRoundTrip, ARuntimeLoadDoesNotAttachRecordedTargets) {
-    newui::Frame frame;
+    TestOwner owner;
+    auto& frame = *owner.make<newui::Frame>();
     frame.setName("RoundTripFrame");
     auto* button = new newui::Button();
     button->setName("okButton");
@@ -1399,7 +1454,7 @@ TEST(DelegateDescriptorRoundTrip, ARuntimeLoadDoesNotAttachRecordedTargets) {
     ASSERT_TRUE(findDelegate("Button", "onClick", storage)->addDescriptorListener(button, kDescriptor));
     const std::string text = newui::Bundle::instance().writeRootViewToText(frame.rootView(), "{}");
 
-    newui::Frame reloaded;
+    auto& reloaded = *owner.make<newui::Frame>();
     reloaded.setName("RoundTripFrame");
     std::string error;
     ASSERT_TRUE(newui::Bundle::instance().loadRootViewFromText(reloaded.rootView(), text, false, &error)) << error;
@@ -1411,7 +1466,8 @@ TEST(DelegateDescriptorRoundTrip, ARuntimeLoadDoesNotAttachRecordedTargets) {
 TEST(DelegateDescriptorRoundTrip, AnEntryForAnUnknownDelegateIsIgnored) {
     const std::string text =
         R"({ rootView: { type: "RootView", childViews: [ { type: "Button", name: "b", delegates: { onNoSuchEvent: ["x@Y.z"] } } ] } })";
-    newui::Frame frame;
+    TestOwner owner;
+    auto& frame = *owner.make<newui::Frame>();
     std::string error;
     ASSERT_TRUE(newui::Bundle::instance().loadRootViewFromText(frame.rootView(), text, true, &error)) << error;
     auto* loaded = dynamic_cast<newui::Button*>(frame.rootView().childViews().at(0));

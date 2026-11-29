@@ -2,6 +2,8 @@
 #include "newui/viewstyle.h"
 #include "newui/layout.h"
 
+#include "testowner.h"
+
 #include <gtest/gtest.h>
 
 // Native menu-tree building (ContextMenu) needs no live HWND
@@ -60,30 +62,43 @@ newui::SyncReturn RecordDraw(newui::MenuItem& item, BLContext&, const newui::Rec
     return newui::SyncReturn::Handled;
 }
 
+// Counts the items freed while it is subscribed.
+void countFreeing(newui::MenuItem& item, int& freed) {
+    item.onFreeing() += [&freed](newui::Component&) {
+        ++freed;
+        return newui::SyncReturn::Handled;
+    };
+}
+
 }  // namespace
 
 // ---------------------------------------------------------------------------
 // MenuItem - plain tree/model behavior, no ContextMenu/MenuBar involved.
 // ---------------------------------------------------------------------------
 
-TEST(MenuItem, AddChildSetsParentAndReturnsRawPointer) {
-    newui::MenuItem root;
-    newui::MenuItem* raw = root.addChild(std::make_unique<newui::MenuItem>("Child"));
+TEST(MenuItem, AddChildSetsParentAndReturnsTheChild) {
+    TestOwner owner;
+    auto& root = *owner.make<newui::MenuItem>();
+    newui::MenuItem* child = root.addChild(new newui::MenuItem("Child"));
 
     ASSERT_EQ(root.children().size(), 1u);
-    EXPECT_EQ(root.children()[0], raw);
-    EXPECT_EQ(raw->parent(), &root);
+    EXPECT_EQ(root.children()[0], child);
+    EXPECT_EQ(child->parent(), &root);
+    EXPECT_EQ(child->owner(), &root);
     EXPECT_TRUE(root.hasChildren());
-    EXPECT_FALSE(raw->hasChildren());
+    EXPECT_FALSE(child->hasChildren());
 }
 
 TEST(MenuItem, SeparatorFactorySetsIsSeparator) {
-    auto sep = newui::MenuItem::Separator();
+    TestOwner owner;
+    auto& root = *owner.make<newui::MenuItem>();
+    newui::MenuItem* sep = root.addChild(newui::MenuItem::Separator());
     EXPECT_TRUE(sep->isSeparator());
 }
 
 TEST(MenuItem, DefaultCommandIdIsZeroBeforeAnyBuild) {
-    newui::MenuItem item("Unbuilt");
+    TestOwner owner;
+    auto& item = *owner.make<newui::MenuItem>("Unbuilt");
     EXPECT_EQ(item.commandId(), 0u);
 }
 
@@ -93,14 +108,15 @@ TEST(MenuItem, DefaultCommandIdIsZeroBeforeAnyBuild) {
 // ---------------------------------------------------------------------------
 
 TEST(ContextMenu, BuildNativeMenuBuildsCorrectNestingAndText) {
-    newui::MenuItem root;
-    newui::MenuItem* file = root.addChild(std::make_unique<newui::MenuItem>("File"));
-    file->addChild(std::make_unique<newui::MenuItem>("New"));
+    TestOwner owner;
+    auto& root = *owner.make<newui::MenuItem>();
+    newui::MenuItem* file = root.addChild(new newui::MenuItem("File"));
+    file->addChild(new newui::MenuItem("New"));
     file->addChild(newui::MenuItem::Separator());
-    file->addChild(std::make_unique<newui::MenuItem>("Exit"));
+    file->addChild(new newui::MenuItem("Exit"));
 
-    newui::MenuItem* edit = root.addChild(std::make_unique<newui::MenuItem>("Edit"));
-    edit->addChild(std::make_unique<newui::MenuItem>("Copy"));
+    newui::MenuItem* edit = root.addChild(new newui::MenuItem("Edit"));
+    edit->addChild(new newui::MenuItem("Copy"));
 
     TestableContextMenu fileMenu;
     fileMenu.buildNativeMenu(*file);
@@ -125,8 +141,9 @@ TEST(ContextMenu, BuildNativeMenuBuildsCorrectNestingAndText) {
 }
 
 TEST(ContextMenu, LeafItemTextIncludesTabSeparatedShortcut) {
-    newui::MenuItem root;
-    newui::MenuItem* save = root.addChild(std::make_unique<newui::MenuItem>("Save"));
+    TestOwner owner;
+    auto& root = *owner.make<newui::MenuItem>();
+    newui::MenuItem* save = root.addChild(new newui::MenuItem("Save"));
     save->setShortcutText("Ctrl+S");
 
     TestableContextMenu menu;
@@ -138,9 +155,10 @@ TEST(ContextMenu, LeafItemTextIncludesTabSeparatedShortcut) {
 }
 
 TEST(ContextMenu, ParentItemsWithChildrenGetNoCommandId) {
-    newui::MenuItem root;
-    newui::MenuItem* file = root.addChild(std::make_unique<newui::MenuItem>("File"));
-    file->addChild(std::make_unique<newui::MenuItem>("New"));
+    TestOwner owner;
+    auto& root = *owner.make<newui::MenuItem>();
+    newui::MenuItem* file = root.addChild(new newui::MenuItem("File"));
+    file->addChild(new newui::MenuItem("New"));
 
     TestableContextMenu menu;
     menu.buildNativeMenu(root);
@@ -155,10 +173,11 @@ TEST(ContextMenu, ParentItemsWithChildrenGetNoCommandId) {
 TEST(ContextMenu, DispatchCommandFiresOnlyTheMatchingItemsOnClick) {
     g_clickLog.clear();
 
-    newui::MenuItem root;
-    newui::MenuItem* a = root.addChild(std::make_unique<newui::MenuItem>("A"));
+    TestOwner owner;
+    auto& root = *owner.make<newui::MenuItem>();
+    newui::MenuItem* a = root.addChild(new newui::MenuItem("A"));
     a->onClick.add(&RecordClick);
-    newui::MenuItem* b = root.addChild(std::make_unique<newui::MenuItem>("B"));
+    newui::MenuItem* b = root.addChild(new newui::MenuItem("B"));
     b->onClick.add(&RecordClick);
 
     TestableContextMenu menu;
@@ -183,8 +202,9 @@ TEST(ContextMenu, DispatchCommandReturnsFalseForUnknownId) {
 // ---------------------------------------------------------------------------
 
 TEST(ContextMenu, RadioGroupMembersGetRadioCheckMenuFlag) {
-    newui::MenuItem root;
-    newui::MenuItem* smallItem = root.addChild(std::make_unique<newui::MenuItem>("Small"));
+    TestOwner owner;
+    auto& root = *owner.make<newui::MenuItem>();
+    newui::MenuItem* smallItem = root.addChild(new newui::MenuItem("Small"));
     smallItem->setRadioGroup(0);
 
     TestableContextMenu menu;
@@ -198,16 +218,17 @@ TEST(ContextMenu, RadioGroupMembersGetRadioCheckMenuFlag) {
 }
 
 TEST(ContextMenu, DispatchCommandOnRadioGroupMemberUnchecksSiblingsInModelAndNativeMenu) {
-    newui::MenuItem root;
+    TestOwner owner;
+    auto& root = *owner.make<newui::MenuItem>();
 
-    newui::MenuItem* smallItem = root.addChild(std::make_unique<newui::MenuItem>("Small"));
+    newui::MenuItem* smallItem = root.addChild(new newui::MenuItem("Small"));
     smallItem->setRadioGroup(0);
     smallItem->setChecked(true);
 
-    newui::MenuItem* mediumItem = root.addChild(std::make_unique<newui::MenuItem>("Medium"));
+    newui::MenuItem* mediumItem = root.addChild(new newui::MenuItem("Medium"));
     mediumItem->setRadioGroup(0);
 
-    newui::MenuItem* largeItem = root.addChild(std::make_unique<newui::MenuItem>("Large"));
+    newui::MenuItem* largeItem = root.addChild(new newui::MenuItem("Large"));
     largeItem->setRadioGroup(0);
 
     TestableContextMenu menu;
@@ -228,8 +249,9 @@ TEST(ContextMenu, DispatchCommandOnRadioGroupMemberUnchecksSiblingsInModelAndNat
 }
 
 TEST(ContextMenu, SetCheckedAndSetEnabledUpdateModelAndNativeMenu) {
-    newui::MenuItem root;
-    newui::MenuItem* wrap = root.addChild(std::make_unique<newui::MenuItem>("Word Wrap"));
+    TestOwner owner;
+    auto& root = *owner.make<newui::MenuItem>();
+    newui::MenuItem* wrap = root.addChild(new newui::MenuItem("Word Wrap"));
 
     TestableContextMenu menu;
     menu.buildNativeMenu(root);
@@ -249,8 +271,9 @@ TEST(ContextMenu, SetCheckedAndSetEnabledUpdateModelAndNativeMenu) {
 // ---------------------------------------------------------------------------
 
 TEST(ContextMenu, OwnerDrawnItemGetsOwnerDrawFlagAndItemDataPointer) {
-    newui::MenuItem root;
-    newui::MenuItem* custom = root.addChild(std::make_unique<newui::MenuItem>("Custom"));
+    TestOwner owner;
+    auto& root = *owner.make<newui::MenuItem>();
+    newui::MenuItem* custom = root.addChild(new newui::MenuItem("Custom"));
     custom->setOwnerDrawn(true);
 
     TestableContextMenu menu;
@@ -268,7 +291,8 @@ TEST(MenuFreeFunctions, DispatchMeasureItemAndDrawItemRouteToTheRightMenuItem) {
     g_measureCallCount = 0;
     g_drawCallCount = 0;
 
-    newui::MenuItem custom("Custom");
+    TestOwner owner;
+    auto& custom = *owner.make<newui::MenuItem>("Custom");
     custom.onMeasure.add(&RecordMeasure);
     custom.onDraw.add(&RecordDraw);
 
@@ -291,7 +315,7 @@ TEST(MenuFreeFunctions, DispatchMeasureItemAndDrawItemRouteToTheRightMenuItem) {
     dis.itemState = ODS_SELECTED;
     EXPECT_TRUE(newui::DispatchMenuDrawItem(dis));
     EXPECT_EQ(g_drawCallCount, 1);
-    
+
     // (0,0)-(width,height), local to DispatchMenuDrawItem()'s own private
     // per-item Image - not dis.rcItem's original DC-relative (1,2)
     // origin (see MenuItem::onDraw's doc comment, menus.h).
@@ -318,39 +342,36 @@ TEST(MenuFreeFunctions, DispatchDrawItemReturnsFalseForNonMenuCtlType) {
 // top-level MenuItem. Real click -> ContextMenu interaction needs a live
 // window (a click's onMouseDown handler calls rootView()/windowHandle()),
 // so it isn't covered here - same live-only gap as everywhere else in
-// this file/project. Heap-allocated per the SubView convention (see
-// View's class comment) - destroy()+delete at the end of each test that
-// builds buttons (has children); plain delete is enough for a bare,
-// childless MenuBar, same convention test_view.cpp already uses for a
-// standalone SubView.
+// this file/project.
 // ---------------------------------------------------------------------------
 
 TEST(MenuBar, ConstructedVisibleWithThemedBackgroundStyleAndHorizontalLayout) {
-    auto* bar = new newui::MenuBar();
+    TestOwner owner;
+    auto* bar = owner.make<newui::MenuBar>();
 
     EXPECT_TRUE(bar->isVisible());
     EXPECT_NE(dynamic_cast<const newui::ThemedMenuBarBackgroundStyle*>(&bar->style()), nullptr);
     EXPECT_NE(dynamic_cast<const newui::FlexLayout*>(bar->layout()), nullptr);
     EXPECT_GT(bar->desiredSize().height, 0.0f);
     EXPECT_TRUE(bar->childViews().empty());
-
-    delete bar;
 }
 
 TEST(MenuBar, AcceptsFocusByDefault) {
-    auto* bar = new newui::MenuBar();
+    TestOwner owner;
+    auto* bar = owner.make<newui::MenuBar>();
     EXPECT_TRUE(bar->acceptsFocus());
-    delete bar;
+}
+
+TEST(MenuBar, OwnsItsRootItem) {
+    TestOwner owner;
+    auto* bar = owner.make<newui::MenuBar>();
+    EXPECT_EQ(bar->root().owner(), bar);
 }
 
 TEST(MenuBar, SetMenuItemsBuildsOneThemedButtonPerTopLevelItem) {
-    std::vector<std::unique_ptr<newui::MenuItem>> items;
-    items.push_back(std::make_unique<newui::MenuItem>("File"));
-    items.push_back(std::make_unique<newui::MenuItem>("Edit"));
-    items.push_back(std::make_unique<newui::MenuItem>("View"));
-
-    auto* bar = new newui::MenuBar();
-    bar->setMenuItems(std::move(items));
+    TestOwner owner;
+    auto* bar = owner.make<newui::MenuBar>();
+    bar->setMenuItems({ new newui::MenuItem("File"), new newui::MenuItem("Edit"), new newui::MenuItem("View") });
 
     ASSERT_EQ(bar->root().children().size(), 3u);
     ASSERT_EQ(bar->childViews().size(), 3u);
@@ -361,84 +382,142 @@ TEST(MenuBar, SetMenuItemsBuildsOneThemedButtonPerTopLevelItem) {
         EXPECT_NE(dynamic_cast<const newui::ThemedMenuBarItemStyle*>(&button->style()), nullptr);
         EXPECT_GT(button->desiredSize().width, 0.0f);
         EXPECT_EQ(button->name(), bar->root().children()[i]->text());
+        EXPECT_EQ(bar->root().children()[i]->owner(), &bar->root());
     }
-
-    bar->destroy();
-    delete bar;
 }
 
-TEST(MenuBar, SetMenuItemsCalledAgainReplacesButtons) {
-    std::vector<std::unique_ptr<newui::MenuItem>> firstItems;
-    firstItems.push_back(std::make_unique<newui::MenuItem>("File"));
-    firstItems.push_back(std::make_unique<newui::MenuItem>("Edit"));
-
-    auto* bar = new newui::MenuBar();
-    bar->setMenuItems(std::move(firstItems));
+TEST(MenuBar, SetMenuItemsCalledAgainReplacesButtonsAndFreesTheOldItems) {
+    TestOwner owner;
+    auto* bar = owner.make<newui::MenuBar>();
+    auto* file = new newui::MenuItem("File");
+    auto* edit = new newui::MenuItem("Edit");
+    int freed = 0;
+    countFreeing(*file, freed);
+    countFreeing(*edit, freed);
+    bar->setMenuItems({ file, edit });
     ASSERT_EQ(bar->childViews().size(), 2u);
 
-    std::vector<std::unique_ptr<newui::MenuItem>> secondItems;
-    secondItems.push_back(std::make_unique<newui::MenuItem>("Help"));
-
-    bar->setMenuItems(std::move(secondItems));
+    bar->setMenuItems({ new newui::MenuItem("Help") });
+    EXPECT_EQ(freed, 2);
     ASSERT_EQ(bar->root().children().size(), 1u);
     ASSERT_EQ(bar->childViews().size(), 1u);
     EXPECT_EQ(bar->childViews()[0]->name(), "Help");
-
-    bar->destroy();
-    delete bar;
 }
 
 TEST(MenuBar, ItsGeneratedButtonsAreInternalNonSelectableParts) {
-    std::vector<std::unique_ptr<newui::MenuItem>> items;
-    items.push_back(std::make_unique<newui::MenuItem>("File"));
-
-    auto* bar = new newui::MenuBar();
-    bar->setMenuItems(std::move(items));
+    TestOwner owner;
+    auto* bar = owner.make<newui::MenuBar>();
+    bar->setMenuItems({ new newui::MenuItem("File") });
 
     ASSERT_EQ(bar->childViews().size(), 1u);
     EXPECT_TRUE(bar->childViews()[0]->isInternal());
     EXPECT_FALSE(bar->childViews()[0]->isSelectableAtDesignTime());
     EXPECT_FALSE(bar->isInternal());
-
-    bar->destroy();
-    delete bar;
 }
 
 TEST(MenuItemTree, AddChildTakesOwnershipAndMovesAnItemFromItsPreviousParent)
 {
-    newui::MenuItem a("a");
-    newui::MenuItem b("b");
+    TestOwner owner;
+    auto& a = *owner.make<newui::MenuItem>("a");
+    auto& b = *owner.make<newui::MenuItem>("b");
     auto* child = new newui::MenuItem("child");
 
     a.addChild(child);
     EXPECT_EQ(child->parent(), &a);
+    EXPECT_EQ(child->owner(), &a);
 
     b.addChild(child);
     EXPECT_EQ(child->parent(), &b);
+    EXPECT_EQ(child->owner(), &b);
     EXPECT_TRUE(a.children().empty());
     ASSERT_EQ(b.children().size(), 1u);
     EXPECT_EQ(b.children()[0], child);
 }
 
-TEST(MenuItemTree, RemoveChildDetachesWithoutDeleting)
+TEST(MenuItemTree, AddChildTakesAnItemOwnedElsewhere)
 {
-    newui::MenuItem parent("parent");
-    auto* child = new newui::MenuItem("child");
-    parent.addChild(child);
+    TestOwner owner;
+    auto& parent = *owner.make<newui::MenuItem>("parent");
+    auto* child = owner.make<newui::MenuItem>("child");
+
+    EXPECT_EQ(parent.addChild(child), child);
+    EXPECT_EQ(child->owner(), &parent);
+    EXPECT_EQ(child->parent(), &parent);
+}
+
+TEST(MenuItemTree, RemoveChildDetachesAndGivesTheItemUp)
+{
+    TestOwner owner;
+    auto& parent = *owner.make<newui::MenuItem>("parent");
+    auto* child = parent.addChild(new newui::MenuItem("child"));
 
     parent.removeChild(child);
 
     EXPECT_TRUE(parent.children().empty());
     EXPECT_EQ(child->parent(), nullptr);
+    EXPECT_EQ(child->owner(), nullptr);
     EXPECT_EQ(child->text(), "child");   // still alive - the caller owns it again
-    delete child;
+    child->free();
+}
+
+TEST(MenuItemTree, AChildFreedWhileAttachedLeavesItsParent)
+{
+    TestOwner owner;
+    auto& parent = *owner.make<newui::MenuItem>("parent");
+    auto* a = parent.addChild(new newui::MenuItem("a"));
+    auto* b = parent.addChild(new newui::MenuItem("b"));
+
+    a->free();
+
+    EXPECT_EQ(parent.children(), (std::vector<newui::MenuItem*>{ b }));
+}
+
+TEST(MenuItemTree, FreeingAnItemFreesItsWholeSubtree)
+{
+    auto* root = new newui::MenuItem("root");
+    auto* a = root->addChild(new newui::MenuItem("a"));
+    auto* b = a->addChild(new newui::MenuItem("b"));
+    int freed = 0;
+    countFreeing(*a, freed);
+    countFreeing(*b, freed);
+
+    root->free();
+
+    EXPECT_EQ(freed, 2);
+}
+
+TEST(MenuItemTree, DeleteChildrenFreesEveryChild)
+{
+    TestOwner owner;
+    auto& root = *owner.make<newui::MenuItem>("root");
+    int freed = 0;
+    countFreeing(*root.addChild(new newui::MenuItem("a")), freed);
+    countFreeing(*root.addChild(new newui::MenuItem("b")), freed);
+
+    root.deleteChildren();
+
+    EXPECT_EQ(freed, 2);
+    EXPECT_TRUE(root.children().empty());
+}
+
+TEST(MenuItemTree, AddChildRefusesTheItemItselfAndItsParents)
+{
+    TestOwner owner;
+    auto& root = *owner.make<newui::MenuItem>("root");
+    auto* a = root.addChild(new newui::MenuItem("a"));
+
+    EXPECT_EQ(a->addChild(&root), nullptr);
+    EXPECT_EQ(a->addChild(a), nullptr);
+    EXPECT_EQ(a->parent(), &root);
+    EXPECT_TRUE(a->children().empty());
 }
 
 TEST(MenuItemTree, SetParentMovesAndRefusesACycle)
 {
-    newui::MenuItem root("root");
-    auto* a = root.addChild(std::make_unique<newui::MenuItem>("a"));
-    auto* b = a->addChild(std::make_unique<newui::MenuItem>("b"));
+    TestOwner owner;
+    auto& root = *owner.make<newui::MenuItem>("root");
+    auto* a = root.addChild(new newui::MenuItem("a"));
+    auto* b = a->addChild(new newui::MenuItem("b"));
 
     EXPECT_FALSE(a->setParent(b)) << "a can't become a child of its own descendant";
     EXPECT_EQ(a->parent(), &root);
@@ -450,16 +529,18 @@ TEST(MenuItemTree, SetParentMovesAndRefusesACycle)
 
     EXPECT_TRUE(b->setParent(nullptr));
     EXPECT_EQ(b->parent(), nullptr);
+    EXPECT_EQ(b->owner(), nullptr);
     EXPECT_EQ(root.children().size(), 1u);
-    delete b;
+    b->free();
 }
 
 TEST(MenuItemTree, ReorderChildMovesWithinTheSameParent)
 {
-    newui::MenuItem root("root");
-    auto* a = root.addChild(std::make_unique<newui::MenuItem>("a"));
-    auto* b = root.addChild(std::make_unique<newui::MenuItem>("b"));
-    auto* c = root.addChild(std::make_unique<newui::MenuItem>("c"));
+    TestOwner owner;
+    auto& root = *owner.make<newui::MenuItem>("root");
+    auto* a = root.addChild(new newui::MenuItem("a"));
+    auto* b = root.addChild(new newui::MenuItem("b"));
+    auto* c = root.addChild(new newui::MenuItem("c"));
 
     root.reorderChild(c, 0);
     EXPECT_EQ(root.children(), (std::vector<newui::MenuItem*>{ c, a, b }));
@@ -470,7 +551,8 @@ TEST(MenuItemTree, ReorderChildMovesWithinTheSameParent)
 
 TEST(MenuItemTree, IsAComponentWithAName)
 {
-    newui::MenuItem item("File");
+    TestOwner owner;
+    auto& item = *owner.make<newui::MenuItem>("File");
     item.setName("fileMenu");
     newui::Component& component = item;
     EXPECT_EQ(component.name(), "fileMenu");
@@ -478,7 +560,8 @@ TEST(MenuItemTree, IsAComponentWithAName)
 
 TEST(MenuBarMenus, AddAndRemoveMenuRebuildTheButtons)
 {
-    auto* bar = new newui::MenuBar();
+    TestOwner owner;
+    auto* bar = owner.make<newui::MenuBar>();
     auto* file = new newui::MenuItem("File");
     bar->addMenu(file);
     bar->addMenu(new newui::MenuItem("Edit"));
@@ -489,15 +572,13 @@ TEST(MenuBarMenus, AddAndRemoveMenuRebuildTheButtons)
     EXPECT_EQ(bar->menus().size(), 1u);
     EXPECT_EQ(bar->childViews().size(), 1u);
     EXPECT_EQ(file->parent(), nullptr);
-    delete file;
+    EXPECT_EQ(file->owner(), nullptr);
+    file->free();
 
     bar->menus()[0]->setText("Edit2");
     bar->rebuildButtons();
     ASSERT_EQ(bar->childViews().size(), 1u);
     EXPECT_EQ(bar->childViews()[0]->name(), "Edit2");
-
-    bar->destroy();
-    delete bar;
 }
 
 TEST(MenuMnemonics, StripMnemonicsRemovesMarkersAndKeepsEscapedAmpersands)

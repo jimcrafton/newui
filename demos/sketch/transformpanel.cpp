@@ -45,10 +45,10 @@ namespace sketch {
             fields_[i] = dynamic_cast<newui::TextField*>(root_.findView(kFieldNames[i]));
             if (fields_[i] != nullptr) {
                 Field which = Field(i);
-                fields_[i]->onReturnPressed += [this, which](newui::TextField&) {
+                connect(fields_[i]->onReturnPressed, [this, which](newui::TextField&) {
                     apply(which);
                     return newui::SyncReturn::Handled;
-                };
+                });
             }
         }
         link_ = dynamic_cast<newui::ToolbarButton*>(root_.findView("linkAspectButton"));
@@ -59,8 +59,8 @@ namespace sketch {
         bindScrub(Field::W, "transformWLabel", 1.0, 0.01, 1.0e6);
         bindScrub(Field::H, "transformHLabel", 1.0, 0.01, 1.0e6);
         bindScrub(Field::Angle, "transformAngleLabel", 1.0, -3600.0, 3600.0);
-        document_.onChanged += [this](SketchDocument&) { refresh(); return newui::SyncReturn::Handled; };
-        document_.onSelectionChanged += [this](SketchDocument&) { refresh(); return newui::SyncReturn::Handled; };
+        connect(document_.onChanged, [this](SketchDocument&) { refresh(); return newui::SyncReturn::Handled; });
+        connect(document_.onSelectionChanged, [this](SketchDocument&) { refresh(); return newui::SyncReturn::Handled; });
         refresh();
     }
 
@@ -162,7 +162,7 @@ namespace sketch {
             }
             refresh();
         };
-        NumberScrubber::attach(*label, unit, minimum, maximum, std::move(callbacks));
+        NumberScrubber::attach(connections(), *label, unit, minimum, maximum, std::move(callbacks));
     }
 
     // Enter in a field: that one value changes, the rest stay as the selection has them.

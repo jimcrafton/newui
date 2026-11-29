@@ -24,6 +24,7 @@ namespace newui {
     class TextFoldingController : public TextController {
     public:
         explicit TextFoldingController(Control& owner);
+        ~TextFoldingController() override;
 
         // The mark column: a strip left of the line numbers that shows the marks below and reports
         // clicks on it. Off by default (the gutter is then as it was).
@@ -91,6 +92,9 @@ namespace newui {
         GutterColumns gutterColumns() const;
         void drawMarks(BLContext& ctx, std::size_t textLine, float columnLeft, float top, float baseline, float descent) const;
 
+        // To the attached model, which may be shared; moved on each modelAttached().
+        Connection afterCharConnection_;
+        Connection afterRangeConnection_;
         std::vector<text::TextFold> folds_;
         std::vector<GutterMark> marks_;
         bool markColumnVisible_ = false;

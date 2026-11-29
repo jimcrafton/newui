@@ -1,5 +1,6 @@
 #pragma once
 
+
 #include <newui/subview.h>
 
 namespace newui {
@@ -95,15 +96,26 @@ namespace newui {
             return redirectTarget_;
         }
 
-        // Non-owning - same convention as Control::action() (controls.h):
-        // whoever built the tree keeps owning the real target, this is
-        // just a pointer to it.
+        ~FocusGuide() override {
+            targetGoing_.disconnect();
+        }
+
+        // Non-owning: whoever built the tree keeps owning the real target.
+        // Reads as null once the target is destroyed (its onFreeing()).
         void setRedirectTarget(View* target) {
+            targetGoing_.disconnect();
             redirectTarget_ = target;
+            if (target != nullptr) {
+                targetGoing_ = target->onFreeing().add([this](Component&) {
+                    redirectTarget_ = nullptr;
+                    return SyncReturn::Handled;
+                });
+            }
         }
 
     private:
         View* redirectTarget_ = nullptr;
+        Connection targetGoing_;
     };
 
     // Singleton home for the mouse/keyboard *policy* decisions this

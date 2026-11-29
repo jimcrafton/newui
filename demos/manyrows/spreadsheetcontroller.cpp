@@ -30,17 +30,22 @@ namespace manyrows {
             }
         };
 
-        table_.onKeyDown += [this](newui::View&, std::uint32_t keyMask, int, int, std::uint32_t vkey) { return handleKey(keyMask, vkey); };
-        table_.onSelectionChanged += [this](newui::TableView&) { return handleSelectionChanged(); };
-        table_.onColumnHeaderClicked += [this](newui::TableView&, std::size_t column, std::uint32_t keyMask) {
+        connect(table_.onKeyDown, [this](newui::View&, std::uint32_t keyMask, int, int, std::uint32_t vkey) { return handleKey(keyMask, vkey); });
+        connect(table_.onSelectionChanged, [this](newui::TableView&) { return handleSelectionChanged(); });
+        connect(table_.onColumnHeaderClicked, [this](newui::TableView&, std::size_t column, std::uint32_t keyMask) {
             return handleHeaderClick(column, keyMask);
-        };
-        table_.onPainted += [this](TimedTableView&) { return handlePainted(); };
+        });
+        connect(table_.onPainted, [this](TimedTableView&) { return handlePainted(); });
         // Programmatic edits (undo, paste...) change the active cell's text without moving the selection.
-        model_.onChanged += [this](newui::Model&) {
+        connect(model_.onChanged, [this](newui::Model&) {
             syncFormulaBar();
             return newui::SyncReturn::Ignored;
-        };
+        });
+    }
+
+    void SpreadsheetController::beforeDestruction() {
+        table_.setCommitHandler(nullptr);
+        newui::Controller::beforeDestruction();
     }
 
     // ---- optional parts ----
@@ -50,25 +55,25 @@ namespace manyrows {
         formulaField_ = formulaField;
         if (nameBox_ != nullptr) {
             // The name box is also the Go to box: Enter jumps to what was typed.
-            nameBox_->onReturnPressed += [this](newui::TextField&) {
+            connect(nameBox_->onReturnPressed, [this](newui::TextField&) {
                 if (goTo(newui::wideToUtf8(nameBox_->text()))) {
                     focusTable();
                 } else {
                     syncFormulaBar();   // back to the active cell's name
                 }
                 return newui::SyncReturn::Handled;
-            };
+            });
         }
         if (formulaField_ != nullptr) {
             // Enter in the field commits it to the active cell and hands the focus back to the table.
-            formulaField_->onReturnPressed += [this](newui::TextField&) {
+            connect(formulaField_->onReturnPressed, [this](newui::TextField&) {
                 if (table_.hasActiveCell() && commit(table_.activeRow(), table_.activeColumn(), newui::wideToUtf8(formulaField_->text()))) {
                     if (auto* root = table_.rootView()) {
                         root->setFocusedSubView(&table_);
                     }
                 }
                 return newui::SyncReturn::Handled;
-            };
+            });
         }
         syncFormulaBar();
     }
@@ -84,7 +89,7 @@ namespace manyrows {
             return;
         }
         auto bind = [this](const char* text, std::function<void()> action) {
-            bindMenuItem(menuBar_, "Edit", text, [action](newui::MenuItem&) { action(); });
+            bindMenuItem(connections(), menuBar_, "Edit", text, [action](newui::MenuItem&) { action(); });
         };
         bind("Undo", [this]() { undo(); });
         bind("Redo", [this]() { redo(); });
@@ -100,19 +105,19 @@ namespace manyrows {
     }
 
     void SpreadsheetController::setDataMenu(newui::MenuBar* menuBar) {
-        bindMenuItem(menuBar, "Data", "Sort Ascending", [this](newui::MenuItem&) { sortActiveColumn(true); });
-        bindMenuItem(menuBar, "Data", "Sort Descending", [this](newui::MenuItem&) { sortActiveColumn(false); });
-        bindMenuItem(menuBar, "Data", "Clear Sort", [this](newui::MenuItem&) { clearSort(); });
-        bindMenuItem(menuBar, "Data", "Filter by Selected Value", [this](newui::MenuItem&) { filterBySelectedValue(); });
-        bindMenuItem(menuBar, "Data", "Clear Filters", [this](newui::MenuItem&) { clearFilters(); });
+        bindMenuItem(connections(), menuBar, "Data", "Sort Ascending", [this](newui::MenuItem&) { sortActiveColumn(true); });
+        bindMenuItem(connections(), menuBar, "Data", "Sort Descending", [this](newui::MenuItem&) { sortActiveColumn(false); });
+        bindMenuItem(connections(), menuBar, "Data", "Clear Sort", [this](newui::MenuItem&) { clearSort(); });
+        bindMenuItem(connections(), menuBar, "Data", "Filter by Selected Value", [this](newui::MenuItem&) { filterBySelectedValue(); });
+        bindMenuItem(connections(), menuBar, "Data", "Clear Filters", [this](newui::MenuItem&) { clearFilters(); });
     }
 
     void SpreadsheetController::setViewMenu(newui::MenuBar* menuBar) {
-        bindMenuItem(menuBar, "View", "Show Headers", [this](newui::MenuItem& item) {
+        bindMenuItem(connections(), menuBar, "View", "Show Headers", [this](newui::MenuItem& item) {
             table_.setHeadersVisible(!table_.headersVisible());
             item.setChecked(table_.headersVisible());
         });
-        bindMenuItem(menuBar, "View", "Reset Render Stats", [this](newui::MenuItem&) { table_.resetPaintStats(); });
+        bindMenuItem(connections(), menuBar, "View", "Reset Render Stats", [this](newui::MenuItem&) { table_.resetPaintStats(); });
     }
 
     // ---- commands ----

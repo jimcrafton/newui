@@ -21,6 +21,21 @@
 
 namespace newui {
 
+    namespace {
+        // The rule every control's setController() follows: a controller nobody owns becomes the control's, an owned one
+        // is only used, and the one replaced is freed if the control owned it.
+        template<typename T>
+        T* adoptController(Component& control, T* current, T* replacement) {
+            if (replacement->owner() == nullptr) {
+                control.addComponent(replacement);
+            }
+            if (current != nullptr && current != replacement && current->owner() == &control) {
+                current->free();
+            }
+            return replacement;
+        }
+    }
+
     void Control::releaseFocus() {
         if (RootView* root = rootView(); root != nullptr && root->focusedSubView() == this) {
             root->setFocusedSubView(nullptr);
@@ -203,6 +218,11 @@ namespace newui {
         onStateChanged.add(this, &Button::handleStateChanged);
     }
 
+    Size Button::desiredSize() const {
+        const float width = hasDesiredSizeOverride() ? View::desiredSize().width : bounds().width();
+        return Size(width, style().font().controlHeight());
+    }
+
     void Button::setText(const std::string& text) {
         if (text_ == text) {
             return;
@@ -213,7 +233,25 @@ namespace newui {
 
     void Button::setTextColor(BLRgba32 color) {
         textColor_ = color;
+        textColorFromRole_ = false;
+        textRole_.clear();
         style().markDirty();
+    }
+
+    void Button::setTextRole(const std::string& role) {
+        textRole_ = role;
+        textColorFromRole_ = textRole_.empty();
+        themeChanged();
+    }
+
+    void Button::themeChanged() {
+        Control::themeChanged();
+        Color roleColor;
+        if (!textRole_.empty() && Color::fromUIColorRoleName(textRole_, roleColor)) {
+            textColor_ = roleColor.toBLRgba32();
+        } else if (textColorFromRole_) {
+            textColor_ = UIColorManager::colorFor(UIColorRole::ControlText).toBLRgba32();
+        }
     }
 
     void Button::setChecked(bool value) {
@@ -522,17 +560,44 @@ namespace newui {
 
     void Label::setTextColor(BLRgba32 color) {
         textColor_ = color;
+        textColorFromRole_ = false;
+        labelStyle_->setTextRole("");
         updateTextColor(true);
+    }
+
+    void Label::setTextRole(const std::string& role) {
+        labelStyle_->setTextRole(role);
+        if (role.empty()) {
+            updateTextColor(true);
+        } else {
+            style().markDirty();   // updateTextColor() leaves a color the style holds by itself alone
+        }
     }
 
     void Label::setLinkColor(BLRgba32 color) {
         linkColor_ = color;
+        linkColorFromRole_ = false;
         updateTextColor(true);
     }
 
     void Label::setHoveredLinkColor(BLRgba32 color) {
         hoveredLinkColor_ = color;
+        hoveredLinkColorFromRole_ = false;
         updateTextColor(true);
+    }
+
+    void Label::themeChanged() {
+        Control::themeChanged();
+        if (textColorFromRole_) {
+            textColor_ = UIColorManager::colorFor(UIColorRole::ControlText).toBLRgba32();
+        }
+        if (linkColorFromRole_) {
+            linkColor_ = UIColorManager::colorFor(UIColorRole::LinkText).toBLRgba32();
+        }
+        if (hoveredLinkColorFromRole_) {
+            hoveredLinkColor_ = UIColorManager::colorFor(UIColorRole::LinkHoverText).toBLRgba32();
+        }
+        updateTextColor();   // not forced: a color the style was given by hand (a file's textColor, say) stays
     }
 
     namespace {
@@ -633,7 +698,25 @@ namespace newui {
 
     void GroupBox::setTextColor(BLRgba32 color) {
         textColor_ = color;
+        textColorFromRole_ = false;
+        textRole_.clear();
         style().markDirty();
+    }
+
+    void GroupBox::setTextRole(const std::string& role) {
+        textRole_ = role;
+        textColorFromRole_ = textRole_.empty();
+        themeChanged();
+    }
+
+    void GroupBox::themeChanged() {
+        Control::themeChanged();
+        Color roleColor;
+        if (!textRole_.empty() && Color::fromUIColorRoleName(textRole_, roleColor)) {
+            textColor_ = roleColor.toBLRgba32();
+        } else if (textColorFromRole_) {
+            textColor_ = UIColorManager::colorFor(UIColorRole::WindowText).toBLRgba32();
+        }
     }
 
     SyncReturn GroupBox::handleStateChanged(Control& /*sender*/) {
@@ -720,6 +803,14 @@ namespace newui {
     // -----------------------------------------------------------------
     // Slider
     // -----------------------------------------------------------------
+
+    Size Slider::desiredSize() const {
+        if (!isHorizontal()) {
+            return View::desiredSize();
+        }
+        const float width = hasDesiredSizeOverride() ? View::desiredSize().width : bounds().width();
+        return Size(width, FontManager::getSystemFont(SystemUIFont::Message).controlHeight());
+    }
 
     Slider::Slider() {
         setVisible(true);
@@ -2176,7 +2267,25 @@ namespace newui {
 
     void ToolbarButton::setTextColor(BLRgba32 color) {
         textColor_ = color;
+        textColorFromRole_ = false;
+        textRole_.clear();
         style().markDirty();
+    }
+
+    void ToolbarButton::setTextRole(const std::string& role) {
+        textRole_ = role;
+        textColorFromRole_ = textRole_.empty();
+        themeChanged();
+    }
+
+    void ToolbarButton::themeChanged() {
+        Control::themeChanged();
+        Color roleColor;
+        if (!textRole_.empty() && Color::fromUIColorRoleName(textRole_, roleColor)) {
+            textColor_ = roleColor.toBLRgba32();
+        } else if (textColorFromRole_) {
+            textColor_ = UIColorManager::colorFor(UIColorRole::ControlText).toBLRgba32();
+        }
     }
 
     void ToolbarButton::setIcon(const std::string& resourceName) {
@@ -2412,7 +2521,25 @@ namespace newui {
 
     void StatusPane::setTextColor(BLRgba32 color) {
         textColor_ = color;
+        textColorFromRole_ = false;
+        textRole_.clear();
         style().markDirty();
+    }
+
+    void StatusPane::setTextRole(const std::string& role) {
+        textRole_ = role;
+        textColorFromRole_ = textRole_.empty();
+        themeChanged();
+    }
+
+    void StatusPane::themeChanged() {
+        SubView::themeChanged();
+        Color roleColor;
+        if (!textRole_.empty() && Color::fromUIColorRoleName(textRole_, roleColor)) {
+            textColor_ = roleColor.toBLRgba32();
+        } else if (textColorFromRole_) {
+            textColor_ = UIColorManager::colorFor(UIColorRole::ControlText).toBLRgba32();
+        }
     }
 
     void StatusPane::paint(BLContext& ctx) {
@@ -2500,7 +2627,7 @@ namespace newui {
     // TextController
     // -----------------------------------------------------------------
 
-    TextController::TextController(Control& owner) : owner_(owner) {
+    TextController::TextController(Control& control) : control_(control) {
         // Same defaults/reasoning as Button's own font_/textColor_ setup
         // (see Button::Button() above): UIColorManager::colorFor(), not
         // Color::fromSystemColor(), since only the former tracks the
@@ -2516,22 +2643,82 @@ namespace newui {
         // itself (addView()/onBeforeChar/onBeforeRangeChanged, plus
         // Controller::setModel() - see setModel()'s own doc comment) -
         // any later model() mutation (typed input, a future paste, or a
-        // direct programmatic setText()/insert() call) marks owner_ dirty
+        // direct programmatic setText()/insert() call) marks control_ dirty
         // on its own via Model::updateAllViews() from that point on;
-        // handlers below never need to call owner_.style().markDirty()
+        // handlers below never need to call control_.style().markDirty()
         // themselves after editing model().
-        setModel(std::make_unique<text::TextModel>());
+        setModel(new text::TextModel());
     }
 
+    // An owned model is still alive here when the controller is deleted (Component frees it later); when the controller
+    // is freed it has already gone and Controller has cleared model().
     TextController::~TextController() {
-        // The model is destroyed later, by ~Controller() - unregister owner_ while both are alive.
-        if (Controller::model() != nullptr) {
-            model().removeView(&owner_);
+        if (!hasComponentState(ComponentState::TornDown)) {
+            detachModel();
         }
     }
 
+    void TextController::beforeDestruction() {
+        detachModel();
+        Controller::beforeDestruction();
+    }
+
+    void TextController::detachModel() {
+        for (Connection& connection : modelConnections_) {
+            connection.disconnect();
+        }
+        modelConnections_.clear();
+        if (Controller::model() != nullptr) {
+            model().removeView(&control_);
+        }
+    }
+
+    void TextController::setModel(text::TextModel* model) {
+        if (model == nullptr || model == Controller::model()) {
+            return;
+        }
+        detachModel();
+        Controller::setModel(model);
+        model->addView(&control_);
+        modelConnections_.push_back(model->onBeforeChar.add(this, &TextController::handleModelBeforeChar));
+        modelConnections_.push_back(model->onBeforeRangeChanged.add(this, &TextController::handleModelBeforeRangeChanged));
+        modelConnections_.push_back(model->onAfterChar.add(this, &TextController::handleModelAfterChar));
+        modelConnections_.push_back(model->onAfterRangeChanged.add(this, &TextController::handleModelAfterRangeChanged));
+        modelAttached(*model);
+        control_.style().markDirty();
+    }
+
+    void TextController::setTextRole(const std::string& role) {
+        textRole_ = role;
+        textColorFromRole_ = textRole_.empty();
+        themeChanged();
+        control_.style().markDirty();
+    }
+
+    void TextController::themeChanged() {
+        Color roleColor;
+        if (!textRole_.empty() && Color::fromUIColorRoleName(textRole_, roleColor)) {
+            textColor_ = roleColor;
+        } else if (textColorFromRole_) {
+            textColor_ = UIColorManager::colorFor(UIColorRole::ControlText);
+        }
+        if (textColorFromRole_ || !textRole_.empty()) {
+            caret_.setColor(textColor_);   // the caret follows the text it sits in
+        }
+    }
+
+    void TextField::themeChanged() {
+        Control::themeChanged();
+        controller_->themeChanged();
+    }
+
+    void TextControl::themeChanged() {
+        Control::themeChanged();
+        controller_->themeChanged();
+    }
+
     SyncReturn TextController::handleCaretVisibilityChanged(text::Caret& sender) {
-        owner_.style().markDirty();
+        control_.style().markDirty();
         return SyncReturn::Handled;
     }
 
@@ -2548,7 +2735,7 @@ namespace newui {
         // the field existed, matched a real theme state, and was never
         // set anywhere, confirmed via ThemedEditStyle's own
         // StateIdPrecedence test only ever driving it by hand).
-        if (auto* editStyle = dynamic_cast<ThemedEditStyle*>(&owner_.style())) {
+        if (auto* editStyle = dynamic_cast<ThemedEditStyle*>(&control_.style())) {
             editStyle->focused = true;
         }
 
@@ -2560,17 +2747,17 @@ namespace newui {
         // (re)focused caret doesn't actually appear until whatever the
         // next blink tick happens to be, up to a full blink interval
         // later, reading as "laggy" focus/click response.
-        owner_.style().markDirty();
+        control_.style().markDirty();
         return SyncReturn::Handled;
     }
 
     SyncReturn TextController::handleLostFocus() {
         model().breakCoalescing();
         caret_.stop();
-        if (auto* editStyle = dynamic_cast<ThemedEditStyle*>(&owner_.style())) {
+        if (auto* editStyle = dynamic_cast<ThemedEditStyle*>(&control_.style())) {
             editStyle->focused = false;
         }
-        owner_.style().markDirty();
+        control_.style().markDirty();
         return SyncReturn::Handled;
     }
 
@@ -2580,7 +2767,7 @@ namespace newui {
     }
 
     Rect TextController::textArea() const {
-        Rect client = owner_.getClientBounds();
+        Rect client = control_.getClientBounds();
         if (multiline_ || (textAlignment_ == TextAlignment::Left && verticalTextAlignment_ == VerticalTextAlignment::Top)) {
             return client;
         }
@@ -2605,12 +2792,12 @@ namespace newui {
 
     void TextController::setTextAlignment(TextAlignment value) {
         textAlignment_ = value;
-        owner_.style().markDirty();
+        control_.style().markDirty();
     }
 
     void TextController::setVerticalTextAlignment(VerticalTextAlignment value) {
         verticalTextAlignment_ = value;
-        owner_.style().markDirty();
+        control_.style().markDirty();
     }
 
     void TextController::ensureLayoutUpToDate() {
@@ -2631,13 +2818,13 @@ namespace newui {
         }
         wordWrap_ = wrap;
         scrollOffsetX_ = 0.0f;
-        owner_.style().markDirty();
-        owner_.onContentSizeChanged(owner_);   // the content is a different width now
+        control_.style().markDirty();
+        control_.onContentSizeChanged(control_);   // the content is a different width now
     }
 
     void TextController::setScrollOffsetX(float x) {
         scrollOffsetX_ = x > 0.0f ? x : 0.0f;
-        owner_.style().markDirty();
+        control_.style().markDirty();
     }
 
     const std::vector<text::TextFold>& TextController::layoutFolds() const {
@@ -2647,7 +2834,7 @@ namespace newui {
 
     void TextController::setScrollOffsetY(float y) {
         scrollOffsetY_ = y;
-        owner_.style().markDirty();
+        control_.style().markDirty();
     }
 
     Rect TextController::caretDocumentRect() const {
@@ -2695,7 +2882,7 @@ namespace newui {
     }
 
     bool TextController::showsSelection() const {
-        return !selection_.isEmpty() && owner_.isFocused();
+        return !selection_.isEmpty() && control_.isFocused();
     }
 
     void TextController::drawSelection(BLContext& ctx) const {
@@ -2980,7 +3167,7 @@ namespace newui {
     void TextController::setOverwriteMode(bool overwrite) {
         if (overwriteMode_ != overwrite) {
             overwriteMode_ = overwrite;
-            owner_.style().markDirty();
+            control_.style().markDirty();
             onEditStateChanged(*this);
         }
     }
@@ -3052,7 +3239,7 @@ namespace newui {
         if (selection_.isEmpty() || traits_.isSecureTextEntry()) {
             return false;
         }
-        return ClipboardManager::setText(model().storage().substring(selection_.ranges()[0]), &owner_);
+        return ClipboardManager::setText(model().storage().substring(selection_.ranges()[0]), &control_);
     }
 
     bool TextController::cut() {
@@ -3144,7 +3331,7 @@ namespace newui {
         // waiting for the next blink tick (see handleGotFocus()'s own
         // comment on why this is needed).
         caret_.setPosition(text::TextPosition(newOffset));
-        owner_.style().markDirty();
+        control_.style().markDirty();
     }
 
     void TextController::moveCaretVertically(bool up, bool extendSelection) {
@@ -3195,7 +3382,7 @@ namespace newui {
         if (chars.empty()) {
             clearSelection();
             caret_.setPosition(text::TextPosition(0));
-            owner_.style().markDirty();
+            control_.style().markDirty();
             return;
         }
 
@@ -3203,7 +3390,7 @@ namespace newui {
         if (!isTextEditingWordChar(chars.at(offset))) {
             clearSelection();
             caret_.setPosition(hitPos);
-            owner_.style().markDirty();
+            control_.style().markDirty();
             return;
         }
 
@@ -3219,7 +3406,7 @@ namespace newui {
         selectionAnchor_ = text::TextPosition(start);
         selection_.setRange(text::TextRange(start, end - start));
         caret_.setPosition(text::TextPosition(end));
-        owner_.style().markDirty();
+        control_.style().markDirty();
     }
 
     void TextController::selectAll() {
@@ -3232,7 +3419,7 @@ namespace newui {
             selection_.setRange(text::TextRange(0, length));
             caret_.setPosition(text::TextPosition(length));
         }
-        owner_.style().markDirty();
+        control_.style().markDirty();
     }
 
     SyncReturn TextController::handleMouseDown(const Point& pt, std::uint32_t btnMask, std::uint32_t keyMask) {
@@ -3525,7 +3712,12 @@ namespace newui {
     // TextField
     // -----------------------------------------------------------------
 
-    TextField::TextField() : controller_(std::make_unique<TextController>(*this)) {
+    Size TextField::desiredSize() const {
+        const float width = hasDesiredSizeOverride() ? View::desiredSize().width : bounds().width();
+        return Size(width, font().controlHeight());
+    }
+
+    TextField::TextField() : controller_(createOwned<TextController>(*this)) {
         setVisible(true);
         setAcceptsFocus(true);
 
@@ -3560,6 +3752,14 @@ namespace newui {
             return onReturnPressed.syncCallFirst(*this);
         }
         return controller_->handleKeyDown(keyMask, keyCharVal, repeatCount, VKeyCode);
+    }
+
+    void TextField::setController(TextController* controller) {
+        if (controller == nullptr || controller == controller_) {
+            return;
+        }
+        controller_ = adoptController(*this, controller_, controller);
+        style().markDirty();
     }
 
     void TextField::paint(BLContext& ctx) {
@@ -3598,7 +3798,7 @@ namespace newui {
     // TextControl
     // -----------------------------------------------------------------
 
-    TextControl::TextControl() : controller_(std::make_unique<TextController>(*this)) {
+    TextControl::TextControl() : controller_(createOwned<TextController>(*this)) {
         setVisible(true);
         setAcceptsFocus(true);
 
@@ -3629,7 +3829,61 @@ namespace newui {
         // TextControl participates in ScrollView hosting.
         onQueryContentSize.add(this, &TextControl::handleQueryContentSize);
         onScrollOffsetChanged.add(this, &TextControl::handleScrollOffsetChanged);
-        controller_->model().onChanged.add(this, &TextControl::handleModelChanged);
+        subscribeToModel();
+    }
+
+    void TextControl::subscribeToModel() {
+        modelChangedConnection_.disconnect();
+        modelChangedConnection_ = controller_->model().onChanged.add(this, &TextControl::handleModelChanged);
+    }
+
+    void TextControl::setController(TextController* controller) {
+        if (controller == nullptr || controller == controller_) {
+            return;
+        }
+        modelChangedConnection_.disconnect();
+        controller_ = adoptController(*this, controller_, controller);
+        // A TextControl is always multi-line - without this a swapped-in controller ignores Return.
+        controller_->setMultiline(true);
+        subscribeToModel();
+        style().markDirty();
+        onContentSizeChanged(*this);
+    }
+
+    void TextControl::setModel(text::TextModel* model) {
+        if (model == nullptr) {
+            return;
+        }
+        controller_->setModel(model);
+        subscribeToModel();
+        onContentSizeChanged(*this);
+    }
+
+    void TextControl::setStyleSheet(TextStyleSheet* sheet) {
+        TextStyleSheet* const replaced = styleSheet_;
+        styleSheet_ = sheet;
+        if (sheet != nullptr && sheet != replaced && sheet->owner() == nullptr) {
+            addComponent(sheet);
+        }
+        if (replaced != nullptr && replaced != sheet && replaced->owner() == this) {
+            replaced->free();
+        }
+        restyle();
+    }
+
+    void TextControl::notification(Component& component, Operation operation) {
+        if (operation == Operation::Removing && &component == styleSheet_) {
+            styleSheet_ = nullptr;
+        }
+        Control::notification(component, operation);
+    }
+
+    // notification() is not called while this is being freed.
+    void TextControl::freeOwnedComponent(Component& component) {
+        if (&component == styleSheet_) {
+            styleSheet_ = nullptr;
+        }
+        Control::freeOwnedComponent(component);
     }
 
     void TextControl::restyle() {
@@ -3728,7 +3982,7 @@ namespace newui {
     // ListView
     // -----------------------------------------------------------------
 
-    ListView::ListView() : controller_(std::make_shared<ListController>()) {
+    ListView::ListView() : controller_(createOwned<ListController>()) {
         setVisible(true);
         setAcceptsFocus(true);
 
@@ -3748,8 +4002,9 @@ namespace newui {
     }
 
     ListView::~ListView() {
-        // controller_ may be shared and outlive this view - never leave it a dangling subscriber.
-        controller_->onDataChanged.remove(dataChangedConnection_);
+        // A controller another component owns outlives this view; one this view owned is already gone (the connection
+        // holds the delegate only weakly).
+        dataChangedConnection_.disconnect();
     }
 
     SyncReturn ListView::handleGotFocus(View& /*sender*/) {
@@ -3787,19 +4042,19 @@ namespace newui {
         style().markDirty();
     }
 
-    void ListView::setController(std::shared_ptr<ListController> controller) {
+    void ListView::setController(ListController* controller) {
         if (controller == nullptr || controller == controller_) {
             return;
         }
-        controller_->onDataChanged.remove(dataChangedConnection_);
-        controller_ = std::move(controller);
+        dataChangedConnection_.disconnect();
+        controller_ = adoptController(*this, controller_, controller);
         dataChangedConnection_ = controller_->onDataChanged.add(this, &ListView::handleDataChanged);
         onContentSizeChanged(*this);
         style().markDirty();
     }
 
-    void ListView::setModel(std::unique_ptr<ListModel> model) {
-        controller_->setModel(std::move(model));
+    void ListView::setModel(ListModel* model) {
+        controller_->setModel(model);
         onContentSizeChanged(*this);
         style().markDirty();
     }
@@ -4180,7 +4435,7 @@ namespace newui {
     // TreeView
     // -----------------------------------------------------------------
 
-    TreeView::TreeView() : controller_(std::make_shared<TreeController>()) {
+    TreeView::TreeView() : controller_(createOwned<TreeController>()) {
         setVisible(true);
         setAcceptsFocus(true);
 
@@ -4200,8 +4455,8 @@ namespace newui {
     }
 
     TreeView::~TreeView() {
-        // controller_ may be shared and outlive this view - never leave it a dangling subscriber.
-        controller_->onDataChanged.remove(dataChangedConnection_);
+        // See ~ListView().
+        dataChangedConnection_.disconnect();
     }
 
     void TreeView::setKeyboardHighlightedIndex(std::optional<std::size_t> index) {
@@ -4231,19 +4486,19 @@ namespace newui {
         return SyncReturn::Handled;
     }
 
-    void TreeView::setController(std::shared_ptr<TreeController> controller) {
+    void TreeView::setController(TreeController* controller) {
         if (controller == nullptr || controller == controller_) {
             return;
         }
-        controller_->onDataChanged.remove(dataChangedConnection_);
-        controller_ = std::move(controller);
+        dataChangedConnection_.disconnect();
+        controller_ = adoptController(*this, controller_, controller);
         dataChangedConnection_ = controller_->onDataChanged.add(this, &TreeView::handleDataChanged);
         onContentSizeChanged(*this);
         style().markDirty();
     }
 
-    void TreeView::setModel(std::unique_ptr<TreeModel> model) {
-        controller_->setModel(std::move(model));
+    void TreeView::setModel(TreeModel* model) {
+        controller_->setModel(model);
         onContentSizeChanged(*this);
         style().markDirty();
     }
@@ -4704,7 +4959,7 @@ namespace newui {
         }
     }
 
-    TableView::TableView() : controller_(std::make_shared<TableController>()) {
+    TableView::TableView() : controller_(createOwned<TableController>()) {
         setVisible(true);
         setAcceptsFocus(true);
 
@@ -4722,24 +4977,27 @@ namespace newui {
     }
 
     TableView::~TableView() {
-        // controller_ may be shared and outlive this view - never leave it a dangling subscriber.
-        controller_->onDataChanged.remove(dataChangedConnection_);
+        // See ~ListView().
+        dataChangedConnection_.disconnect();
     }
 
-    void TableView::setController(std::shared_ptr<TableController> controller) {
+    void TableView::setController(TableController* controller) {
         if (controller == nullptr) {
             throw std::runtime_error("TableView::setController: controller must not be null");
         }
-        controller_->onDataChanged.remove(dataChangedConnection_);
-        controller_ = std::move(controller);
+        if (controller == controller_) {
+            return;
+        }
+        dataChangedConnection_.disconnect();
+        controller_ = adoptController(*this, controller_, controller);
         dataChangedConnection_ = controller_->onDataChanged.add(this, &TableView::handleDataChanged);
         activeRow_.reset();
         onContentSizeChanged(*this);
         style().markDirty();
     }
 
-    void TableView::setModel(std::unique_ptr<TableModel> model) {
-        controller_->setModel(std::move(model));
+    void TableView::setModel(TableModel* model) {
+        controller_->setModel(model);
         activeRow_.reset();
         onContentSizeChanged(*this);
         style().markDirty();
@@ -5338,7 +5596,12 @@ namespace newui {
     // DropDownList
     // -----------------------------------------------------------------
 
-    DropDownList::DropDownList() : controller_(std::make_shared<ListController>()) {
+    Size DropDownList::desiredSize() const {
+        const float width = hasDesiredSizeOverride() ? View::desiredSize().width : bounds().width();
+        return Size(width, FontManager::getSystemFont(SystemUIFont::Message).controlHeight());
+    }
+
+    DropDownList::DropDownList() : controller_(createOwned<ListController>()) {
         setVisible(true);
         setAcceptsFocus(true);
 
@@ -5373,40 +5636,46 @@ namespace newui {
         return SyncReturn::Handled;
     }
 
-    DropDownList::~DropDownList() {
-        // Same "force the live window down synchronously before Frame's
-        // own destructor sees a live frameHandle_ next to a live
-        // rootView_" reasoning as Dialog::~Dialog() (dialogs.cpp) -
-        // Frame::~Frame() throws otherwise.
-        if (popup_ != nullptr && popup_->frameHandle() != nullptr) {
-            ::DestroyWindow(popup_->frameHandle());
+    // The popup is owned, so it is freed (and its window destroyed) before this goes.
+    DropDownList::~DropDownList() = default;
+
+    void DropDownList::notification(Component& component, Operation operation) {
+        Control::notification(component, operation);
+        if (operation == Operation::Removing && &component == popup_) {
+            popup_ = nullptr;
+            popupScroll_ = nullptr;
+            popupListView_ = nullptr;
         }
     }
 
-    void DropDownList::setController(std::shared_ptr<ListController> controller) {
+    void DropDownList::setController(ListController* controller) {
         if (controller == nullptr || controller == controller_) {
             return;
         }
-        controller_ = std::move(controller);
+        // Adopted here first, so the popup list only uses it, and moved off the old one there before that is freed.
+        ListController* const previous = controller_;
+        controller_ = adoptController<ListController>(*this, nullptr, controller);
+        if (popupListView_) {
+            popupListView_->setController(controller_);
+        }
+        if (previous->owner() == this) {
+            previous->free();
+        }
         ListModel* model = controller_->model();
         if (selectedIndex_.has_value() && (model == nullptr || *selectedIndex_ >= model->size())) {
             selectedIndex_.reset();
         }
-        if (popupListView_ != nullptr) {
-            popupListView_->setController(controller_);
-        }
         style().markDirty();
     }
 
-    void DropDownList::setModel(std::unique_ptr<ListModel> model) {
-        ListModel* attached = model.get();
-        controller_->setModel(std::move(model));
-        if (selectedIndex_.has_value() && (attached == nullptr || *selectedIndex_ >= attached->size())) {
+    void DropDownList::setModel(ListModel* model) {
+        controller_->setModel(model);
+        if (selectedIndex_.has_value() && (model == nullptr || *selectedIndex_ >= model->size())) {
             selectedIndex_.reset();
         }
         // The popup list shares controller_, so it already sees the new model - it only needs a
         // content-size refresh and a repaint.
-        if (popupListView_ != nullptr) {
+        if (popupListView_) {
             popupListView_->onContentSizeChanged(*popupListView_);
             popupListView_->style().markDirty();
         }
@@ -5527,12 +5796,24 @@ namespace newui {
             return;
         }
 
+        // A popup whose views have gone (its window destroyed with the one that owned it) is built again.
+        if (popup_ != nullptr && !popupListView_) {
+            popup_->free();
+            popup_ = nullptr;
+        }
+
         bool firstOpen = (popup_ == nullptr);
         if (firstOpen) {
-            popup_ = std::make_unique<PopupFrame>();
+            popup_ = createOwned<PopupFrame>();
             popup_->onDismissed.add(this, &DropDownList::handlePopupDismissed);
 
             popupListView_ = new ListView();
+            // Windows destroys the popup, and with it these views, together with the window that owns it.
+            connect(popupListView_->onFreeing(), [this](Component&) {
+                popupScroll_ = nullptr;
+                popupListView_ = nullptr;
+                return SyncReturn(SyncReturn::Ignored);
+            });
             popupListView_->setVisible(true);
             // One controller, two views over the same data - so a custom Item class / row height /
             // subclass set on this control's controller() applies to the popup rows too.
@@ -5636,7 +5917,8 @@ namespace newui {
         if (firstOpen) {
             popup_->setBounds(popupBounds);
             if (!popup_->initialize(ownerHwnd)) {
-                popup_.reset();
+                popup_->free();
+                popup_ = nullptr;
                 popupScroll_ = nullptr;
                 popupListView_ = nullptr;
                 return;
@@ -5739,7 +6021,7 @@ namespace newui {
     }
 
     void DropDownList::moveKeyboardHighlight(int delta) {
-        if (popupListView_ == nullptr) {
+        if (!popupListView_) {
             return;
         }
         std::size_t count = popupListView_->controller().itemCount();
@@ -6035,15 +6317,15 @@ void TabControl::pageAdded(SubView* page) {
 }
 
 void TabControl::pageRemoved(std::size_t index) {
+    if (isDestroying()) {
+        return;   // the strip, destroyed before the pages, is already gone
+    }
     const auto& buttons = stripRow_->childViews();
     if (index >= buttons.size()) {
         return;
     }
 
-    SubView* button = buttons[index];
-    stripRow_->removeChild(button);
-    button->destroy();
-    delete button;
+    buttons[index]->free();
 
     for (std::size_t i = 0; i < buttons.size(); ++i) {
         static_cast<TabItemButtonView*>(buttons[i])->tabIndex = i;

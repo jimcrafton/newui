@@ -1,11 +1,13 @@
 #include "manyrowsmodel.h"
+#include "testowner.h"
 
 #include <gtest/gtest.h>
 
 using namespace manyrows;
 
 TEST(ManyRowsModel, ShapeIsAMillionRowsByTenColumns) {
-    ManyRowsModel model;
+    TestOwner owner;
+    auto& model = *owner.make<ManyRowsModel>();
     EXPECT_EQ(model.rowCount(), 1000000u);
     EXPECT_EQ(model.columnCount(), 10u);
     EXPECT_EQ(model.size(), 1000000u);
@@ -15,9 +17,10 @@ TEST(ManyRowsModel, ShapeIsAMillionRowsByTenColumns) {
 }
 
 TEST(ManyRowsModel, CellsAreDeterministicPerSeed) {
-    ManyRowsModel a(1000, 7);
-    ManyRowsModel b(1000, 7);
-    ManyRowsModel c(1000, 8);
+    TestOwner owner;
+    auto& a = *owner.make<ManyRowsModel>(1000, 7);
+    auto& b = *owner.make<ManyRowsModel>(1000, 7);
+    auto& c = *owner.make<ManyRowsModel>(1000, 8);
     bool differs = false;
     for (std::size_t row = 0; row < 200; ++row) {
         for (std::size_t col = 0; col < ManyRowsModel::kColumnCount; ++col) {
@@ -31,13 +34,15 @@ TEST(ManyRowsModel, CellsAreDeterministicPerSeed) {
 }
 
 TEST(ManyRowsModel, OrderColumnIsTheRowNumber) {
-    ManyRowsModel model;
+    TestOwner owner;
+    auto& model = *owner.make<ManyRowsModel>();
     EXPECT_EQ(model.cellText(0, 0), "1");
     EXPECT_EQ(model.cellText(999999, 0), "1000000");
 }
 
 TEST(ManyRowsModel, TotalIsQuantityTimesPrice) {
-    ManyRowsModel model;
+    TestOwner owner;
+    auto& model = *owner.make<ManyRowsModel>();
     for (std::size_t row = 0; row < 500; ++row) {
         double qty = std::stod(model.cellText(row, 5));
         double price = std::stod(model.cellText(row, 6));
@@ -47,7 +52,8 @@ TEST(ManyRowsModel, TotalIsQuantityTimesPrice) {
 }
 
 TEST(ManyRowsModel, DatesLookLikeDates) {
-    ManyRowsModel model;
+    TestOwner owner;
+    auto& model = *owner.make<ManyRowsModel>();
     for (std::size_t row = 0; row < 200; ++row) {
         std::string date = model.cellText(row, 8);
         ASSERT_EQ(date.size(), 10u);
@@ -57,7 +63,8 @@ TEST(ManyRowsModel, DatesLookLikeDates) {
 }
 
 TEST(ManyRowsModel, ValueAtBoxesTheTextAndRejectsOutOfRange) {
-    ManyRowsModel model;
+    TestOwner owner;
+    auto& model = *owner.make<ManyRowsModel>();
     EXPECT_EQ(std::any_cast<std::string>(model.valueAt(41, 0)), "42");
     EXPECT_EQ(model.cellText(1000000, 0), "");
     EXPECT_EQ(model.cellText(0, 10), "");
@@ -65,7 +72,8 @@ TEST(ManyRowsModel, ValueAtBoxesTheTextAndRejectsOutOfRange) {
 }
 
 TEST(ManyRowsModel, EditsOverlayTheGeneratedValueAndFireOnChanged) {
-    ManyRowsModel model;
+    TestOwner owner;
+    auto& model = *owner.make<ManyRowsModel>();
     int fired = 0;
     model.onChanged.add([&fired](newui::Model&) {
         ++fired;
@@ -78,6 +86,6 @@ TEST(ManyRowsModel, EditsOverlayTheGeneratedValueAndFireOnChanged) {
     EXPECT_EQ(model.editedCellCount(), 1u);
     EXPECT_EQ(fired, 1);
     // Neighbours are untouched.
-    EXPECT_EQ(model.cellText(5, 2), ManyRowsModel(1000000).cellText(5, 2));
+    EXPECT_EQ(model.cellText(5, 2), owner.make<ManyRowsModel>(1000000)->cellText(5, 2));
     EXPECT_THROW(model.setValueAt(1000000, 0, std::string("x")), std::runtime_error);
 }

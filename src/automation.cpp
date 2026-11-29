@@ -129,23 +129,35 @@ std::string failure(const Request& request, const std::string& message) {
     return reply(request, false, "\"error\":" + quote(message));
 }
 
-// Only windows the app exposed are visible to a driver.
+// Only windows the app exposed are visible to a driver. Each entry takes itself out as its root view goes.
+struct ExposedRoot {
+    RootView* root = nullptr;
+    Connection going;
+};
 std::mutex exposedMutex;
-std::vector<RootView*> exposed;
+std::vector<ExposedRoot> exposed;
 
 std::vector<RootView*> exposedRoots() {
     std::lock_guard<std::mutex> lock(exposedMutex);
-    return exposed;
+    std::vector<RootView*> roots;
+    for (const ExposedRoot& entry : exposed) {
+        roots.push_back(entry.root);
+    }
+    return roots;
 }
 
-void forget(RootView* root) {
+// Takes root off the list. Unless it is going (and its listener is the caller), stops listening for it too.
+void forget(RootView* root, bool going) {
     std::lock_guard<std::mutex> lock(exposedMutex);
-    exposed.erase(std::remove(exposed.begin(), exposed.end(), root), exposed.end());
-}
-
-SyncReturn rootDestroyed(View& sender) {
-    forget(static_cast<RootView*>(&sender));
-    return SyncReturn::Ignored;
+    for (auto it = exposed.begin(); it != exposed.end(); ++it) {
+        if (it->root == root) {
+            if (!going) {
+                root->onFreeing().remove(it->going);
+            }
+            exposed.erase(it);
+            return;
+        }
+    }
 }
 
 View* findNamed(const std::string& name) {
@@ -621,18 +633,22 @@ std::string Automation::handle(const std::string& requestJson) {
 }
 
 void Automation::expose(RootView& root) {
-    {
-        std::lock_guard<std::mutex> lock(exposedMutex);
-        if (std::find(exposed.begin(), exposed.end(), &root) != exposed.end()) {
+    std::lock_guard<std::mutex> lock(exposedMutex);
+    for (const ExposedRoot& entry : exposed) {
+        if (entry.root == &root) {
             return;
         }
-        exposed.push_back(&root);
     }
-    root.onDestroyed.add(&rootDestroyed);
+    RootView* const target = &root;
+    Connection going = root.onFreeing().add([target](Component&) {
+        forget(target, true);
+        return SyncReturn(SyncReturn::Ignored);
+    });
+    exposed.push_back(ExposedRoot{ target, going });
 }
 
 void Automation::unexpose(RootView& root) {
-    forget(&root);
+    forget(&root, false);
 }
 
 bool Automation::start(const std::string& pipeName, RunLoop& loop) {

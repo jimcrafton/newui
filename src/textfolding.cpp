@@ -18,9 +18,16 @@ namespace newui {
         modelAttached(model());
     }
 
+    TextFoldingController::~TextFoldingController() {
+        afterCharConnection_.disconnect();
+        afterRangeConnection_.disconnect();
+    }
+
     void TextFoldingController::modelAttached(text::TextModel& model) {
-        model.onAfterChar.add(this, &TextFoldingController::handleModelAfterChar);
-        model.onAfterRangeChanged.add(this, &TextFoldingController::handleModelAfterRangeChanged);
+        afterCharConnection_.disconnect();
+        afterRangeConnection_.disconnect();
+        afterCharConnection_ = model.onAfterChar.add(this, &TextFoldingController::handleModelAfterChar);
+        afterRangeConnection_ = model.onAfterRangeChanged.add(this, &TextFoldingController::handleModelAfterRangeChanged);
         folds_.clear();
         countTextLines();
     }
@@ -70,8 +77,7 @@ namespace newui {
     TextFoldingController::GutterColumns TextFoldingController::gutterColumns() const {
         const std::size_t digits = digitCount(textLineCount_) < 2 ? 2 : digitCount(textLineCount_);
         GutterColumns columns;
-        columns.markLeft = owner().getClientBounds().left();
-        columns.numbersRight = owner().getClientBounds().left() + (markColumnVisible_ ? kMarkColumnWidth : 0.0f) + kGutterPad
+        columns.numbersRight = control().getClientBounds().left() + kGutterPad
             + static_cast<float>(digits) * font().measureText("0").width;
         columns.markerLeft = columns.numbersRight + kNumbersGap;
         return columns;
@@ -82,11 +88,11 @@ namespace newui {
             return 0.0f;
         }
         // Whole pixels, so the text beside it starts on a pixel boundary (sharp, and ClearType-able).
-        return std::ceil(gutterColumns().markerLeft + kMarkerSize + kMarkerGap - owner().getClientBounds().left());
+        return std::ceil(gutterColumns().markerLeft + kMarkerSize + kMarkerGap - control().getClientBounds().left());
     }
 
     Rect TextFoldingController::textArea() const {
-        const Rect client = owner().getClientBounds();
+        const Rect client = control().getClientBounds();
         const float gutter = gutterWidth();
         const float width = client.width() > gutter ? client.width() - gutter : 0.0f;
         return Rect(client.left() + gutter, client.top(), width, client.height());
@@ -154,7 +160,7 @@ namespace newui {
     }
 
     void TextFoldingController::drawGutter(BLContext& ctx) const {
-        const Rect client = owner().getClientBounds();
+        const Rect client = control().getClientBounds();
         BLFont* blFont = font().blFont();
         if (!gutterVisible_ || blFont == nullptr || client.width() <= 0.0f || client.height() <= 0.0f) {
             return;
@@ -265,8 +271,8 @@ namespace newui {
     }
 
     void TextFoldingController::foldsChanged() {
-        owner().style().markDirty();
-        owner().onContentSizeChanged(owner());
+        control().style().markDirty();
+        control().onContentSizeChanged(control());
     }
 
     void TextFoldingController::drawFoldPlaceholders(BLContext& ctx, float visibleHeight) const {
@@ -416,7 +422,7 @@ namespace newui {
     // -----------------------------------------------------------------
 
     TextFoldingControl::TextFoldingControl() {
-        setController(std::make_unique<TextFoldingController>(*this));
+        setController(new TextFoldingController(*this));
         setFont(FontManager::monospaceFont());   // a code control
     }
 

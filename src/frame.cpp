@@ -3,14 +3,46 @@
 #include <iostream>
 #include "newui/application.h"
 #include "newui/menus.h"
+#include "newui/runloop.h"
 #include "newui/themedata.h"
 #include "newui/uicolormanager.h"
 
+#include <algorithm>
+#include <cassert>
+#include <vector>
+
 namespace newui {
+
+	namespace {
+
+		// The frames the calling thread is handling a message for, outermost first.
+		std::vector<const Frame*>& dispatchingFrames() {
+			thread_local std::vector<const Frame*> frames;
+			return frames;
+		}
+
+	}
+
+	FrameDispatchScope::FrameDispatchScope(const Frame* frame) : entered_(frame != nullptr) {
+		if (entered_) {
+			dispatchingFrames().push_back(frame);
+		}
+	}
+
+	FrameDispatchScope::~FrameDispatchScope() {
+		if (entered_) {
+			dispatchingFrames().pop_back();
+		}
+	}
+
+	bool FrameDispatchScope::contains(const Frame* frame) {
+		const std::vector<const Frame*>& frames = dispatchingFrames();
+		return std::find(frames.begin(), frames.end(), frame) != frames.end();
+	}
 
 	Frame::Frame()
 	{
-		rootView_ = new RootView(this, bounds_, "rootview");
+		rootView_ = createOwned<RootView>(this, bounds_, "rootview");
 	}
 
 	bool Frame::renderAllViewsToFile(const std::string& path) {
@@ -26,20 +58,9 @@ namespace newui {
 
 	Frame::~Frame()
 	{
-		// Before the views go: unbinding disconnects from the still-live controls.
-		for (Binding* binding : bindings_) {
-			delete binding;
+		if (freeLoop_ != nullptr) {
+			freeLoop_->cancelPosts(this);
 		}
-		bindings_.clear();
-		for (Converter* converter : converters_) {
-			delete converter;
-		}
-		converters_.clear();
-		for (BindingGroup* group : groups_) {
-			delete group;
-		}
-		groups_.clear();
-
 		if (nullptr != rootView_) {
 			if (nullptr != frameHandle_) {
 				// A live native window still exists and was never torn
@@ -59,8 +80,76 @@ namespace newui {
 			// no live HWND). Skips destroy()'s onDestroyed(*this) - this
 			// Frame was never actually shown, so nothing was "destroyed"
 			// in the sense any onDestroyed listener would expect.
-			rootView_->destroy();
-			delete rootView_;
+			RootView* root = rootView_;
+			root->free();
+			rootView_ = nullptr;
+		}
+
+		if (Application::instance().getFrame() == this) {
+			Application::instance().setFrame(nullptr);
+		}
+	}
+
+	void Frame::freeAfterWindowGone() {
+		if (freeLoop_ != nullptr) {
+			return;
+		}
+		markDestroyingTree();
+		freeLoop_ = &RunLoop::current();
+		freeLoop_->post(this, [this]() {
+			freeLoop_ = nullptr;
+			free();
+		});
+	}
+
+	void Frame::markDestroyingTree() {
+		const bool insideOwnHandler = isBeingFreed() && FrameDispatchScope::contains(this);
+		assert(!insideOwnHandler && "newui::Frame free()d from inside its own event handler - post WM_CLOSE instead");
+		(void)insideOwnHandler;
+		Component::markDestroyingTree();
+	}
+
+	void Frame::freeOwnedComponent(Component& component) {
+		Component* const target = &component;
+		// Closing the window takes the views apart before the frame's other components go, so free() does too: owned frames
+		// first, while this window is still there, then the window and its views, then the rest.
+		if (rootView_ != nullptr && target != rootView_ && dynamic_cast<Frame*>(target) == nullptr) {
+			const auto stillOwned = [this](const Component* wanted) {
+				return std::find(components().begin(), components().end(), wanted) != components().end();
+			};
+			const std::vector<Component*> owned = components();
+			for (auto it = owned.rbegin(); it != owned.rend(); ++it) {
+				if (stillOwned(*it) && dynamic_cast<Frame*>(*it) != nullptr) {
+					freeOwnedComponent(**it);
+				}
+			}
+			if (rootView_ != nullptr) {
+				freeOwnedComponent(*rootView_);
+			}
+			if (!stillOwned(target)) {
+				return;  // freed while the frames or the views were going
+			}
+		}
+		if (target == rootView_ && frameHandle_ != nullptr) {
+			::DestroyWindow(frameHandle_);
+			if (rootView_ != target) {
+				return;  // WM_DESTROY has freed it
+			}
+		}
+		component.free();
+		if (target == rootView_) {
+			rootView_ = nullptr;  // an owner being freed is not told that a component has gone
+		}
+	}
+
+	void Frame::tearDownForFree() {
+		if (frameHandle_ != nullptr) {
+			::DestroyWindow(frameHandle_);
+		}
+	}
+
+	void Frame::notification(Component& component, Operation operation) {
+		if (operation == Operation::Removing && &component == rootView_) {
 			rootView_ = nullptr;
 		}
 	}
@@ -122,8 +211,29 @@ LRESULT CALLBACK Frame::WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM l
 	}
 
 	if (thisPtr) {
+		if (message == WM_DESTROY) {
+			thisPtr->windowGoing_ = true;
+		}
+
 		LRESULT lres = 0;
-		if (!thisPtr->handleMessage(message, wParam, lParam, lres)) {
+		bool handled = false;
+		{
+			FrameDispatchScope dispatching(thisPtr);
+			handled = thisPtr->handleMessage(message, wParam, lParam, lres);
+		}
+
+		if (message == WM_DESTROY) {
+			if (thisPtr->owner() != nullptr && !thisPtr->isBeingFreed() && thisPtr->freesWithWindow()) {
+				thisPtr->freeAfterWindowGone();
+			}
+		}
+		else if (message == WM_NCDESTROY) {
+			// The last message: the handle is dead from here on.
+			thisPtr->frameHandle_ = nullptr;
+			::SetWindowLongPtr(hWnd, GWLP_USERDATA, 0);
+		}
+
+		if (!handled) {
 			return DefWindowProcA(hWnd, message, wParam, lParam);
 		}
 		else {
@@ -164,7 +274,7 @@ bool Frame::handleMessage(UINT message, WPARAM wParam, LPARAM lParam, LRESULT& o
 
 	switch (message) {
 		case WM_CREATE: {
-			if (!frameCreated()) {
+			if (!frameCreated() && Application::instance().quitsWith(*this)) {
 				::PostMessage(frameHandle_, WM_QUIT, 0, 0);
 			}
 			result = true;
@@ -212,7 +322,9 @@ bool Frame::handleMessage(UINT message, WPARAM wParam, LPARAM lParam, LRESULT& o
 		case WM_DESTROY: {
 			destroy();
 
-			::PostQuitMessage(0);
+			if (Application::instance().quitsWith(*this)) {
+				::PostQuitMessage(0);
+			}
 			result = true;
 		}
 		break;
@@ -245,9 +357,7 @@ bool Frame::handleMessage(UINT message, WPARAM wParam, LPARAM lParam, LRESULT& o
 			// false) - it does its own default WM_THEMECHANGED handling
 			// for the window's native non-client chrome, which this
 			// doesn't touch.
-			if (nullptr != rootView_) {
-				rootView_->refreshThemes();
-			}
+			UIColorManager::instance().notifyThemeChanged();
 			Application::instance().onThemeChanged(Application::instance());
 		}
 		break;
@@ -292,9 +402,7 @@ bool Frame::handleMessage(UINT message, WPARAM wParam, LPARAM lParam, LRESULT& o
 			// Same "refresh then notify" ordering as WM_THEMECHANGED above -
 			// an accent-color change affects themed chrome just as much as
 			// an actual theme switch does.
-			if (nullptr != rootView_) {
-				rootView_->refreshThemes();
-			}
+			UIColorManager::instance().notifyThemeChanged();
 			// wParam is already exactly the 0xAARRGGBB layout Color's
 			// (uint32_t, hasAlpha) constructor expects - see
 			// ColorizationColorChangedDelegate's doc comment in
@@ -340,9 +448,7 @@ bool Frame::handleMessage(UINT message, WPARAM wParam, LPARAM lParam, LRESULT& o
 				// toggle to catch up. A no-op (isLoaded() stays whatever
 				// it already was) if neither file exists.
 				ThemeData::instance().reloadForCurrentMode();
-				if (nullptr != rootView_) {
-					rootView_->refreshThemes();
-				}
+				UIColorManager::instance().notifyThemeChanged();
 			}
 
 			Application::instance().onSettingChange(Application::instance(),
@@ -378,7 +484,8 @@ bool Frame::frameCreated()
 	//cretate main view
 
 	if (!rootView_->initialize()) {
-		delete rootView_;
+		RootView* root = rootView_;
+		root->free();  // with anything already owned by or built on it
 		rootView_ = nullptr;
 
 		return false;
@@ -393,14 +500,21 @@ void Frame::destroy()
 	onDestroyed(*this);
 
 	if (nullptr != rootView_) {
-		rootView_->destroy();
-		delete rootView_;
+		RootView* root = rootView_;
+		root->free();
 	}
-	rootView_ = nullptr;	
+	rootView_ = nullptr;
 }
 
 bool Frame::initialize()
 {
+	if (nullptr == rootView_) {
+		return false;
+	}
+	if (nullptr != frameHandle_) {
+		return true;
+	}
+
 	bool result = true;
 	WNDCLASSEXA wcex;
 	std::string className = "Frame";
@@ -446,7 +560,7 @@ bool Frame::initialize()
 	::ShowWindow(frameHandle_, SW_SHOW);
 	::RedrawWindow(frameHandle_, NULL, NULL, RDW_INVALIDATE | RDW_ERASENOW | RDW_ALLCHILDREN);
 
-	return result;
+	return Component::initialize();
 }
 
 std::tuple<Frame*, RootView*> Frame::getTarget(HWND hwnd) 

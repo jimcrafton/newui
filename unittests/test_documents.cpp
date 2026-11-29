@@ -8,6 +8,8 @@
 
 #include <gtest/gtest.h>
 
+#include "testowner.h"
+
 // Covers Document (models.h) and DocumentController (controllers.h) -
 // fully headless, no real filesystem I/O (FakeDocument below simulates
 // load/save success/failure via flags, same "test-local subclass"
@@ -63,7 +65,8 @@ protected:
 // ---------------------------------------------------------------------
 
 TEST(Document, InitiallyNotModifiedNoFilePath) {
-    FakeDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<FakeDocument>();
 
     EXPECT_FALSE(doc.isModified());
     EXPECT_FALSE(doc.hasFilePath());
@@ -71,7 +74,8 @@ TEST(Document, InitiallyNotModifiedNoFilePath) {
 }
 
 TEST(Document, LoadSuccessAdoptsPathAndClearsModified) {
-    FakeDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<FakeDocument>();
 
     EXPECT_TRUE(doc.load("C:/docs/a.txt"));
 
@@ -83,7 +87,8 @@ TEST(Document, LoadSuccessAdoptsPathAndClearsModified) {
 }
 
 TEST(Document, LoadFailureLeavesPathAndModifiedUnchanged) {
-    FakeDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<FakeDocument>();
     doc.nextLoadShouldFail = true;
 
     EXPECT_FALSE(doc.load("C:/docs/missing.txt"));
@@ -93,7 +98,8 @@ TEST(Document, LoadFailureLeavesPathAndModifiedUnchanged) {
 }
 
 TEST(Document, SetValueMarksModifiedAndFiresBothDelegates) {
-    FakeDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<FakeDocument>();
     int onChangedCount = 0;
     int onModifiedChangedCount = 0;
     doc.onChanged.add([&onChangedCount](Model&) {
@@ -113,7 +119,8 @@ TEST(Document, SetValueMarksModifiedAndFiresBothDelegates) {
 }
 
 TEST(Document, MarkModifiedIsNoOpWhileLoading) {
-    FakeDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<FakeDocument>();
     doc.setValueDuringLoad = true;
 
     EXPECT_TRUE(doc.load("C:/docs/a.txt"));
@@ -122,7 +129,8 @@ TEST(Document, MarkModifiedIsNoOpWhileLoading) {
 }
 
 TEST(Document, SaveWithExplicitPathAdoptsNewPathAndClearsModified) {
-    FakeDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<FakeDocument>();
     doc.setValue(std::any(std::string("x")));
     ASSERT_TRUE(doc.isModified());
 
@@ -134,7 +142,8 @@ TEST(Document, SaveWithExplicitPathAdoptsNewPathAndClearsModified) {
 }
 
 TEST(Document, SaveUsesExistingFilePathWhenNoneGiven) {
-    FakeDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<FakeDocument>();
     ASSERT_TRUE(doc.load("C:/docs/a.txt"));
 
     EXPECT_TRUE(doc.save());
@@ -144,14 +153,16 @@ TEST(Document, SaveUsesExistingFilePathWhenNoneGiven) {
 }
 
 TEST(Document, SaveWithNoPathAndNoFilePathFailsWithoutCallingWriteToFile) {
-    FakeDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<FakeDocument>();
 
     EXPECT_FALSE(doc.save());
     EXPECT_EQ(doc.writeToFileCallCount, 0);
 }
 
 TEST(Document, SaveFailureLeavesModifiedAndPathUnchanged) {
-    FakeDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<FakeDocument>();
     doc.setValue(std::any(std::string("x")));
     doc.nextSaveShouldFail = true;
 
@@ -162,7 +173,8 @@ TEST(Document, SaveFailureLeavesModifiedAndPathUnchanged) {
 }
 
 TEST(Document, OnModifiedChangedOnlyFiresWhenFlagActuallyFlips) {
-    FakeDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<FakeDocument>();
     int count = 0;
     doc.onModifiedChanged.add([&count](Document&) {
         ++count;
@@ -179,7 +191,8 @@ TEST(Document, OnModifiedChangedOnlyFiresWhenFlagActuallyFlips) {
 // ---------------------------------------------------------------------
 
 TEST(DocumentController, AddDocumentRegistersAndActivatesIt) {
-    DocumentController controller;
+    TestOwner owner;
+    auto& controller = *owner.make<DocumentController>();
     auto* doc = new FakeDocument();
 
     controller.addDocument(doc);
@@ -190,7 +203,8 @@ TEST(DocumentController, AddDocumentRegistersAndActivatesIt) {
 }
 
 TEST(DocumentController, AddingSameDocumentTwiceIsNoOp) {
-    DocumentController controller;
+    TestOwner owner;
+    auto& controller = *owner.make<DocumentController>();
     auto* doc = new FakeDocument();
 
     controller.addDocument(doc);
@@ -200,7 +214,8 @@ TEST(DocumentController, AddingSameDocumentTwiceIsNoOp) {
 }
 
 TEST(DocumentController, OpenDocumentAddsThenLoads) {
-    DocumentController controller;
+    TestOwner owner;
+    auto& controller = *owner.make<DocumentController>();
     auto* doc = new FakeDocument();
 
     EXPECT_TRUE(controller.openDocument(doc, "C:/docs/a.txt"));
@@ -210,7 +225,8 @@ TEST(DocumentController, OpenDocumentAddsThenLoads) {
 }
 
 TEST(DocumentController, OpenDocumentStillAddsDocumentEvenIfLoadFails) {
-    DocumentController controller;
+    TestOwner owner;
+    auto& controller = *owner.make<DocumentController>();
     auto* doc = new FakeDocument();
     doc->nextLoadShouldFail = true;
 
@@ -221,7 +237,8 @@ TEST(DocumentController, OpenDocumentStillAddsDocumentEvenIfLoadFails) {
 
 TEST(DocumentController, CloseDocumentRemovesAndDeletesIt) {
     g_fakeDocumentDestructorCount = 0;
-    DocumentController controller;
+    TestOwner owner;
+    auto& controller = *owner.make<DocumentController>();
     auto* doc = new FakeDocument();
     controller.addDocument(doc);
 
@@ -232,7 +249,8 @@ TEST(DocumentController, CloseDocumentRemovesAndDeletesIt) {
 }
 
 TEST(DocumentController, ClosingActiveDocumentMovesToLastRemaining) {
-    DocumentController controller;
+    TestOwner owner;
+    auto& controller = *owner.make<DocumentController>();
     auto* a = new FakeDocument();
     auto* b = new FakeDocument();
     controller.addDocument(a);
@@ -245,7 +263,8 @@ TEST(DocumentController, ClosingActiveDocumentMovesToLastRemaining) {
 }
 
 TEST(DocumentController, ClosingLastDocumentClearsActiveDocument) {
-    DocumentController controller;
+    TestOwner owner;
+    auto& controller = *owner.make<DocumentController>();
     auto* doc = new FakeDocument();
     controller.addDocument(doc);
 
@@ -255,7 +274,8 @@ TEST(DocumentController, ClosingLastDocumentClearsActiveDocument) {
 }
 
 TEST(DocumentController, ClosingInactiveDocumentLeavesActiveDocumentUnchanged) {
-    DocumentController controller;
+    TestOwner owner;
+    auto& controller = *owner.make<DocumentController>();
     auto* a = new FakeDocument();
     auto* b = new FakeDocument();
     controller.addDocument(a);
@@ -269,7 +289,8 @@ TEST(DocumentController, ClosingInactiveDocumentLeavesActiveDocumentUnchanged) {
 
 TEST(DocumentController, EventsFireInOrder) {
     std::vector<std::string> log;
-    DocumentController controller;
+    TestOwner owner;
+    auto& controller = *owner.make<DocumentController>();
     controller.onDocumentAdded.add([&log](DocumentController&, Document&) {
         log.push_back("added");
         return SyncReturn::Handled;
@@ -295,7 +316,8 @@ TEST(DocumentController, DestructorDeletesRemainingDocumentsWithoutFiringEvents)
     bool willCloseFired = false;
 
     {
-        DocumentController controller;
+        TestOwner owner;
+        auto& controller = *owner.make<DocumentController>();
         controller.onDocumentWillClose.add([&willCloseFired](DocumentController&, Document&) {
             willCloseFired = true;
             return SyncReturn::Handled;
@@ -313,7 +335,8 @@ TEST(DocumentController, DestructorDeletesRemainingDocumentsWithoutFiringEvents)
 // ---------------------------------------------------------------------
 
 TEST(Document, ResetReturnsToUntitledUnmodifiedAndFiresModifiedChanged) {
-    FakeDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<FakeDocument>();
     doc.load("C:/docs/a.txt");
     doc.markModified();
     int modifiedChangedCount = 0;
@@ -369,7 +392,8 @@ struct BackupFixture : ::testing::Test {
 
 TEST_F(BackupFixture, FirstSaveOverExistingFileKeepsTheOriginalAsBak) {
     seed("original // hand-written comment");
-    RealFileDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<RealFileDocument>();
     doc.content = "rewritten";
 
     ASSERT_TRUE(doc.save(path));
@@ -380,7 +404,8 @@ TEST_F(BackupFixture, FirstSaveOverExistingFileKeepsTheOriginalAsBak) {
 
 TEST_F(BackupFixture, LaterSavesDoNotReplaceTheBackupWithOurOwnOutput) {
     seed("original");
-    RealFileDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<RealFileDocument>();
     doc.content = "v1";
     ASSERT_TRUE(doc.save(path));
     doc.content = "v2";
@@ -392,7 +417,8 @@ TEST_F(BackupFixture, LaterSavesDoNotReplaceTheBackupWithOurOwnOutput) {
 
 TEST_F(BackupFixture, ResetDoesNotForgetAlreadyBackedUpPaths) {
     seed("original");
-    RealFileDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<RealFileDocument>();
     doc.content = "v1";
     ASSERT_TRUE(doc.save(path));
 
@@ -404,7 +430,8 @@ TEST_F(BackupFixture, ResetDoesNotForgetAlreadyBackedUpPaths) {
 }
 
 TEST_F(BackupFixture, SavingANewFileMakesNoBackup) {
-    RealFileDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<RealFileDocument>();
     doc.content = "brand new";
     ASSERT_TRUE(doc.save(path));
 
@@ -413,7 +440,8 @@ TEST_F(BackupFixture, SavingANewFileMakesNoBackup) {
 
 TEST_F(BackupFixture, BackupCanBeDisabled) {
     seed("original");
-    RealFileDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<RealFileDocument>();
     doc.setBackupBeforeFirstOverwrite(false);
     doc.content = "rewritten";
     ASSERT_TRUE(doc.save(path));
@@ -426,8 +454,9 @@ TEST_F(BackupFixture, BackupCanBeDisabled) {
 // ---------------------------------------------------------------------
 
 TEST(DocumentController, ConfirmDiscardChangesNeverPromptsForAnUnmodifiedDocument) {
-    DocumentController controller;
-    FakeDocument doc;
+    TestOwner owner;
+    auto& controller = *owner.make<DocumentController>();
+    auto& doc = *owner.make<FakeDocument>();
     int prompts = 0;
     controller.setUnsavedChangesHandler([&](Document&) { ++prompts; return UnsavedChangesChoice::Cancel; });
 
@@ -436,8 +465,9 @@ TEST(DocumentController, ConfirmDiscardChangesNeverPromptsForAnUnmodifiedDocumen
 }
 
 TEST(DocumentController, ConfirmDiscardChangesCancelKeepsEverythingAndReturnsFalse) {
-    DocumentController controller;
-    FakeDocument doc;
+    TestOwner owner;
+    auto& controller = *owner.make<DocumentController>();
+    auto& doc = *owner.make<FakeDocument>();
     doc.markModified();
     controller.setUnsavedChangesHandler([](Document&) { return UnsavedChangesChoice::Cancel; });
 
@@ -447,8 +477,9 @@ TEST(DocumentController, ConfirmDiscardChangesCancelKeepsEverythingAndReturnsFal
 }
 
 TEST(DocumentController, ConfirmDiscardChangesDiscardReturnsTrueWithoutSaving) {
-    DocumentController controller;
-    FakeDocument doc;
+    TestOwner owner;
+    auto& controller = *owner.make<DocumentController>();
+    auto& doc = *owner.make<FakeDocument>();
     doc.markModified();
     controller.setUnsavedChangesHandler([](Document&) { return UnsavedChangesChoice::Discard; });
 
@@ -457,8 +488,9 @@ TEST(DocumentController, ConfirmDiscardChangesDiscardReturnsTrueWithoutSaving) {
 }
 
 TEST(DocumentController, ConfirmDiscardChangesSaveWritesToTheExistingPath) {
-    DocumentController controller;
-    FakeDocument doc;
+    TestOwner owner;
+    auto& controller = *owner.make<DocumentController>();
+    auto& doc = *owner.make<FakeDocument>();
     doc.load("C:/docs/a.txt");
     doc.markModified();
     controller.setUnsavedChangesHandler([](Document&) { return UnsavedChangesChoice::Save; });
@@ -469,8 +501,9 @@ TEST(DocumentController, ConfirmDiscardChangesSaveWritesToTheExistingPath) {
 }
 
 TEST(DocumentController, ConfirmDiscardChangesSaveOfAnUntitledDocumentAsksForAPath) {
-    DocumentController controller;
-    FakeDocument doc;
+    TestOwner owner;
+    auto& controller = *owner.make<DocumentController>();
+    auto& doc = *owner.make<FakeDocument>();
     doc.markModified();
     controller.setUnsavedChangesHandler([](Document&) { return UnsavedChangesChoice::Save; });
     controller.setSavePathProvider([](Document&) { return std::string("C:/docs/new.txt"); });
@@ -481,8 +514,9 @@ TEST(DocumentController, ConfirmDiscardChangesSaveOfAnUntitledDocumentAsksForAPa
 }
 
 TEST(DocumentController, ConfirmDiscardChangesCancelledSaveAsAbortsWithoutSaving) {
-    DocumentController controller;
-    FakeDocument doc;
+    TestOwner owner;
+    auto& controller = *owner.make<DocumentController>();
+    auto& doc = *owner.make<FakeDocument>();
     doc.markModified();
     controller.setUnsavedChangesHandler([](Document&) { return UnsavedChangesChoice::Save; });
     controller.setSavePathProvider([](Document&) { return std::string(); });
@@ -493,8 +527,9 @@ TEST(DocumentController, ConfirmDiscardChangesCancelledSaveAsAbortsWithoutSaving
 }
 
 TEST(DocumentController, ConfirmDiscardChangesFailedSaveDoesNotAllowProceeding) {
-    DocumentController controller;
-    FakeDocument doc;
+    TestOwner owner;
+    auto& controller = *owner.make<DocumentController>();
+    auto& doc = *owner.make<FakeDocument>();
     doc.load("C:/docs/a.txt");
     doc.markModified();
     doc.nextSaveShouldFail = true;
@@ -506,7 +541,8 @@ TEST(DocumentController, ConfirmDiscardChangesFailedSaveDoesNotAllowProceeding) 
 }
 
 TEST(DocumentController, CloseDocumentWithPromptClosesOnlyWhenAllowed) {
-    DocumentController controller;
+    TestOwner owner;
+    auto& controller = *owner.make<DocumentController>();
     g_fakeDocumentDestructorCount = 0;
     auto* doc = new FakeDocument();
     controller.addDocument(doc);
@@ -542,8 +578,9 @@ protected:
 }  // namespace
 
 TEST(DocumentController, SaveGoesToSaveAsWhenThereIsNoPath) {
-    ScriptedController controller;
-    FakeDocument doc;
+    TestOwner owner;
+    auto& controller = *owner.make<ScriptedController>();
+    auto& doc = *owner.make<FakeDocument>();
     controller.savePath = "a.txt";
     EXPECT_TRUE(controller.saveDocument(doc));
     EXPECT_EQ(doc.filePath(), "a.txt");
@@ -555,8 +592,9 @@ TEST(DocumentController, SaveGoesToSaveAsWhenThereIsNoPath) {
 }
 
 TEST(DocumentController, SaveAsCancelledOrFailedReturnsFalse) {
-    ScriptedController controller;
-    FakeDocument doc;
+    TestOwner owner;
+    auto& controller = *owner.make<ScriptedController>();
+    auto& doc = *owner.make<FakeDocument>();
     EXPECT_FALSE(controller.saveDocumentAs(doc));  // picker cancelled
     EXPECT_EQ(doc.writeToFileCallCount, 0);
     EXPECT_TRUE(controller.errors.empty());
@@ -569,8 +607,9 @@ TEST(DocumentController, SaveAsCancelledOrFailedReturnsFalse) {
 }
 
 TEST(DocumentController, OpenIntoAsksFirstThenLoads) {
-    ScriptedController controller;
-    FakeDocument doc;
+    TestOwner owner;
+    auto& controller = *owner.make<ScriptedController>();
+    auto& doc = *owner.make<FakeDocument>();
     doc.markModified();
     controller.choice = UnsavedChangesChoice::Cancel;
     controller.openPath = "c.txt";
@@ -590,8 +629,9 @@ TEST(DocumentController, OpenIntoAsksFirstThenLoads) {
 }
 
 TEST(DocumentController, OpenIntoReportsALoadFailure) {
-    ScriptedController controller;
-    FakeDocument doc;
+    TestOwner owner;
+    auto& controller = *owner.make<ScriptedController>();
+    auto& doc = *owner.make<FakeDocument>();
     doc.nextLoadShouldFail = true;
     EXPECT_FALSE(controller.openInto(doc, "bad.txt"));
     ASSERT_EQ(controller.errors.size(), 1u);
@@ -599,8 +639,9 @@ TEST(DocumentController, OpenIntoReportsALoadFailure) {
 }
 
 TEST(DocumentController, NewIntoClearsAndResetsOnlyWhenAllowed) {
-    ScriptedController controller;
-    FakeDocument doc;
+    TestOwner owner;
+    auto& controller = *owner.make<ScriptedController>();
+    auto& doc = *owner.make<FakeDocument>();
     doc.markModified();
     int cleared = 0;
     controller.choice = UnsavedChangesChoice::Cancel;

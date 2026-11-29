@@ -30,6 +30,10 @@ namespace sketch {
         // Rebuilds the rows and the name field from the document.
         void refresh();
 
+    protected:
+        // The tree outlives this panel: its actions, which call back into the panel, are cleared.
+        void beforeDestruction() override;
+
     private:
         void addLayerRows(std::size_t parent, std::vector<LayerRow>& rows) const;
         void addObjectRows(const Layer& layer, std::size_t depth, std::vector<LayerRow>& rows) const;
