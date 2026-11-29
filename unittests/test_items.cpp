@@ -179,7 +179,7 @@ TEST(TreeController, VisibleCountIsRootChildCountByDefaultAllCollapsed) {
     auto modelOwner = std::make_unique<StubTreeModel>();
     StubTreeModel& model = *modelOwner;
     TreeController controller;
-    controller.setModel(std::move(modelOwner));
+    controller.setModel(modelOwner.release());
 
     ASSERT_EQ(controller.visibleCount(), 2u);
     EXPECT_EQ(controller.pathAt(0), (std::vector<std::size_t>{ 0u }));
@@ -190,7 +190,7 @@ TEST(TreeController, ExpandingANodeRevealsItsChildrenInPlace) {
     auto modelOwner = std::make_unique<StubTreeModel>();
     StubTreeModel& model = *modelOwner;
     TreeController controller;
-    controller.setModel(std::move(modelOwner));
+    controller.setModel(modelOwner.release());
 
     controller.setExpanded({ 0u }, true);
 
@@ -205,7 +205,7 @@ TEST(TreeController, CollapsingHidesChildrenAgain) {
     auto modelOwner = std::make_unique<StubTreeModel>();
     StubTreeModel& model = *modelOwner;
     TreeController controller;
-    controller.setModel(std::move(modelOwner));
+    controller.setModel(modelOwner.release());
 
     controller.toggleExpanded({ 0u });
     ASSERT_EQ(controller.visibleCount(), 4u);
@@ -218,7 +218,7 @@ TEST(TreeController, VisibleIndexOfFindsAVisiblePathAndNulloptForAHiddenOne) {
     auto modelOwner = std::make_unique<StubTreeModel>();
     StubTreeModel& model = *modelOwner;
     TreeController controller;
-    controller.setModel(std::move(modelOwner));
+    controller.setModel(modelOwner.release());
 
     EXPECT_EQ(controller.visibleIndexOf({ 0u, 0u }), std::nullopt) << "0/0 is hidden while 0 is collapsed";
 
@@ -231,7 +231,7 @@ TEST(TreeController, OnDataChangedFiresWhenExpandStateActuallyChanges) {
     auto modelOwner = std::make_unique<StubTreeModel>();
     StubTreeModel& model = *modelOwner;
     TreeController controller;
-    controller.setModel(std::move(modelOwner));
+    controller.setModel(modelOwner.release());
 
     int dataChangedCount = 0;
     controller.onDataChanged.add([&](TreeController&) {
@@ -253,7 +253,7 @@ TEST(TreeController, TotalHeightItemOffsetAndIndexAtOverVisibleRows) {
     auto modelOwner = std::make_unique<StubTreeModel>();
     StubTreeModel& model = *modelOwner;
     TreeController controller;
-    controller.setModel(std::move(modelOwner));
+    controller.setModel(modelOwner.release());
     controller.setDefaultItemHeight(20.0f);
     controller.setExpanded({ 0u }, true);  // 4 visible rows now
 
@@ -272,7 +272,7 @@ TEST(ListController, ItemCountForwardsToModelSize) {
     auto modelOwner = std::make_unique<StubListModel>();
     StubListModel& model = *modelOwner;
     ListController controller;
-    controller.setModel(std::move(modelOwner));
+    controller.setModel(modelOwner.release());
 
     EXPECT_EQ(controller.itemCount(), model.rows.size());
 }
@@ -281,7 +281,7 @@ TEST(ListController, OnDataChangedFiresWhenModelChanges) {
     auto modelOwner = std::make_unique<StubListModel>();
     StubListModel& model = *modelOwner;
     ListController controller;
-    controller.setModel(std::move(modelOwner));
+    controller.setModel(modelOwner.release());
 
     int dataChangedCount = 0;
     controller.onDataChanged.add([&](ListController&) {
@@ -312,7 +312,7 @@ TEST(ListController, TotalHeightItemOffsetAndIndexAtAgreeForAUniformHeightList) 
     auto modelOwner = std::make_unique<StubListModel>();  // 3 rows
     StubListModel& model = *modelOwner;
     ListController controller;
-    controller.setModel(std::move(modelOwner));
+    controller.setModel(modelOwner.release());
     controller.setDefaultItemHeight(20.0f);
 
     EXPECT_FLOAT_EQ(controller.totalHeight(), 60.0f);
@@ -345,7 +345,7 @@ TEST(ListController, CustomizedItemHeightChangesTotalHeightItemOffsetAndIndexAt)
     auto modelOwner = std::make_unique<StubListModel>();  // 3 rows: 0, 1, 2
     StubListModel& model = *modelOwner;
     DoubleHeightSecondRowController controller;
-    controller.setModel(std::move(modelOwner));
+    controller.setModel(modelOwner.release());
     controller.setDefaultItemHeight(20.0f);
 
     // Row 0: [0, 20), row 1 (doubled): [20, 60), row 2: [60, 80).
@@ -374,7 +374,7 @@ TEST(ListItem, PaintWithStubModelDoesNotCrash) {
     auto modelOwner = std::make_unique<StubListModel>();
     StubListModel& model = *modelOwner;
     ListController controller;
-    controller.setModel(std::move(modelOwner));
+    controller.setModel(modelOwner.release());
 
     ListItem* item = controller.createItem(1);
     ASSERT_NE(item, nullptr);
@@ -474,7 +474,7 @@ TEST(TreeItem, PaintForALeafAndAnExpandableNodeBothDoNotCrash) {
     auto modelOwner = std::make_unique<StubTreeModel>();
     StubTreeModel& model = *modelOwner;
     TreeController controller;
-    controller.setModel(std::move(modelOwner));
+    controller.setModel(modelOwner.release());
 
     // Path {0} has children (expandable, draws a glyph); path {1} is a
     // leaf (no glyph, same reserved indent space).
@@ -493,7 +493,7 @@ TEST(TreeItem, PaintAtADeeperPathDoesNotCrash) {
     auto modelOwner = std::make_unique<StubTreeModel>();
     StubTreeModel& model = *modelOwner;
     TreeController controller;
-    controller.setModel(std::move(modelOwner));
+    controller.setModel(modelOwner.release());
     controller.setExpanded({ 0u }, true);
 
     TreeItem* item = controller.createItem({ 0u, 1u });

@@ -23,8 +23,7 @@ namespace {
 
         Fixture(bool generated = false) {
             view->setBounds(newui::Rect(0, 0, 600, 300));
-            auto owned = std::make_unique<ManyRowsModel>(generated ? 1000000u : 0u);
-            model = owned.get();
+            model = new ManyRowsModel(generated ? 1000000u : 0u);
             if (!generated) {
                 model->beginLoad(3, {"Name", "Qty", "Day"});
                 model->appendRow({"bob", "10", "2024-03-01"});
@@ -34,7 +33,7 @@ namespace {
                 model->appendRow({"Eve", "2", "2024-05-05"});
                 model->endLoad();
             }
-            view->setModel(std::move(owned));
+            view->setModel(model);
             controller = std::make_unique<SpreadsheetController>(*view, *model);
             controller->onEdited += [this](SpreadsheetController&) {
                 ++edited;

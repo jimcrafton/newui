@@ -1357,7 +1357,7 @@ TEST(RootViewArrowKeySpatialJump, DownArrowOnAListViewAtItsLastRowJumpsToTheCont
     auto modelOwner = std::make_unique<StubListRowModel>();
     StubListRowModel& model = *modelOwner;
     model.rowCount = 3;
-    list->setModel(std::move(modelOwner));
+    list->setModel(modelOwner.release());
     root->addChild(list);
 
     auto* below = new newui::SubView();
@@ -1390,7 +1390,7 @@ TEST(RootViewArrowKeySpatialJump, DownArrowOnAListViewNotYetAtItsLastRowStillMov
     auto modelOwner = std::make_unique<StubListRowModel>();
     StubListRowModel& model = *modelOwner;
     model.rowCount = 3;
-    list->setModel(std::move(modelOwner));
+    list->setModel(modelOwner.release());
     root->addChild(list);
 
     auto* below = new newui::SubView();

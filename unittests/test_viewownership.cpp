@@ -1,6 +1,6 @@
 // Views with owners: a view's parent no longer decides when an owned view is deleted.
 
-#include "newui/componentref.h"
+#include "watched.h"
 #include "newui/controllers.h"
 #include "newui/controls.h"
 #include "newui/frame.h"
@@ -22,7 +22,6 @@
 namespace {
 
 using newui::Component;
-using newui::ComponentRef;
 using newui::Rect;
 using newui::SubView;
 
@@ -104,7 +103,7 @@ TEST_F(ViewOwnership, AnUnownedChildIsStillDestroyedAndDeletedByItsParent) {
     auto* parent = new ProbeView("parent");
     auto* child = new ProbeView("child");
     parent->addChild(child);
-    ComponentRef<ProbeView> reference(child);
+    Watched<ProbeView> reference(child);
 
     dispose(parent);
 
@@ -150,7 +149,7 @@ TEST_F(ViewOwnership, ARootOwnedViewParentedInAContainerIsFreedExactlyOnce) {
     root->addChild(container);
     ProbeView* panel = root->createOwned<ProbeView>("panel");
     container->addChild(panel);
-    ComponentRef<ProbeView> reference(panel);
+    Watched<ProbeView> reference(panel);
 
     dispose(root);
 
@@ -306,7 +305,7 @@ TEST_F(ViewOwnership, AnUnownedViewCanBeFreedToo) {
 TEST_F(ViewOwnership, DestroyThenFreeDestroysOnce) {
     Component* keeper = new Component();
     ProbeView* view = keeper->createOwned<ProbeView>("view");
-    ComponentRef<ProbeView> reference(view);
+    Watched<ProbeView> reference(view);
 
     view->destroy();
     EXPECT_FALSE(reference) << "a destroyed view counts as gone";
@@ -445,49 +444,11 @@ private:
 
 }  // namespace
 
-TEST_F(ViewOwnership, AReleasedViewIsHiddenAtOnceAndGoesOnTheNextTurn) {
-    LoopThread loop;
-    HeadlessRoot* root = nullptr;
-    ComponentRef<ProbeView> reference;
-    loop.run([&]() {
-        root = new HeadlessRoot();
-        ProbeView* panel = root->createOwned<ProbeView>("panel");
-        root->addChild(panel);
-        reference = panel;
-
-        panel->release();
-
-        EXPECT_FALSE(panel->isVisible());
-        EXPECT_TRUE(panel->isDestroying());
-        EXPECT_EQ(panel->parent(), root) << "still attached until the loop turns";
-        EXPECT_FALSE(root->isDestroying());
-    });
-    loop.run([&]() {
-        EXPECT_FALSE(reference);
-        EXPECT_TRUE(root->childViews().empty());
-        EXPECT_EQ(countOf("destroyed panel"), 1u);
-        EXPECT_EQ(countOf("deleted panel"), 1u);
-        dispose(root);
-    });
-}
-
-TEST_F(ViewOwnership, ReleasingAViewThenDestroyingTheRootFreesItOnce) {
-    LoopThread loop;
-    loop.run([&]() {
-        auto* root = new HeadlessRoot();
-        ProbeView* panel = root->createOwned<ProbeView>("panel");
-        root->addChild(panel);
-        panel->release();
-        dispose(root);
-    });
-    loop.run([&]() { EXPECT_EQ(countOf("deleted panel"), 1u); });
-}
-
 TEST_F(ViewOwnership, AnOwnedPopupDismissedLeavesItsOwner) {
     LoopThread loop;
     Component* keeper = nullptr;
     HWND owner = nullptr;
-    ComponentRef<newui::PopupTool> popup;
+    Watched<newui::PopupTool> popup;
     bool shown = false;
     loop.run([&]() {
         keeper = new Component();

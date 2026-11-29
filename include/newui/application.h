@@ -68,7 +68,7 @@ public:
     }
 
 
-    // new T(args...), owned by the application: the normal way to make a frame. Freed by free() / release() on it, after
+    // new T(args...), owned by the application: the normal way to make a frame. Freed by free() on it, by itself after
     // its window is destroyed by something else (see Frame), or when run() ends. T needs frame.h at the call.
     //
     //     auto* main = app.createFrame<Frame>();

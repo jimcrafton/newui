@@ -193,7 +193,7 @@ TEST(BackPointers, ADropDownListOpensAgainAfterItsPopupWindowWasDestroyed) {
     ::ShowWindow(frame.frameHandle(), SW_HIDE);
     auto* list = new TestableDropDownList();
     list->setVisible(true);
-    list->setModel(std::make_unique<RowModel>());
+    list->setModel(new RowModel());
     frame.rootView().addChild(list);
     list->setBounds(Rect(0, 0, 120, 24));
     const Rect button = list->buttonRect();

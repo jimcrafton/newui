@@ -18,7 +18,8 @@ namespace sketch {
     // The keys can be pressed or let go in the middle of a drag; it carries on from where the value is.
     //
     // The scrubber only turns mouse movement into numbers. What the numbers do - and how a whole drag becomes one undo step - is the
-    // caller's business, through three callbacks (see Callbacks). It lives as long as the label's handlers do.
+    // caller's business, through three callbacks (see Callbacks). The label's handlers are added to `subscriptions` (the caller's
+    // connections()), so they end with the caller, which usually goes before the label.
     // @reflect ignore=true
     class NumberScrubber {
     public:
@@ -32,7 +33,8 @@ namespace sketch {
         };
 
         // Makes dragging `label` scrub, with `unit` as the plain step (see above) and the value kept within [minimum, maximum].
-        static void attach(newui::Label& label, double unit, double minimum, double maximum, Callbacks callbacks);
+        static void attach(newui::Connections& subscriptions, newui::Label& label, double unit, double minimum, double maximum,
+                           Callbacks callbacks);
 
         // The step for the modifier keys held (newui::kmShift / kmCtrl bits): unit, unit / 10, unit / 100.
         static double stepFor(double unit, std::uint32_t keys);

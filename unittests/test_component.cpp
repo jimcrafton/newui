@@ -1,5 +1,5 @@
 #include "newui/component.h"
-#include "newui/componentref.h"
+#include "watched.h"
 #include "newui/runloop.h"
 
 #include <gtest/gtest.h>
@@ -15,7 +15,7 @@
 namespace {
 
 using newui::Component;
-using newui::ComponentRef;
+using newui::ComponentState;
 
 // Records what happens to it in a shared log, as "<event> <name>".
 class Probe : public Component {
@@ -255,11 +255,11 @@ TEST_F(ComponentOwnership, AChildFreedOnItsOwnCanFreeItsOwnerOnTheWay) {
     EXPECT_EQ(only(log_, "deleted"), (std::vector<std::string>{"root", "child"}));
 }
 
-TEST_F(ComponentOwnership, ComponentRefBecomesNullWhenFreed) {
+TEST_F(ComponentOwnership, AHolderIsToldWhenItsComponentIsFreed) {
     Probe* root = make("root");
     Probe* child = root->createOwned<Probe>(log_, "child");
-    ComponentRef<Probe> reference(child);
-    ComponentRef<Probe> empty;
+    Watched<Probe> reference(child);
+    Watched<Probe> empty;
     EXPECT_FALSE(empty);
     ASSERT_TRUE(reference);
     EXPECT_EQ(reference->name(), "child");
@@ -270,30 +270,67 @@ TEST_F(ComponentOwnership, ComponentRefBecomesNullWhenFreed) {
     EXPECT_EQ(reference.get(), nullptr);
 }
 
-TEST_F(ComponentOwnership, ComponentRefBecomesNullWhenAnUnownedComponentIsDeleted) {
+TEST_F(ComponentOwnership, AHolderIsToldWhenAnUnownedComponentIsDeleted) {
     auto plain = std::make_unique<Probe>(log_, "plain");
-    ComponentRef<Probe> reference;
+    Watched<Probe> reference;
     reference = plain.get();
     ASSERT_TRUE(reference);
     plain.reset();
     EXPECT_FALSE(reference);
 }
 
-TEST_F(ComponentOwnership, LifetimeAndRefsAreExpiredByTheTimeBeforeDestructionRuns) {
+TEST_F(ComponentOwnership, HoldersAreToldBeforeBeforeDestructionRuns) {
     Probe* target = make("target");
-    ComponentRef<Probe> reference(target);
-    std::weak_ptr<const void> life = target->lifetime();
+    Watched<Probe> reference(target);
     bool ran = false;
     target->onBeforeDestruction = [&](Probe& self) {
-        EXPECT_TRUE(life.expired());
         EXPECT_FALSE(reference);
-        EXPECT_TRUE(self.lifetime().expired()) << "asked for again while being freed";
-        ComponentRef<Probe> late(&self);
-        EXPECT_FALSE(late);
+        EXPECT_TRUE(self.hasComponentState(ComponentState::TornDown));
+        EXPECT_TRUE(self.hasComponentState(ComponentState::Freeing));
         ran = true;
     };
     target->free();
     EXPECT_TRUE(ran);
+}
+
+TEST_F(ComponentOwnership, StateBitsAreIndependent) {
+    struct Plain : Component {};
+    Plain* target = new Plain();
+    EXPECT_TRUE(target->initialize());
+    EXPECT_TRUE(target->isInitialized());
+    target->setDestroying();
+    EXPECT_TRUE(target->isDestroying());
+    EXPECT_TRUE(target->isInitialized()) << "marking it Destroying keeps Initialized";
+    target->free();
+}
+
+TEST_F(ComponentOwnership, InitializingAComponentThatIsDestroyingKeepsItDestroying) {
+    struct Plain : Component {};
+    Plain* target = new Plain();
+    target->setDestroying();
+    EXPECT_TRUE(target->initialize());
+    EXPECT_TRUE(target->isDestroying());
+    EXPECT_TRUE(target->isInitialized());
+    EXPECT_FALSE(target->hasComponentState(ComponentState::Initializing));
+    target->free();
+}
+
+TEST_F(ComponentOwnership, DeletingAnOwnedComponentTakesItOutOfItsOwner) {
+    Probe* root = make("root");
+    Probe* child = root->createOwned<Probe>(log_, "child");
+    child->createOwned<Probe>(log_, "grandchild");
+    delete child;
+    EXPECT_EQ(root->componentCount(), 0u);
+    EXPECT_EQ(only(log_, "deleted"), (std::vector<std::string>{"child", "grandchild"}));
+    root->free();
+}
+
+TEST_F(ComponentOwnership, DeletingAComponentDeletesWhatItOwnsLastAddedFirst) {
+    auto root = std::make_unique<Probe>(log_, "root");
+    root->createOwned<Probe>(log_, "a");
+    root->createOwned<Probe>(log_, "b");
+    root.reset();
+    EXPECT_EQ(only(log_, "deleted"), (std::vector<std::string>{"root", "b", "a"}));
 }
 
 TEST_F(ComponentOwnership, ConnectionsAreGoneBeforeBeforeDestruction) {
@@ -339,7 +376,6 @@ TEST_F(ComponentOwnership, CopiesShareNoOwnership) {
     Plain* original = new Plain();
     original->setName("original");
     original->createOwned<Plain>();
-    const std::weak_ptr<const void> life = original->lifetime();
 
     Plain copy(*original);
     EXPECT_EQ(copy.name(), "original");
@@ -349,8 +385,7 @@ TEST_F(ComponentOwnership, CopiesShareNoOwnership) {
     assigned = *original;
     EXPECT_EQ(assigned.componentCount(), 0u);
     original->free();
-    EXPECT_TRUE(life.expired());
-    EXPECT_FALSE(copy.lifetime().expired());
+    EXPECT_FALSE(copy.isDestroying());
 }
 
 // ---- Mistakes: they stop a debug build and are ignored in a release build. ----
@@ -389,36 +424,11 @@ TEST_F(ComponentOwnershipMisuse, AddingOrRemovingDuringAFreeIsRefused) {
     outsider->free();
 }
 
-TEST_F(ComponentOwnershipMisuse, DeletingAnOwnedComponentIsRefusedAndStillLeavesTheOwnerSound) {
-    Probe* root = make("root");
-    Probe* child = root->createOwned<Probe>(log_, "child");
-    EXPECT_DEBUG_DEATH(delete child, "");
-#ifdef NDEBUG
-    EXPECT_EQ(root->componentCount(), 0u);
-#else
-    root->removeComponent(child);
-    delete child;
-#endif
-    root->free();
-}
-
-TEST_F(ComponentOwnershipMisuse, UsingOwnershipFromAnotherThreadIsRefused) {
-    Probe* root = make("root");
-    root->createOwned<Probe>(log_, "child");
-    Probe* outsider = make("outsider");
-    outsider->createOwned<Probe>(log_, "mine");
-
-    EXPECT_DEBUG_DEATH(std::thread([&]() { root->addComponent(outsider); }).join(), "");
-    EXPECT_EQ(outsider->owner(), nullptr);
-    root->free();
-    outsider->free();
-}
-
-// ---- release() ----
+// ---- work queued on a run loop ----
 
 namespace {
 
-class ComponentRelease : public ComponentOwnership {
+class ComponentQueuedWork : public ComponentOwnership {
 protected:
     void SetUp() override {
         thread_ = newui::RunLoop::runThreaded();
@@ -445,76 +455,58 @@ protected:
 
 }  // namespace
 
-TEST_F(ComponentRelease, FreesOnTheNextTurnAndMarksDestroyingAtOnce) {
-    ComponentRef<Probe> reference;
-    onLoop([&]() {
-        Probe* root = make("root");
-        Probe* child = root->createOwned<Probe>(log_, "child");
-        reference = root;
-        root->release();
-        EXPECT_TRUE(root->isDestroying());
-        EXPECT_TRUE(child->isDestroying());
-        EXPECT_TRUE(reference) << "still alive until the loop turns";
-        EXPECT_TRUE(only(log_, "deleted").empty());
-    });
-    onLoop([&]() {
-        EXPECT_FALSE(reference);
-        EXPECT_EQ(only(log_, "deleted"), (std::vector<std::string>{"child", "root"}));
-    });
-}
-
-TEST_F(ComponentRelease, TwiceFreesOnce) {
-    onLoop([&]() {
-        Probe* target = make("target");
-        target->release();
-        target->release();
-    });
-    onLoop([&]() { EXPECT_EQ(only(log_, "deleted"), (std::vector<std::string>{"target"})); });
-}
-
-TEST_F(ComponentRelease, FreeBeforeTheLoopTurnsFreesOnce) {
-    onLoop([&]() {
-        Probe* target = make("target");
-        target->release();
-        target->free();
-        EXPECT_EQ(only(log_, "deleted").size(), 1u);
-    });
-    onLoop([&]() { EXPECT_EQ(only(log_, "deleted").size(), 1u); });
-}
-
-TEST_F(ComponentRelease, FreeingTheOwnerFirstLeavesNothingForTheQueuedFree) {
-    onLoop([&]() {
-        Probe* root = make("root");
-        Probe* child = root->createOwned<Probe>(log_, "child");
-        child->release();
-        root->free();
-    });
-    onLoop([&]() { EXPECT_EQ(only(log_, "deleted"), (std::vector<std::string>{"child", "root"})); });
-}
-
-TEST_F(ComponentRelease, AComponentCanReleaseItselfFromItsOwnEventHandler) {
-    struct Button : Component {
-        newui::Delegate<Button> onClick;
+TEST_F(ComponentQueuedWork, WorkQueuedForAComponentIsDroppedWhenItCancelsIt) {
+    struct Worker : Component {
+        explicit Worker(newui::RunLoop& loop) : loop_(loop) {}
+        void beforeDestruction() override { loop_.cancelPosts(this); }
+        newui::RunLoop& loop_;
     };
-    ComponentRef<Button> reference;
+    int runs = 0;
     onLoop([&]() {
-        Button* button = new Button();
-        reference = button;
-        button->onClick.add([](Button& sender) {
-            sender.release();
-            return newui::SyncReturn::Handled;
+        Worker* worker = new Worker(*thread_.loop);
+        thread_.loop->post(worker, [&runs]() { ++runs; });
+        thread_.loop->postIdle(worker, [&runs]() {
+            ++runs;
+            return true;
         });
-        button->onClick.syncCall(*button);
-        EXPECT_TRUE(reference);
+        thread_.loop->postDelayed(worker, std::chrono::milliseconds(1), [&runs]() {
+            ++runs;
+            return true;
+        });
+        worker->free();
     });
-    onLoop([&]() { EXPECT_FALSE(reference); });
+    onLoop([&]() {});
+    onLoop([&]() { EXPECT_EQ(runs, 0); });
 }
 
-TEST_F(ComponentRelease, ACallQueuedForASenderThatIsThenFreedCallsNothing) {
+TEST_F(ComponentQueuedWork, AnIdleTaskWhoseOwnerIsCancelledFromInsideItIsNotRunAgain) {
+    int owner = 0;
+    int runs = 0;
+    onLoop([&]() {
+        thread_.loop->postIdle(&owner, [&]() {
+            ++runs;
+            thread_.loop->cancelPosts(&owner);
+            return false;
+        });
+    });
+    // An idle task runs only when the loop has nothing else to do: wait for the first run, then give it a few more turns.
+    int ran = 0;
+    for (int turn = 0; turn < 50 && ran == 0; ++turn) {
+        onLoop([&]() { ran = runs; });
+    }
+    for (int turn = 0; turn < 5; ++turn) {
+        onLoop([&]() {});
+    }
+    onLoop([&]() { EXPECT_EQ(runs, 1); });
+}
+
+TEST_F(ComponentQueuedWork, ACallQueuedForASenderThatIsThenFreedCallsNothing) {
     struct Sender : Component {
-        newui::Delegate<Sender> onDone;
+        explicit Sender(newui::RunLoop& loop) : loop_(loop) {}
+        void beforeDestruction() override { loop_.cancelPosts(this); }
+        newui::RunLoop& loop_;
     };
-    // The delegate outlives its sender here, so only the sender's lifetime can stop the call.
+    // The delegate outlives its sender here: the sender withdraws its queued calls as it goes.
     newui::Delegate<Sender> delegate;
     int calls = 0;
     delegate.add([&calls](Sender&) {
@@ -522,26 +514,18 @@ TEST_F(ComponentRelease, ACallQueuedForASenderThatIsThenFreedCallsNothing) {
         return newui::SyncReturn::Handled;
     });
     newui::AsyncReturn freed;
-    newui::AsyncReturn releasing;
     newui::AsyncReturn alive;
     Sender* kept = nullptr;
     onLoop([&]() {
-        Sender* gone = new Sender();
+        Sender* gone = new Sender(*thread_.loop);
         freed = delegate.postCall(*thread_.loop, gone);
         gone->free();
 
-        Sender* leaving = new Sender();
-        leaving->release();
-        releasing = delegate.postCall(*thread_.loop, leaving);
-
-        kept = new Sender();
+        kept = new Sender(*thread_.loop);
         alive = delegate.postCall(*thread_.loop, kept);
     });
     ASSERT_TRUE(alive.waitFor(std::chrono::seconds(5)));
-    ASSERT_TRUE(freed.isDone());
-    ASSERT_TRUE(releasing.isDone());
-    EXPECT_TRUE(freed.result().ignored());
-    EXPECT_TRUE(releasing.result().ignored());
+    EXPECT_FALSE(freed.isDone()) << "withdrawn, never run";
     onLoop([&]() {
         EXPECT_EQ(calls, 1);
         kept->free();

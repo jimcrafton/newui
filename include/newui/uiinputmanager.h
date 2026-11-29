@@ -1,6 +1,6 @@
 #pragma once
 
-#include <newui/componentref.h>
+
 #include <newui/subview.h>
 
 namespace newui {
@@ -93,17 +93,28 @@ namespace newui {
         }
 
         View* redirectTarget() const {
-            return redirectTarget_.get();
+            return redirectTarget_;
         }
 
         // Non-owning: whoever built the tree keeps owning the real target.
-        // Reads as null once the target is destroyed.
+        // Reads as null once the target is destroyed (it tells this through freeNotification()).
         void setRedirectTarget(View* target) {
             redirectTarget_ = target;
+            if (target != nullptr) {
+                freeNotification(*target);
+            }
+        }
+
+    protected:
+        void notification(Component& component, Operation operation) override {
+            if (operation == Operation::Removing && static_cast<Component*>(redirectTarget_) == &component) {
+                redirectTarget_ = nullptr;
+            }
+            SubView::notification(component, operation);
         }
 
     private:
-        ComponentRef<View> redirectTarget_;
+        View* redirectTarget_ = nullptr;
     };
 
     // Singleton home for the mouse/keyboard *policy* decisions this

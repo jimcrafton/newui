@@ -28,13 +28,50 @@ namespace newui {
     }
 
     void RunLoop::drainTasks() {
-        std::deque<std::function<void()>> pending;
+        // One at a time, so a task that cancels another's posts (by freeing its owner) withdraws them before they run.
+        // Only what was queued when the drain began: anything posted meanwhile waits for the next drain.
+        std::uint64_t last = 0;
         {
             std::lock_guard<std::mutex> lock(mutex_);
-            pending.swap(tasks_);
+            last = taskSequence_;
         }
-        for (auto& task : pending) {
-            task();
+        for (;;) {
+            std::function<void()> fn;
+            {
+                std::lock_guard<std::mutex> lock(mutex_);
+                if (tasks_.empty() || tasks_.front().sequence > last) {
+                    return;
+                }
+                fn = std::move(tasks_.front().fn);
+                tasks_.pop_front();
+            }
+            if (fn) {
+                fn();
+            }
+        }
+    }
+
+    void RunLoop::cancelPosts(const void* owner) {
+        if (owner == nullptr) {
+            return;
+        }
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            tasks_.erase(std::remove_if(tasks_.begin(), tasks_.end(),
+                [owner](const Task& task) { return task.owner == owner; }), tasks_.end());
+            idleTasks_.erase(std::remove_if(idleTasks_.begin(), idleTasks_.end(),
+                [owner](const IdleTask& task) { return task.owner == owner; }), idleTasks_.end());
+            if (runningOwner_ == owner) {
+                runningCancelled_ = true;
+            }
+        }
+        for (auto it = timerTasks_.begin(); it != timerTasks_.end();) {
+            if (it->second.owner == owner) {
+                ::KillTimer(nullptr, it->first);
+                it = timerTasks_.erase(it);
+            } else {
+                ++it;
+            }
         }
     }
 
@@ -289,7 +326,7 @@ namespace newui {
         }
     }
 
-    RunLoop::TimerHandle RunLoop::postDelayed(std::chrono::milliseconds interval, std::function<bool()> task) {
+    RunLoop::TimerHandle RunLoop::postDelayed(const void* owner, std::chrono::milliseconds interval, std::function<bool()> task) {
         checkCalledFromLoopThread("postDelayed");
 
         UINT_PTR elapse = static_cast<UINT_PTR>(interval.count());
@@ -298,7 +335,7 @@ namespace newui {
             throw std::runtime_error("newui::RunLoop::postDelayed: ::SetTimer failed");
         }
 
-        timerTasks_[handle] = std::move(task);
+        timerTasks_[handle] = TimerTask{ owner, std::move(task) };
         return handle;
     }
 
@@ -334,7 +371,7 @@ namespace newui {
         // would otherwise mutate timerTasks_ out from under the iterator
         // this holds. The map's own entry for idEvent, if task() leaves it
         // alone, still holds the real std::function untouched throughout.
-        std::function<bool()> task = it->second;
+        std::function<bool()> task = it->second.fn;
         bool finished = task();
         if (finished) {
             ::KillTimer(nullptr, idEvent);
@@ -513,7 +550,7 @@ namespace newui {
 
 	void RunLoop::idleProcessing()
 	{
-		std::function<bool()> task;
+		IdleTask task;
 		{
 			std::lock_guard<std::mutex> lock(mutex_);
 			if (idleTasks_.empty()) {
@@ -521,17 +558,21 @@ namespace newui {
 			}
 			task = std::move(idleTasks_.front());
 			idleTasks_.pop_front();
+			runningOwner_ = task.owner;
+			runningCancelled_ = false;
 		}
 
-		if (!task) {
+		if (!task.fn) {
 			return;
 		}
 
-		bool complete = task();
-		if (!complete) {
-			std::lock_guard<std::mutex> lock(mutex_);
+		bool complete = task.fn();
+		std::lock_guard<std::mutex> lock(mutex_);
+		if (!complete && !(runningCancelled_ && runningOwner_ == task.owner)) {
 			idleTasks_.push_back(std::move(task));
 		}
+		runningOwner_ = nullptr;
+		runningCancelled_ = false;
 	}
 
 	bool RunLoop::hasIdleTasks()

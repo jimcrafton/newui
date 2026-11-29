@@ -490,9 +490,31 @@ COMDropTarget::COMDropTarget(RootView& rootView) : rootView_(rootView) {
     ::CoCreateInstance(CLSID_DragDropHelper, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dropTargetHelper_));
 }
 
+COMDropTarget::~COMDropTarget() {
+    setHoverView(nullptr);
+}
+
+void COMDropTarget::setHoverView(View* view) {
+    if (view == hoverView_) {
+        return;
+    }
+    if (hoverView_ != nullptr) {
+        hoverView_->onFreeing().remove(hoverViewGoing_);
+        hoverViewGoing_ = Connection();
+    }
+    hoverView_ = view;
+    if (hoverView_ != nullptr) {
+        hoverViewGoing_ = hoverView_->onFreeing().add([this](Component&) {
+            hoverView_ = nullptr;
+            hoverViewGoing_ = Connection();
+            return SyncReturn(SyncReturn::Ignored);
+        });
+    }
+}
+
 void COMDropTarget::endHover() {
-    View* view = hoverView_.get();
-    hoverView_.reset();
+    View* view = hoverView_;
+    setHoverView(nullptr);
     if (view == nullptr) {
         return;  // nothing hovered, or it has been destroyed since
     }
@@ -503,13 +525,13 @@ void COMDropTarget::endHover() {
 
 void COMDropTarget::updateHover(const Point& clientPt, DWORD* effect) {
     View* target = findDropTargetView(rootView_, clientPt, currentDataObject_.Get());
-    if (target != hoverView_.get()) {
+    if (target != hoverView_) {
         endHover();
     }
 
     DropEffect proposed = (target != nullptr) ? DropEffect::Copy : DropEffect::None;
     if (target != nullptr) {
-        hoverView_ = target;
+        setHoverView(target);
         DropTarget* dropTarget = target->dropTarget();
         if (hasCurrentText_ && !dropTarget->onTextDragOver.empty()) {
             dropTarget->onTextDragOver(*dropTarget, currentText_, target->rootToLocal(clientPt), proposed);

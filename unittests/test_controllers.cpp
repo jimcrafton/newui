@@ -333,10 +333,9 @@ TEST(TreeModel, ChildCountAndHasChildrenAreOverridableByASubclass) {
 
 TEST(Controller, SetModelWiresModelChanged) {
     RecordingController controller;
-    auto modelOwner = std::make_unique<Model>();
-    Model& model = *modelOwner;
+    Model& model = *new Model();
 
-    controller.setModel(std::move(modelOwner));
+    controller.setModel(&model);
     EXPECT_EQ(controller.modelChangedCount, 0);
 
     model.setValue(std::any(42));
@@ -360,40 +359,131 @@ private:
 
 }  // namespace
 
-TEST(Controller, ReplacingModelDestroysThePreviousAndOnlyTheNewOneNotifies) {
+TEST(Controller, AModelNobodyOwnsBecomesTheControllers) {
+    RecordingController controller;
+    Model* model = new Model();
+
+    controller.setModel(model);
+
+    EXPECT_EQ(model->owner(), &controller);
+    EXPECT_EQ(controller.model(), model);
+}
+
+TEST(Controller, ReplacingModelFreesThePreviousAndOnlyTheNewOneNotifies) {
     RecordingController controller;
     bool previousDestroyed = false;
-    controller.setModel(std::make_unique<DestructionFlagModel>(previousDestroyed));
-    auto replacementOwner = std::make_unique<Model>();
-    Model& replacement = *replacementOwner;
+    Model* previous = new DestructionFlagModel(previousDestroyed);
+    controller.setModel(previous);
+    previous->setValue(std::any(0));
+    Model& replacement = *new Model();
 
-    controller.setModel(std::move(replacementOwner));
+    controller.setModel(&replacement);
 
     EXPECT_TRUE(previousDestroyed);
     EXPECT_EQ(controller.model(), &replacement);
+    EXPECT_EQ(controller.componentCount(), 1u);
     replacement.setValue(std::any(1));
-    EXPECT_EQ(controller.modelChangedCount, 1);
+    EXPECT_EQ(controller.modelChangedCount, 2);
 }
 
-TEST(Controller, SettingNullDetachesAndDestroysTheModel) {
+TEST(Controller, SettingNullDetachesAndFreesTheModel) {
     RecordingController controller;
     bool destroyed = false;
-    controller.setModel(std::make_unique<DestructionFlagModel>(destroyed));
+    controller.setModel(new DestructionFlagModel(destroyed));
 
     controller.setModel(nullptr);
 
     EXPECT_TRUE(destroyed);
     EXPECT_EQ(controller.model(), nullptr);
+    EXPECT_EQ(controller.componentCount(), 0u);
 }
 
-TEST(Controller, DestroyingTheControllerDestroysItsModel) {
+TEST(Controller, SettingTheSameModelAgainKeepsIt) {
+    RecordingController controller;
+    bool destroyed = false;
+    Model* model = new DestructionFlagModel(destroyed);
+    controller.setModel(model);
+
+    controller.setModel(model);
+
+    EXPECT_FALSE(destroyed);
+    model->setValue(std::any(1));
+    EXPECT_EQ(controller.modelChangedCount, 1);
+}
+
+TEST(Controller, DeletingTheControllerDestroysItsModel) {
     bool destroyed = false;
     {
         RecordingController controller;
-        controller.setModel(std::make_unique<DestructionFlagModel>(destroyed));
+        controller.setModel(new DestructionFlagModel(destroyed));
         EXPECT_FALSE(destroyed);
     }
     EXPECT_TRUE(destroyed);
+}
+
+TEST(Controller, FreeingTheControllerFreesItsModel) {
+    bool destroyed = false;
+    auto* controller = new RecordingController();
+    controller->setModel(new DestructionFlagModel(destroyed));
+
+    controller->free();
+
+    EXPECT_TRUE(destroyed);
+}
+
+TEST(Controller, AModelOwnedElsewhereIsOnlyUsedAndOutlivesTheController) {
+    Component owner;
+    bool destroyed = false;
+    Model* model = owner.createOwned<DestructionFlagModel>(destroyed);
+    auto* controller = new RecordingController();
+
+    controller->setModel(model);
+    EXPECT_EQ(model->owner(), &owner);
+    model->setValue(std::any(1));
+    EXPECT_EQ(controller->modelChangedCount, 1);
+
+    controller->free();
+    EXPECT_FALSE(destroyed);
+    model->setValue(std::any(2));   // the freed controller is no longer subscribed
+}
+
+TEST(Controller, ReplacingAModelOwnedElsewhereLeavesItAlone) {
+    Component owner;
+    bool destroyed = false;
+    Model* shared = owner.createOwned<DestructionFlagModel>(destroyed);
+    RecordingController controller;
+    controller.setModel(shared);
+
+    controller.setModel(new Model());
+
+    EXPECT_FALSE(destroyed);
+    EXPECT_EQ(shared->owner(), &owner);
+    shared->setValue(std::any(1));
+    EXPECT_EQ(controller.modelChangedCount, 0);
+}
+
+TEST(Controller, FreeingItsOwnModelDirectlyClearsModel) {
+    RecordingController controller;
+    Model* model = new Model();
+    controller.setModel(model);
+
+    model->free();
+
+    EXPECT_EQ(controller.model(), nullptr);
+}
+
+TEST(Controller, OneModelCanBackTwoControllers) {
+    Component owner;
+    Model* shared = owner.createOwned<Model>();
+    RecordingController first;
+    RecordingController second;
+    first.setModel(shared);
+    second.setModel(shared);
+
+    shared->setValue(std::any(1));
+
+    EXPECT_EQ(first.modelChangedCount, 1);
+    EXPECT_EQ(second.modelChangedCount, 1);
 }
 
 // ---------------------------------------------------------------------

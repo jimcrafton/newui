@@ -1,6 +1,7 @@
 #include "newui/frame.h"
 #include "newui/application.h"
 #include "newui/menus.h"
+#include "newui/runloop.h"
 #include "newui/themedata.h"
 #include "newui/uicolormanager.h"
 
@@ -55,6 +56,9 @@ namespace newui {
 
 	Frame::~Frame()
 	{
+		if (freeLoop_ != nullptr) {
+			freeLoop_->cancelPosts(this);
+		}
 		if (nullptr != rootView_) {
 			if (nullptr != frameHandle_) {
 				// A live native window still exists and was never torn
@@ -84,21 +88,46 @@ namespace newui {
 		}
 	}
 
-	void Frame::aboutToBeReleased() {
-		if (!windowGoing_ && frameHandle_ != nullptr) {
-			::ShowWindow(frameHandle_, SW_HIDE);
+	void Frame::freeAfterWindowGone() {
+		if (freeLoop_ != nullptr) {
+			return;
 		}
+		markDestroyingTree();
+		freeLoop_ = &RunLoop::current();
+		freeLoop_->post(this, [this]() {
+			freeLoop_ = nullptr;
+			free();
+		});
 	}
 
 	void Frame::markDestroyingTree() {
-		if (isBeingFreed() && FrameDispatchScope::contains(this)) {
-			assert(false && "newui::Frame free()d from inside its own event handler - use release()");
-		}
+		const bool insideOwnHandler = isBeingFreed() && FrameDispatchScope::contains(this);
+		assert(!insideOwnHandler && "newui::Frame free()d from inside its own event handler - post WM_CLOSE instead");
+		(void)insideOwnHandler;
 		Component::markDestroyingTree();
 	}
 
 	void Frame::freeOwnedComponent(Component& component) {
 		Component* const target = &component;
+		// Closing the window takes the views apart before the frame's other components go, so free() does too: owned frames
+		// first, while this window is still there, then the window and its views, then the rest.
+		if (rootView_ != nullptr && target != rootView_ && dynamic_cast<Frame*>(target) == nullptr) {
+			const auto stillOwned = [this](const Component* wanted) {
+				return std::find(components().begin(), components().end(), wanted) != components().end();
+			};
+			const std::vector<Component*> owned = components();
+			for (auto it = owned.rbegin(); it != owned.rend(); ++it) {
+				if (stillOwned(*it) && dynamic_cast<Frame*>(*it) != nullptr) {
+					freeOwnedComponent(**it);
+				}
+			}
+			if (rootView_ != nullptr) {
+				freeOwnedComponent(*rootView_);
+			}
+			if (!stillOwned(target)) {
+				return;  // freed while the frames or the views were going
+			}
+		}
 		if (target == rootView_ && frameHandle_ != nullptr) {
 			::DestroyWindow(frameHandle_);
 			if (rootView_ != target) {
@@ -174,8 +203,6 @@ LRESULT CALLBACK Frame::WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM l
 
 		// Save the handle inside the object
 		thisPtr->frameHandle_ = hWnd;
-		// The window's thread is the frame's, whichever thread constructed it.
-		thisPtr->moveOwnershipToCurrentThread();
 	}
 	else {
 		thisPtr = reinterpret_cast<Frame*>(::GetWindowLongPtr(hWnd, GWLP_USERDATA));
@@ -194,8 +221,8 @@ LRESULT CALLBACK Frame::WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM l
 		}
 
 		if (message == WM_DESTROY) {
-			if (thisPtr->owner() != nullptr && !thisPtr->isBeingFreed() && thisPtr->releasesWithWindow()) {
-				thisPtr->release();
+			if (thisPtr->owner() != nullptr && !thisPtr->isBeingFreed() && thisPtr->freesWithWindow()) {
+				thisPtr->freeAfterWindowGone();
 			}
 		}
 		else if (message == WM_NCDESTROY) {

@@ -2,7 +2,7 @@
 
 #include "newui/callback.h"
 #include "newui/component.h"
-#include "newui/componentref.h"
+#include "watched.h"
 #include "newui/runloop.h"
 #include "newui/subview.h"
 
@@ -19,7 +19,6 @@ namespace {
 
 using newui::Callback;
 using newui::Component;
-using newui::ComponentRef;
 
 std::vector<std::string> g_told;
 
@@ -58,7 +57,7 @@ std::vector<std::string> told() { return g_told; }
 TEST_F(FreeNotification, TheWatcherIsToldWhileTheOtherIsStillWhole) {
     Watcher* watcher = new Watcher("watcher");
     Watcher* target = new Watcher("target");
-    ComponentRef<Watcher> reference(target);
+    Watched<Watcher> reference(target);
     watcher->freeNotification(*target);
     bool whole = false;
     watcher->onLost = [&](Component& gone) {
@@ -135,7 +134,7 @@ TEST_F(FreeNotification, AHandlerMayFreeAnotherWatcher) {
     Watcher* target = new Watcher("target");
     Watcher* a = new Watcher("a");
     Watcher* b = new Watcher("b");
-    ComponentRef<Watcher> second(b);
+    Watched<Watcher> second(b);
     a->freeNotification(*target);
     b->freeNotification(*target);
     a->onLost = [&](Component&) { b->free(); };
@@ -150,7 +149,7 @@ TEST_F(FreeNotification, AHandlerMayFreeAnotherWatcher) {
 TEST_F(FreeNotification, AHandlerMayFreeItsOwnWatcher) {
     Watcher* target = new Watcher("target");
     Watcher* a = new Watcher("a");
-    ComponentRef<Watcher> reference(a);
+    Watched<Watcher> reference(a);
     a->freeNotification(*target);
     a->onLost = [a](Component&) { a->free(); };
 
@@ -233,35 +232,6 @@ TEST_F(FreeNotification, OnFreeingFiresAfterTheWatchersForNonComponentListeners)
 
     EXPECT_EQ(told(), (std::vector<std::string>{"watcher lost target", "event target", "before target"}));
     watcher->free();
-}
-
-TEST_F(FreeNotification, ReleasingAViewThatWasAlreadyDestroyedStillFreesIt) {
-    struct Counted : newui::SubView {
-        explicit Counted(int& deleted) : deleted_(deleted) {}
-        ~Counted() override { ++deleted_; }
-        int& deleted_;
-    };
-    auto loop = newui::RunLoop::runThreaded();
-    loop.loop->waitForStart();
-    int deleted = 0;
-    auto run = [&](std::function<void()> task) {
-        std::promise<void> done;
-        loop.loop->post([&]() {
-            task();
-            done.set_value();
-        });
-        ASSERT_EQ(done.get_future().wait_for(std::chrono::seconds(5)), std::future_status::ready);
-    };
-
-    run([&]() {
-        auto* view = new Counted(deleted);
-        view->destroy();
-        view->release();
-    });
-    run([&]() { EXPECT_EQ(deleted, 1); });
-
-    loop.loop->quit();
-    loop.thread.join();
 }
 
 // ---- Callback ----

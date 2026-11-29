@@ -1,5 +1,4 @@
 #include "newui/automation.h"
-#include "newui/componentref.h"
 
 #include "newui/controls.h"
 #include "newui/menus.h"
@@ -130,27 +129,35 @@ std::string failure(const Request& request, const std::string& message) {
     return reply(request, false, "\"error\":" + quote(message));
 }
 
-// Only windows the app exposed are visible to a driver. An entry reads as null once its window is gone.
+// Only windows the app exposed are visible to a driver. Each entry takes itself out as its root view goes.
+struct ExposedRoot {
+    RootView* root = nullptr;
+    Connection going;
+};
 std::mutex exposedMutex;
-std::vector<ComponentRef<RootView>> exposed;
+std::vector<ExposedRoot> exposed;
 
 std::vector<RootView*> exposedRoots() {
     std::lock_guard<std::mutex> lock(exposedMutex);
     std::vector<RootView*> roots;
-    for (const ComponentRef<RootView>& entry : exposed) {
-        if (entry) {
-            roots.push_back(entry.get());
-        }
+    for (const ExposedRoot& entry : exposed) {
+        roots.push_back(entry.root);
     }
     return roots;
 }
 
-// Drops root, and any entry whose window is gone.
-void forget(RootView* root) {
+// Takes root off the list. Unless it is going (and its listener is the caller), stops listening for it too.
+void forget(RootView* root, bool going) {
     std::lock_guard<std::mutex> lock(exposedMutex);
-    exposed.erase(std::remove_if(exposed.begin(), exposed.end(), [root](const ComponentRef<RootView>& entry) {
-        return entry.get() == nullptr || entry.get() == root;
-    }), exposed.end());
+    for (auto it = exposed.begin(); it != exposed.end(); ++it) {
+        if (it->root == root) {
+            if (!going) {
+                root->onFreeing().remove(it->going);
+            }
+            exposed.erase(it);
+            return;
+        }
+    }
 }
 
 View* findNamed(const std::string& name) {
@@ -626,18 +633,22 @@ std::string Automation::handle(const std::string& requestJson) {
 }
 
 void Automation::expose(RootView& root) {
-    forget(nullptr);
     std::lock_guard<std::mutex> lock(exposedMutex);
-    for (const ComponentRef<RootView>& entry : exposed) {
-        if (entry.get() == &root) {
+    for (const ExposedRoot& entry : exposed) {
+        if (entry.root == &root) {
             return;
         }
     }
-    exposed.emplace_back(&root);
+    RootView* const target = &root;
+    Connection going = root.onFreeing().add([target](Component&) {
+        forget(target, true);
+        return SyncReturn(SyncReturn::Ignored);
+    });
+    exposed.push_back(ExposedRoot{ target, going });
 }
 
 void Automation::unexpose(RootView& root) {
-    forget(&root);
+    forget(&root, false);
 }
 
 bool Automation::start(const std::string& pipeName, RunLoop& loop) {

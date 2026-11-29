@@ -132,40 +132,37 @@ namespace newui {
         if (view == nullptr) {
             return;
         }
-        forgetDestroyedViews();
-        for (const ComponentRef<View>& existing : views_) {
-            if (existing.get() == view) {
-                return;
-            }
+        if (std::find(views_.begin(), views_.end(), view) != views_.end()) {
+            return;
         }
-        ComponentRef<View> added(view);
-        if (added) {
-            views_.push_back(added);
+        // A view already being torn down is not registered: it can no longer tell this when it goes.
+        if (view->hasComponentState(ComponentState::TornDown)) {
+            return;
         }
+        views_.push_back(view);
+        freeNotification(*view);
     }
 
     void Model::removeView(View* view) {
-        forgetDestroyedViews();
-        views_.erase(std::remove_if(views_.begin(), views_.end(),
-            [view](const ComponentRef<View>& existing) { return existing.get() == view; }), views_.end());
+        views_.erase(std::remove(views_.begin(), views_.end(), view), views_.end());
     }
 
     std::size_t Model::viewCount() const {
-        return static_cast<std::size_t>(std::count_if(views_.begin(), views_.end(),
-            [](const ComponentRef<View>& view) { return view.get() != nullptr; }));
+        return views_.size();
     }
 
     void Model::updateAllViews() {
-        for (const ComponentRef<View>& view : views_) {
-            if (view) {
-                view->style().markDirty();
-            }
+        for (View* view : views_) {
+            view->style().markDirty();
         }
     }
 
-    void Model::forgetDestroyedViews() {
-        views_.erase(std::remove_if(views_.begin(), views_.end(),
-            [](const ComponentRef<View>& view) { return view.get() == nullptr; }), views_.end());
+    void Model::notification(Component& component, Operation operation) {
+        if (operation == Operation::Removing) {
+            views_.erase(std::remove_if(views_.begin(), views_.end(),
+                [&component](View* view) { return static_cast<Component*>(view) == &component; }), views_.end());
+        }
+        Component::notification(component, operation);
     }
 
     // -----------------------------------------------------------------

@@ -91,15 +91,16 @@ namespace sketch {
         newui::DropDownList* zoomCombo_ = nullptr;
         newui::ToolbarButton* snapButton_ = nullptr;
 
-        std::unique_ptr<SketchDocumentController> files_;
-        std::unique_ptr<SketchCommandController> commands_;
-        std::unique_ptr<StylePanel> stylePanel_;
-        std::unique_ptr<TransformPanel> transformPanel_;
-        std::unique_ptr<LayersPanel> layersPanel_;
-        std::unique_ptr<ArtboardPanel> artboardPanel_;
-        std::unique_ptr<LibraryPanel> libraryPanel_;
-        std::unique_ptr<BrushPanel> brushPanel_;
-        std::unique_ptr<TextPanel> textPanel_;
+        // Owned by the root view, made in frameDidLoad() in this order (so freed in the reverse one), before the views go.
+        SketchDocumentController* files_ = nullptr;
+        SketchCommandController* commands_ = nullptr;
+        StylePanel* stylePanel_ = nullptr;
+        TextPanel* textPanel_ = nullptr;
+        LayersPanel* layersPanel_ = nullptr;
+        ArtboardPanel* artboardPanel_ = nullptr;
+        LibraryPanel* libraryPanel_ = nullptr;
+        BrushPanel* brushPanel_ = nullptr;
+        TransformPanel* transformPanel_ = nullptr;
         // Menu items whose text or state changes ("View/Color Mode/RGB", "Edit/Undo"), found once.
         std::map<std::string, newui::MenuItem*> menuItems_;
         // Items replaced by a rebuild of Open Recent: the entry that was just clicked is still running when it asks for the rebuild,

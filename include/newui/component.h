@@ -2,7 +2,6 @@
 
 #include "newui/delegate.h"
 
-#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -46,38 +45,41 @@ namespace newui {
         return static_cast<DesignTimeFlags>(~static_cast<std::uint32_t>(a));
     }
 
-    // Lifecycle state bits on a Component - transient, never persisted.
+    // Lifecycle state bits on a Component - transient, never persisted. Independent bits: a component can be Initialized
+    // and Destroying at once.
     enum class ComponentState : std::uint32_t {
         None = 0,
         // Being torn down (set on a whole subtree before any of it is detached): layout and
         // resize work is skipped, so listeners whose owners are already gone never run.
         Destroying = 1,
-        // Set for the duration of internal_init() (see Component::initialize()) - lets
-        // internal_init() itself (or anything it calls) tell "already fully initialized" apart
-        // from "initialization is running right now" via componentState(), rather than only
-        // ever seeing the pre- or post-state.
+        // Set for the duration of internal_init() (see Component::initialize()).
         Initializing = 2,
         // initialize() has already run internal_init() to completion once - isInitialized() below.
-        Initialized = 3,
+        Initialized = 4,
+        // free() is running on this component.
+        Freeing = 8,
+        // connections() disconnected, watchers told and beforeDestruction() called.
+        TornDown = 16,
+        // The owner has already had its notification(Removing), as a watcher.
+        OwnerTold = 32,
     };
+
+    constexpr ComponentState operator|(ComponentState a, ComponentState b) {
+        return static_cast<ComponentState>(static_cast<std::uint32_t>(a) | static_cast<std::uint32_t>(b));
+    }
+    constexpr ComponentState operator&(ComponentState a, ComponentState b) {
+        return static_cast<ComponentState>(static_cast<std::uint32_t>(a) & static_cast<std::uint32_t>(b));
+    }
+    constexpr ComponentState operator~(ComponentState a) {
+        return static_cast<ComponentState>(~static_cast<std::uint32_t>(a));
+    }
 
     // Common base for anything nameable/design-time-aware: View, Model,
     // Controller - and the unit of ownership, after Delphi's TComponent.
     //
-    // A component may own others (addComponent / createOwned). free() on the
-    // owner frees them, last added first. An owned component is a heap object
-    // that is only ever freed through free() / release(): never `delete` it,
-    // hold it in a unique_ptr, or put it on the stack. Ownership is opt-in: a
-    // component nothing owns, and that owns nothing, behaves as any other C++
-    // object. For a View, ownership is separate from the visual parent: a
-    // parent being destroyed deletes the children nothing owns, as ever, and
-    // only detaches the owned ones; destroying a view frees what it owns before
-    // its children go. So the controllers a window's root view owns are gone
-    // before any of its views (see FrameController in controllers.h).
-    //
-    // Ownership operations belong to one thread (the UI thread): a component
-    // remembers the thread that first used them. lifetime() may be called
-    // from any thread.
+    // A component has an owner (initially null) and a list of the components it owns. Destroying a component destroys what
+    // it owns, last added first, and takes it out of its owner's list. free() does the same while the object is still whole
+    // (it calls beforeDestruction() first). For a View, ownership is separate from the visual parent. UI thread only.
     class Component {
     public:
         // What notification() is being told about a component this one owns.
@@ -90,28 +92,28 @@ namespace newui {
         typedef Delegate<Component> FreeingDelegate;
 
         Component() = default;
-        // Copies the name and flags only: ownership, connections and lifetime are never copied.
+        // Copies the name, the design-time flags and whether it is initialized: ownership, connections and teardown state
+        // are never copied.
         Component(const Component& other)
-            : name_(other.name_), designTimeFlags_(other.designTimeFlags_), componentState_(other.componentState_) {}
+            : name_(other.name_), designTimeFlags_(other.designTimeFlags_),
+              componentState_(other.componentState_ & ComponentState::Initialized) {}
         Component& operator=(const Component& other) {
             name_ = other.name_;
             designTimeFlags_ = other.designTimeFlags_;
-            componentState_ = other.componentState_;
+            setComponentState(ComponentState::Initialized, other.hasComponentState(ComponentState::Initialized));
             return *this;
         }
 
-        // Frees anything still owned, and leaves the owner, if the object is destroyed without free(). Both are mistakes (they
-        // assert in debug builds): by then the derived class is already gone.
+        // Destroys what this owns, last added first, and leaves the owner.
         virtual ~Component();
 
-        // The component that frees this one, or null.
         //@reflect ignore=true
-        Component* owner() const;
+        Component* owner() const { return owner_; }
         // What this component owns, in the order it was added. Don't add or remove while iterating it; take a copy.
         //@reflect ignore=true
-        const std::vector<Component*>& components() const;
+        const std::vector<Component*>& components() const { return components_; }
         //@reflect ignore=true
-        std::size_t componentCount() const { return components().size(); }
+        std::size_t componentCount() const { return components_.size(); }
         // The first directly owned component with that name, or null.
         //@reflect ignore=true
         Component* findComponent(const std::string& name) const;
@@ -142,20 +144,13 @@ namespace newui {
             return child;
         }
 
-        // Destroys this heap-allocated component now. In order: marks it and everything it owns Destroying; expires its
-        // lifetime() and disconnects its connections(); calls beforeDestruction(); frees what it owns, last added first;
-        // leaves its owner; deletes itself. A second call while that is under way does nothing. From inside the component's own
-        // event handler use release().
+        // Destroys this heap-allocated component now. In order: marks it and everything it owns Destroying (unless that is
+        // already done); disconnects its connections(); calls beforeDestruction(); frees what it owns, last added first;
+        // leaves its owner; deletes itself. A second call while that is under way does nothing. Not from inside the
+        // component's own event handler: that would return into freed memory. (A frame is closed with a posted WM_CLOSE
+        // instead, and frees itself once its window is gone.)
         //@reflect ignore=true
         void free();
-        // Marks this Destroying now and free()s it on the next turn of the calling thread's run loop. Calling it again does
-        // nothing, as does the queued free if the component has been destroyed meanwhile.
-        //@reflect ignore=true
-        void release();
-
-        // Expires when this component starts being freed (or is destroyed). Already expired if asked for after that.
-        //@reflect ignore=true
-        std::weak_ptr<const void> lifetime() const;
 
         // Asks for this component to be told when other goes: notification(other, Operation::Removing) is called as other
         // starts being freed or destroyed, while it is still whole. (If other is simply deleted, only its Component part
@@ -219,13 +214,16 @@ namespace newui {
 
         //@reflect ignore=true
         ComponentState componentState() const { return componentState_; }
+        // True only if every bit of state is set.
         //@reflect ignore=true
-        bool isDestroying() const { return componentState_ == ComponentState::Destroying; }
+        bool hasComponentState(ComponentState state) const { return (componentState_ & state) == state; }
         //@reflect ignore=true
-        void setDestroying() { componentState_ = ComponentState::Destroying; }
+        bool isDestroying() const { return hasComponentState(ComponentState::Destroying); }
+        //@reflect ignore=true
+        void setDestroying() { setComponentState(ComponentState::Destroying, true); }
 
         //@reflect ignore=true
-        bool isInitialized() const { return componentState_ == ComponentState::Initialized; }
+        bool isInitialized() const { return hasComponentState(ComponentState::Initialized); }
 
         // Idempotent - a no-op returning true once already initialized, so any caller (a
         // subtree cascade, a second explicit call, ...) can call this freely without tracking
@@ -239,9 +237,10 @@ namespace newui {
             if (isInitialized()) {
                 return true;
             }
-            componentState_ = ComponentState::Initializing;
+            setComponentState(ComponentState::Initializing, true);
             bool result = internal_init();
-            componentState_ = result ? ComponentState::Initialized : ComponentState::None;
+            setComponentState(ComponentState::Initializing, false);
+            setComponentState(ComponentState::Initialized, result);
             return result;
         }
 
@@ -258,31 +257,28 @@ namespace newui {
         virtual bool internal_init() { return true; }
 
         // Called once, by free() or (for a View) destroy(), while the object is still whole and its owned components still
-        // exist: stop timers, cancel work, unregister. connections() are already disconnected and lifetime() expired, so
-        // finish the work here (cancel, then wait); no delegate, or posted completion that checks the lifetime, will reach
-        // this object again.
+        // exist: stop timers, stop worker threads, cancel queued work (RunLoop::cancelPosts(this)), unregister.
+        // connections() are already disconnected.
         virtual void beforeDestruction() {}
 
         // Marks this and what goes with it Destroying. A View adds the child views that are not owned from outside.
         virtual void markDestroyingTree();
-        // Called by release() before anything else, while the component still works normally.
-        virtual void aboutToBeReleased() {}
         // Called by free() after the owned components are gone and before the object is deleted.
         virtual void tearDownForFree() {}
         // How each owned component is freed. An override may do something first (a Frame destroys its window before its root
         // view goes), but the component must have left this one's list by the time it returns.
         virtual void freeOwnedComponent(Component& component) { component.free(); }
 
-        // Expires lifetime(), disconnects connections(), calls beforeDestruction() (all once only) and frees what this owns,
-        // last added first. For a class that is torn down by something other than free().
+        // Disconnects connections(), calls beforeDestruction() (both once only) and frees what this owns, last added first.
+        // For a class that is torn down by something other than free().
         void destroyOwnedComponents();
 
         // True while free() is running on this component.
-        bool isBeingFreed() const;
+        bool isBeingFreed() const { return hasComponentState(ComponentState::Freeing); }
 
-        // Makes the calling thread the one that ownership of this component, and of everything it owns, belongs to. For a
-        // class whose thread is settled only after it owns something (a Frame: the thread that makes its window).
-        void moveOwnershipToCurrentThread();
+        void setComponentState(ComponentState state, bool on) {
+            componentState_ = on ? (componentState_ | state) : (componentState_ & ~state);
+        }
 
         // Told when a component is added to, or is leaving, the ones this owns, and (Removing) when one asked about with
         // freeNotification() goes; an owner that also asked is told once. Not called while this is itself being freed.
@@ -292,11 +288,11 @@ namespace newui {
         }
 
         // Subscriptions made on this component's behalf, disconnected as soon as it starts being freed.
-        Connections& connections();
+        Connections& connections() { return connections_; }
 
         template<typename DelegateT>
         void connect(DelegateT& delegate, typename DelegateT::Callback fn) {
-            connections().add(delegate, std::move(fn));
+            connections_.add(delegate, std::move(fn));
         }
 
         std::string name_;
@@ -304,17 +300,18 @@ namespace newui {
         ComponentState componentState_ = ComponentState::None;
 
     private:
-        // Allocated only for a component that uses ownership, connections or its lifetime.
-        struct Ownership;
-
-        Ownership& ownership() const;
-        Ownership* ownershipIfAny() const { return ownership_.load(std::memory_order_acquire); }
         void detachFromOwner();
         void announceFreeing();
 
-        mutable std::atomic<Ownership*> ownership_{nullptr};
-        // lifetime() has been expired and beforeDestruction() called.
-        bool teardownStarted_ = false;
+        Component* owner_ = nullptr;
+        std::vector<Component*> components_;
+        Connections connections_;
+        // Components to be told when this one goes, and those this one is to be told about.
+        std::vector<Component*> watchers_;
+        std::vector<Component*> watching_;
+        std::unique_ptr<FreeingDelegate> freeingEvent_;
+        std::unique_ptr<OwnedComponentDelegate> added_;
+        std::unique_ptr<OwnedComponentDelegate> removed_;
     };
 
 }

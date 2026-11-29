@@ -2,6 +2,7 @@
 
 #include "sketchdocument.h"
 
+#include <newui/controllers.h>
 #include <newui/controls.h>
 #include <newui/delegate.h>
 #include <newui/rootview.h>
@@ -24,8 +25,9 @@ namespace sketch {
     // Solid/gradient/no fill and stroke in RGB, CMYK, Gray or HSB (the four component sliders follow the
     // color's own space; the mode buttons convert it), stroke weight, whole-object opacity, swatches.
     // Cap/join/dash and the appearance stack follow in later phases.
+    // A controller the root view owns: it goes before the views and the document, so it subscribes with connect().
     // @reflect ignore=true
-    class StylePanel {
+    class StylePanel : public newui::Controller {
     public:
         enum class Target { Fill, Stroke };
 

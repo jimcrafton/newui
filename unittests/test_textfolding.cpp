@@ -266,7 +266,7 @@ TEST(TextFoldingControl, ItsControllerIsMultiLine) {
     EXPECT_TRUE(control.controller().isMultiline());
 
     TextControl plain;
-    plain.setController(std::make_unique<TextController>(plain));
+    plain.setController(new TextController(plain));
     EXPECT_TRUE(plain.controller().isMultiline());
 }
 

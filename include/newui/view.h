@@ -686,10 +686,8 @@ namespace newui {
         virtual void destroy();
 
     protected:
-        // Component's lifetime hooks, for a view: the child views going with it are marked too, a released view is hidden
-        // at once, and free() runs destroy().
+        // Component's lifetime hooks, for a view: the child views going with it are marked too, and free() runs destroy().
         void markDestroyingTree() override;
-        void aboutToBeReleased() override;
         void tearDownForFree() override;
 
         // Cascades the Component::initialize() dispatch this override chains into (see

@@ -3883,7 +3883,8 @@ TEST(SketchScrub, ADragOnALabelReportsValuesThenEnds) {
     callbacks.begin = [&](double& value) { value = 10.0; began = true; return true; };
     callbacks.change = [&](double value) { seen.push_back(value); };
     callbacks.end = [&](bool changed) { ended = true; endedChanged = changed; };
-    NumberScrubber::attach(label, 1.0, 0.0, 100.0, callbacks);
+    newui::Connections subscriptions;
+    NumberScrubber::attach(subscriptions, label, 1.0, 0.0, 100.0, callbacks);
     label.onMouseDown(label, newui::Point(50, 5), std::uint32_t(newui::mbmLeftButton), 0u);
     EXPECT_TRUE(began);
     label.onMouseMove(label, newui::Point(53, 5), std::uint32_t(newui::mbmLeftButton), 0u);   // 3 px: 3 units

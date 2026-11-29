@@ -432,24 +432,22 @@ public:
     AsyncReturn postCall(RunLoop& runLoop, SenderPtrT sender, Args... args) const {
         std::shared_ptr<const SlotList> snapshot = std::atomic_load(&state_->slots);
         std::weak_ptr<State> delegate = state_;
-        std::weak_ptr<const void> senderLife;
-        if constexpr (std::is_base_of<Component, SenderT>::value) {
-            // Named through a dependent type, as Component is only declared here.
-            const std::conditional_t<true, Component, SenderT>* component = sender;
-            senderLife = component->lifetime();
-        }
         AsyncReturn asyncReturn;
-        runLoop.post([snapshot, delegate, senderLife, asyncReturn, sender, args...]() {
+        // Queued under the sender (its Component part, for a component): a sender that goes first withdraws it with
+        // runLoop.cancelPosts(sender).
+        const void* queuedFor = sender;
+        if constexpr (std::is_base_of<Component, SenderT>::value) {
+            const std::conditional_t<true, Component, SenderT>* component = sender;
+            queuedFor = component;
+        }
+        runLoop.post(queuedFor, [snapshot, delegate, asyncReturn, sender, args...]() {
             SyncReturn result(SyncReturn::Ignored);
             for (const Slot& slot : *snapshot) {
                 if (delegate.expired()) {
                     break;
                 }
                 if constexpr (std::is_base_of<Component, SenderT>::value) {
-                    // The lifetime is checked first: the sender may no longer exist.
-                    if (senderLife.expired()) {
-                        break;
-                    }
+                    // Named through a dependent type, as Component is only declared here.
                     const std::conditional_t<true, Component, SenderT>* component = sender;
                     if (component->isDestroying()) {
                         break;

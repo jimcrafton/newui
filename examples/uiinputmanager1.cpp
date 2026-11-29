@@ -380,7 +380,7 @@ int main() {
     contentContainer->addChild(listScrollView);
 
     auto* listView = new newui::ListView();
-    listView->setModel(std::move(listModelOwner));
+    listView->setModel(listModelOwner.release());
     listScrollView->addChild(listView);
 
     auto* listSelectionLabel = new newui::Label();
@@ -426,7 +426,7 @@ int main() {
     contentContainer->addChild(treeScrollView);
 
     auto* treeView = new newui::TreeView();
-    treeView->setModel(std::move(treeModelOwner));
+    treeView->setModel(treeModelOwner.release());
     treeScrollView->addChild(treeView);
 
     auto* treeSelectionLabel = new newui::Label();

@@ -164,10 +164,10 @@ TEST_F(AutomationFixture, TreeListsTheVisibleRowsWithTheirText) {
     tree->setName("autoTree");
     tree->setBounds(Rect(0, 260, 200, 100));
     root->addChild(tree);
-    auto model = std::make_unique<StringTreeModel>();
+    auto* model = new StringTreeModel();
     model->addItem("alpha");
     model->addItem("beta");
-    tree->controller().setModel(std::move(model));
+    tree->controller().setModel(model);
 
     std::string answer = Automation::handle("{\"cmd\":\"tree\",\"name\":\"autoTree\"}");
     EXPECT_TRUE(contains(answer, "\"count\":2")) << answer;

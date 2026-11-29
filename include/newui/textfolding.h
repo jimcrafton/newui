@@ -15,6 +15,7 @@ namespace newui {
     class TextFoldingController : public TextController {
     public:
         explicit TextFoldingController(Control& owner);
+        ~TextFoldingController() override;
 
         // Sorted by start (outermost first where folds start together).
         //@reflect ignore=true
@@ -67,6 +68,9 @@ namespace newui {
         };
         GutterColumns gutterColumns() const;
 
+        // To the attached model, which may be shared; moved on each modelAttached().
+        Connection afterCharConnection_;
+        Connection afterRangeConnection_;
         std::vector<text::TextFold> folds_;
         bool gutterVisible_ = true;
         std::size_t textLineCount_ = 1;   // sizes the line-number column

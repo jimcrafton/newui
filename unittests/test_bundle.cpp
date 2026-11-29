@@ -1150,9 +1150,9 @@ TEST_F(NewuiFileFixture, WriteFrameThenLoadFrameRoundTripsAListViewsStringListMo
 
     auto* list = new newui::ListView();
     list->setName("myList");
-    auto model = std::make_unique<newui::StringListModel>();
+    auto* model = new newui::StringListModel();
     model->items() = { "alpha", "beta", "gamma" };
-    list->setModel(std::move(model));
+    list->setModel(model);
     frame.rootView().addChild(list);
 
     ASSERT_TRUE(newui::Bundle::instance().writeFrame(frame));
@@ -1171,8 +1171,9 @@ TEST_F(NewuiFileFixture, WriteFrameThenLoadFrameRoundTripsAListViewsStringListMo
     EXPECT_EQ(loadedModel->items()[0], "alpha");
     EXPECT_EQ(loadedModel->items()[2], "gamma");
 
-    // Attached to the view's controller, not just held.
+    // Attached to the view's controller, not just held, and owned by it.
     EXPECT_EQ(loaded->controller().itemCount(), 3u);
+    EXPECT_EQ(loadedModel->owner(), &loaded->controller());
 }
 
 // Same as the ListView test above, for TreeView + StringTreeModel - rows() is a reflected
@@ -1186,9 +1187,9 @@ TEST_F(NewuiFileFixture, WriteFrameThenLoadFrameRoundTripsATreeViewsStringTreeMo
 
     auto* tree = new newui::TreeView();
     tree->setName("myTree");
-    auto model = std::make_unique<newui::StringTreeModel>();
+    auto* model = new newui::StringTreeModel();
     model->rows() = { { 0, "Fruits" }, { 1, "Apple" }, { 0, "Vegetables" } };
-    tree->setModel(std::move(model));
+    tree->setModel(model);
     frame.rootView().addChild(tree);
 
     ASSERT_TRUE(newui::Bundle::instance().writeFrame(frame));

@@ -44,14 +44,13 @@ namespace newui {
         Controller() = default;
         virtual ~Controller();
 
-        // The controller owns its model: it is destroyed when replaced (or nullptr is passed) or
-        // when the controller goes away. A caller that needs to keep using the model afterwards
-        // holds a plain observing pointer (keep model() or take raw() before handing it over).
+        // A model nobody owns becomes the controller's; one owned elsewhere is only used and must outlive the
+        // controller. The model replaced (or dropped with nullptr) is freed if the controller owned it.
         // Subclasses narrow this to their own model type but hold nothing of their own.
-        void setModel(std::unique_ptr<Model> val);
+        void setModel(Model* val);
 
-        const Model* model() const { return model_.get(); }
-        Model* model() { return model_.get(); }
+        const Model* model() const { return model_; }
+        Model* model() { return model_; }
 
         // Fired whenever model()'s onChanged fires, once a Model is set
         // (see setModel()). Override to react; returning
@@ -61,8 +60,12 @@ namespace newui {
         // delegate.h. Default does nothing and reports Ignored.
         virtual SyncReturn modelChanged(Model&) { return SyncReturn::Ignored; }
 
+    protected:
+        void notification(Component& component, Operation operation) override;
+        void freeOwnedComponent(Component& component) override;
+
     private:
-        std::unique_ptr<Model> model_;
+        Model* model_ = nullptr;
         Connection modelChangedConnection_;
     };
 
@@ -74,9 +77,10 @@ namespace newui {
     // The other window events are forwarded the same way (frameShouldClose / frameWillClose / frameDidResize), so a subclass overrides what it
     // needs and never subscribes to the Frame itself.
     //
-    // The controller belongs to its frame: attach it with frame->addComponent(new T(*frame)) and the frame frees it. frame->free() does
-    // that while the window still exists; when the window is closed or destroyed first, the controller is freed afterwards, with the
-    // window and views already gone, so its beforeDestruction() and destructor must not read them (frameWillClose() still can).
+    // The controller belongs to its frame: attach it with frame->addComponent(new T(*frame)) and the frame frees it. Whether the user
+    // closes the window or the frame is free()d, the controller is freed after the window and views are gone, so its
+    // beforeDestruction() and destructor must not read them (frameWillClose() still can). What the views refer to may therefore be a
+    // member of the controller.
     // It does not own the Frame. This is enforced when it loads: a controller its frame does not own asserts in debug
     // builds, does not run frameDidLoad(), and reports it in loadError() (which quits the application when the window was being created).
     //
@@ -90,15 +94,15 @@ namespace newui {
     //     frame->addComponent(new MainController(*frame));
     //
     //     void frameDidLoad() override {
-    //         search_ = frame().rootView().createOwned<SearchController>(frame().rootView());   // search_ is a ComponentRef
+    //         search_ = frame().rootView().createOwned<SearchController>(frame().rootView());
     //     }
     //
     // The root view frees what it owns, last added first, as the first step of its own teardown (the window's WM_DESTROY): every view and the
     // native window still exist, so a feature controller's beforeDestruction() may still read them (to save window placement, say), and no
     // view has been torn down yet. Subscriptions a controller makes with Component::connect() end before its beforeDestruction() runs, so
-    // nothing calls back into a controller on its way out. Override beforeDestruction() to stop what would otherwise reach it later: timers
-    // (RunLoop::cancelDelayed), background work (cancel, then wait) and run-loop actions it registered. A vetoed close frees nothing.
-    // A pointer to such a controller dangles once the window is gone: hold a ComponentRef (componentref.h) if it is used after that.
+    // nothing calls back into a controller on its way out. Override beforeDestruction() to stop what would otherwise reach it later:
+    // background work (cancel, then wait), then the work it queued (RunLoop::cancelPosts(this)), and run-loop actions it registered.
+    // A vetoed close frees nothing. Something that can outlive such a controller is told when it goes (freeNotification(), onFreeing()).
     class FrameController : public Controller {
     public:
         explicit FrameController(Frame& frame);
@@ -214,8 +218,8 @@ namespace newui {
         // With ChildOwnership::Parent this controller also takes ownership of
         // child, which must be a heap object nothing else deletes. Dismissing
         // either one frees nothing; the child is freed when this controller is,
-        // so this controller must then be ended with free() / release() (or by
-        // its own owner), not `delete`. If ownership is refused (see
+        // and goes with it however this controller is ended (free(), its own
+        // owner, or `delete`). If ownership is refused (see
         // Component::addComponent) nothing is presented.
         void addChildController(ViewController* child, ChildOwnership ownership = ChildOwnership::Caller);
 
@@ -278,7 +282,10 @@ namespace newui {
         void waitForAnimationThen(Animation* animation, void (ViewController::* onComplete)());
 
         SubView* view_ = nullptr;
-        std::weak_ptr<const void> viewLife_;
+        // The view was destroyed by its parent or owner (view_ was cleared from its onFreeing()); it is not built again.
+        bool viewGone_ = false;
+        // Where a wait for an animation is queued, until it finishes; cancelled if this goes first.
+        RunLoop* animationLoop_ = nullptr;
         View* container_ = nullptr;
         ViewController* parentController_ = nullptr;
         std::vector<ViewController*> childControllers_;
@@ -379,14 +386,8 @@ namespace newui {
         // (document left open) if it wasn't. A null/unregistered document is a no-op returning true.
         bool closeDocumentWithPrompt(Document* document);
 
-        // Deletes every still-open Document without notifying anything
-        // (no onDocumentWillClose()) - same "quiet, non-virtual cleanup"
-        // reasoning as ~ViewController(): by process/object teardown time,
-        // subscribers driving UI from these events may already be gone
-        // themselves, so firing more events here is more likely to cause
-        // harm than good. Call closeDocument() on each first for a normal,
-        // notified shutdown sequence.
-        virtual ~DocumentController();
+        // The documents are components this owns: they go with it, without onDocumentWillClose() (call closeDocument() on
+        // each first for a notified shutdown).
 
         typedef Delegate<DocumentController, Document&> DocumentEventDelegate;
         typedef Delegate<DocumentController> ActiveDocumentChangedDelegate;
@@ -413,10 +414,9 @@ namespace newui {
         // for "no active document") other than nullptr itself.
         void setActiveDocument(Document* document);
 
-        // Takes ownership of document (already constructed by the caller)
-        // - registers it, fires onDocumentAdded(), and makes it
-        // activeDocument(). A no-op for a null or already-registered
-        // document.
+        // Owns document (a heap object, addComponent) - registers it, fires
+        // onDocumentAdded(), and makes it activeDocument(). A no-op for a
+        // null or already-registered document.
         void addDocument(Document* document);
 
         // Convenience: addDocument(document) then document->load(path).
@@ -426,7 +426,7 @@ namespace newui {
         // Returns load()'s result.
         bool openDocument(Document* document, const std::string& path);
 
-        // Removes document from documents() and deletes it - see this
+        // Removes document from documents() and frees it - see this
         // class's own comment on why no unsaved-changes prompt happens
         // here. Fires onDocumentWillClose() first, then - if document was
         // activeDocument() - moves to whichever document is now last in
@@ -434,6 +434,10 @@ namespace newui {
         // onActiveDocumentChanged(). A no-op if document isn't in
         // documents() (including nullptr).
         void closeDocument(Document* document);
+
+    protected:
+        // A document freed some other way leaves documents().
+        void notification(Component& component, Operation operation) override;
 
     private:
         std::vector<Document*> documents_;
@@ -591,11 +595,10 @@ namespace newui {
             return asListModel;
         }
 
-        // Takes ownership (Controller::setModel()'s contract, narrowed to a ListModel). This is
-        // also the setter reflection uses, so a saved design's model is rebuilt and attached on
-        // load.
-        void setModel(std::unique_ptr<ListModel> model) {
-            Controller::setModel(std::unique_ptr<Model>(std::move(model)));
+        // Controller::setModel()'s ownership rule, narrowed to a ListModel. This is also the setter
+        // reflection uses, so a saved design's model is rebuilt and attached on load.
+        void setModel(ListModel* model) {
+            Controller::setModel(model);
         }
 
         // "How many rows" - a plain forwarder to Model::size() (models.h),
@@ -711,9 +714,9 @@ namespace newui {
             return asTreeModel;
         }
 
-        // Takes ownership (Controller::setModel()'s contract, narrowed to a TreeModel).
-        void setModel(std::unique_ptr<TreeModel> model) {
-            Controller::setModel(std::unique_ptr<Model>(std::move(model)));
+        // Controller::setModel()'s ownership rule, narrowed to a TreeModel.
+        void setModel(TreeModel* model) {
+            Controller::setModel(model);
             invalidateVisibleList();
         }
 
@@ -885,8 +888,8 @@ namespace newui {
             return asTableModel;
         }
 
-        void setModel(std::unique_ptr<TableModel> model) {
-            Controller::setModel(std::unique_ptr<Model>(std::move(model)));
+        void setModel(TableModel* model) {
+            Controller::setModel(model);
         }
 
         std::size_t rowCount() const { return model() != nullptr ? model()->rowCount() : 0; }

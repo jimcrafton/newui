@@ -29,9 +29,8 @@ namespace manyrows {
 
         // Items are built by class name through reflection (CellItem - column-aware typography).
         table_->controller().setDefaultItemClassName("CellItem");
-        auto ownedModel = std::make_unique<ManyRowsModel>();
-        model_ = ownedModel.get();
-        table_->setModel(std::move(ownedModel));
+        model_ = new ManyRowsModel();
+        table_->setModel(model_);
 
         // The cells.
         spreadsheet_ = std::make_unique<SpreadsheetController>(*table_, *model_);
@@ -227,11 +226,11 @@ namespace manyrows {
                 files_->chooseSheet(0);   // no picker in this layout: the first sheet
                 return newui::SyncReturn::Handled;
             }
-            auto items = std::make_unique<newui::StringListModel>();
+            auto* items = new newui::StringListModel();
             for (const std::string& name : files_->sheetNames()) {
                 items->addItem(name);
             }
-            sheetCombo_->setModel(std::move(items));
+            sheetCombo_->setModel(items);
             sheetCombo_->setSelectedIndex(std::size_t(0));
             if (sheetLabel_ != nullptr) {
                 sheetLabel_->setText(files_->busyFileName() + " has " + std::to_string(files_->sheetNames().size()) + " sheets - open:");

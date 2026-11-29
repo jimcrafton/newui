@@ -2143,7 +2143,7 @@ namespace sketch {
                 document.add(sketch::SketchObject::makeRect(0, 0, 10, 10));
                 document.save(path);
             }
-            auto* controller = new sketch::SketchDocumentController(document, frame);  // lives to the end of the process
+            auto* controller = frame.rootView().createOwned<sketch::SketchDocumentController>(document, frame);
             controller->setErrorReporter([](const std::string&) {});  // no message box for the missing file below
             controller->setRecentFilesPath(listPath);
             document.reset();
@@ -2156,9 +2156,11 @@ namespace sketch {
             document.reset();
             controller->open(b);  // gone: reports an error (no dialog is shown for the missing file in this check) and is forgotten
             expect(controller->recentFiles().size() == 1, "a file that no longer exists is dropped from the list");
-            auto* second = new sketch::SketchDocumentController(document, frame);
+            auto* second = frame.rootView().createOwned<sketch::SketchDocumentController>(document, frame);
             second->setRecentFilesPath(listPath);
             expect(second->recentFiles() == controller->recentFiles(), "the list is read back from its file");
+            second->free();
+            controller->free();
         }
     }
 

@@ -1,7 +1,7 @@
 // Controllers and window close: what a root view owns is freed first, while the window and the whole view tree still exist.
 
 #include "newui/animation.h"
-#include "newui/componentref.h"
+#include "watched.h"
 #include "newui/controllers.h"
 #include "newui/frame.h"
 #include "newui/rootview.h"
@@ -22,7 +22,6 @@ namespace {
 
 using newui::ChildOwnership;
 using newui::Component;
-using newui::ComponentRef;
 using newui::Frame;
 using newui::SubView;
 using newui::SyncReturn;
@@ -93,8 +92,8 @@ public:
     using newui::FrameController::FrameController;
 
     PingView* view = nullptr;
-    ComponentRef<FeatureController> first;
-    ComponentRef<FeatureController> second;
+    Watched<FeatureController> first;
+    Watched<FeatureController> second;
     bool allowClose = true;
 
 protected:
@@ -228,7 +227,7 @@ TEST_F(WindowClose, RootOwnedViewControllersAndTheirChildrenAreFreedOnce) {
     parent->present(&root);
     PaneController* child = new PaneController("child");
     parent->addChildController(child, ChildOwnership::Parent);
-    ComponentRef<PaneController> childReference(child);
+    Watched<PaneController> childReference(child);
 
     closeWindow(frame->frameHandle());
 

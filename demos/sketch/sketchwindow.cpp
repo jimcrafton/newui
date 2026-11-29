@@ -229,15 +229,15 @@ namespace sketch {
 
         canvas_->setDocument(&document_);
         newui::RootView& root = frame().rootView();
-        files_ = std::make_unique<SketchDocumentController>(document_, frame());
-        commands_ = std::make_unique<SketchCommandController>(document_, *canvas_, *files_);
-        stylePanel_ = std::make_unique<StylePanel>(root, document_);   // follows the selection and edits it, undoably
-        textPanel_ = std::make_unique<TextPanel>(root, document_);   // font, size, style, alignment, spacing of text
-        layersPanel_ = std::make_unique<LayersPanel>(root, document_);   // the layer tree
-        artboardPanel_ = std::make_unique<ArtboardPanel>(root, document_);   // the artboard list and the active one
-        libraryPanel_ = std::make_unique<LibraryPanel>(root, document_);   // symbols and patterns
-        brushPanel_ = std::make_unique<BrushPanel>(root, document_);   // brushes
-        transformPanel_ = std::make_unique<TransformPanel>(root, document_);   // X / Y / W / H / angle of the selection
+        files_ = root.createOwned<SketchDocumentController>(document_, frame());
+        commands_ = root.createOwned<SketchCommandController>(document_, *canvas_, *files_);
+        stylePanel_ = root.createOwned<StylePanel>(root, document_);   // follows the selection and edits it, undoably
+        textPanel_ = root.createOwned<TextPanel>(root, document_);   // font, size, style, alignment, spacing of text
+        layersPanel_ = root.createOwned<LayersPanel>(root, document_);   // the layer tree
+        artboardPanel_ = root.createOwned<ArtboardPanel>(root, document_);   // the artboard list and the active one
+        libraryPanel_ = root.createOwned<LibraryPanel>(root, document_);   // symbols and patterns
+        brushPanel_ = root.createOwned<BrushPanel>(root, document_);   // brushes
+        transformPanel_ = root.createOwned<TransformPanel>(root, document_);   // X / Y / W / H / angle of the selection
 
         bindFileEvents();
         bindZoom();

@@ -23,10 +23,10 @@ namespace newui {
     // selecting what it returns instead. Ordinary rows are made like a plain ListController's (setDefaultItemClassName(), so a custom row item is a
     // reflected ListItem subclass named there); headings are HeadingListItems, kept in a pool of their own because the base pool holds one class.
     //
-    //   auto controller = std::make_shared<GroupedListController>();
+    //   auto* controller = new GroupedListController();
+    //   listView->setController(controller);                          // the list view owns it
     //   controller->setHeadings({true, false, false, true, false});   // one flag per Model row
-    //   listView->setController(controller);
-    //   listView->setModel(std::move(model));
+    //   listView->setModel(new MyListModel());                       // its controller owns it
     // @reflect ignore=true
     class GroupedListController : public ListController {
     public:

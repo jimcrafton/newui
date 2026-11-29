@@ -52,9 +52,8 @@ int main(int argc, char** argv) {
 
     // Items are built by class name through reflection (CellItem - column-aware typography).
     table->controller().setDefaultItemClassName("CellItem");
-    auto ownedModel = std::make_unique<manyrows::ManyRowsModel>();   // 1,000,000 rows, computed not stored
-    manyrows::ManyRowsModel* model = ownedModel.get();
-    table->setModel(std::move(ownedModel));
+    auto* model = new manyrows::ManyRowsModel();   // 1,000,000 rows, computed not stored
+    table->setModel(model);
 
     if (checkOnly) {
         frame.rootView().updateLayout();

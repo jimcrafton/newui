@@ -84,17 +84,17 @@ namespace sketch {
         }
         auto onButton = [this](const char* name, std::function<void()> action) {
             if (auto* button = dynamic_cast<newui::Control*>(root_.findView(name))) {
-                button->onClick += [action](newui::Control&) {
+                connect(button->onClick, [action](newui::Control&) {
                     action();
                     return newui::SyncReturn::Handled;
-                };
+                });
             }
         };
         onButton("addLayerButton", [this]() { document_.addLayer(0); });
         onButton("addSublayerButton", [this]() { document_.addLayer(document_.activeLayer()); });
         onButton("deleteLayerButton", [this]() { document_.deleteLayer(document_.activeLayer()); });
         if (name_ != nullptr) {
-            name_->onReturnPressed += [this](newui::TextField&) {
+            connect(name_->onReturnPressed, [this](newui::TextField&) {
                 if (updating_) {
                     return newui::SyncReturn::Handled;
                 }
@@ -105,24 +105,30 @@ namespace sketch {
                     document_.renameLayer(document_.activeLayer(), text);
                 }
                 return newui::SyncReturn::Handled;
-            };
+            });
         }
         if (color_ != nullptr) {
-            auto model = std::make_unique<newui::StringListModel>();
+            auto* model = new newui::StringListModel();
             for (const char* name : kColorNames) {
                 model->items().push_back(name);
             }
-            color_->setModel(std::move(model));
-            color_->onSelectionChanged += [this](newui::DropDownList&) {
+            color_->setModel(model);
+            connect(color_->onSelectionChanged, [this](newui::DropDownList&) {
                 if (!updating_ && color_->selectedIndex().has_value() && *color_->selectedIndex() < 9) {
                     document_.setLayerColor(document_.activeLayer(), kLayerColors[*color_->selectedIndex()]);
                 }
                 return newui::SyncReturn::Handled;
-            };
+            });
         }
-        document_.onChanged += [this](SketchDocument&) { refresh(); return newui::SyncReturn::Handled; };
-        document_.onSelectionChanged += [this](SketchDocument&) { refresh(); return newui::SyncReturn::Handled; };
+        connect(document_.onChanged, [this](SketchDocument&) { refresh(); return newui::SyncReturn::Handled; });
+        connect(document_.onSelectionChanged, [this](SketchDocument&) { refresh(); return newui::SyncReturn::Handled; });
         refresh();
+    }
+
+    void LayersPanel::beforeDestruction() {
+        if (tree_ != nullptr) {
+            tree_->setActions(LayerTree::Actions());
+        }
     }
 
     std::vector<std::size_t> LayersPanel::idsOf(const LayerRow& row) const {

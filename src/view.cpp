@@ -90,11 +90,6 @@ namespace newui {
 		}
 	}
 
-	void View::aboutToBeReleased()
-	{
-		setVisible(false);
-	}
-
 	void View::tearDownForFree()
 	{
 		if (!destroyed_) {

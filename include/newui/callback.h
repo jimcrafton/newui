@@ -13,11 +13,8 @@ namespace newui {
     template<typename Signature>
     class Callback;
 
-    // One listener that gives a value back - what a Delegate cannot do. It is
-    // installed on behalf of a component and counts as unset from the moment
-    // that component starts being freed or destroyed, so nobody has to clear
-    // it by hand. (What the function captured is released only when the
-    // Callback is set again, cleared or destroyed.)
+    // One listener that gives a value back - what a Delegate cannot do. It is installed on behalf of a component and is
+    // cleared as that component starts being freed or destroyed (through its onFreeing()), so nobody has to clear it by hand.
     //
     //   Callback<std::string(int)> describe;
     //   describe.set(*this, [this](int row) { return rowText(row); });
@@ -25,29 +22,55 @@ namespace newui {
     template<typename R, typename... Args>
     class Callback<R(Args...)> {
     public:
-        // Installs fn, replacing any earlier one. An empty fn, or an owner that is already being destroyed, leaves it unset.
+        Callback() = default;
+        // A copy has the same owner and function, and is cleared with it on its own.
+        Callback(const Callback& other) {
+            copyFrom(other);
+        }
+        Callback& operator=(const Callback& other) {
+            if (this != &other) {
+                copyFrom(other);
+            }
+            return *this;
+        }
+
+        ~Callback() {
+            clear();
+        }
+
+        // Installs fn, replacing any earlier one. An empty fn, or an owner that is already being torn down, leaves it unset.
         void set(Component& owner, std::function<R(Args...)> fn) {
             clear();
-            if (fn) {
-                owner_ = static_cast<const Component&>(owner).lifetime();
-                fn_ = std::make_shared<const std::function<R(Args...)>>(std::move(fn));
+            if (!fn || owner.hasComponentState(ComponentState::TornDown)) {
+                return;
             }
+            owner_ = &owner;
+            ownerGoing_ = owner.onFreeing().add([this](Component&) {
+                owner_ = nullptr;
+                ownerGoing_ = Connection();
+                fn_.reset();
+                return SyncReturn(SyncReturn::Ignored);
+            });
+            fn_ = std::make_shared<const std::function<R(Args...)>>(std::move(fn));
         }
 
         void clear() {
-            owner_.reset();
+            if (owner_ != nullptr) {
+                owner_->onFreeing().remove(ownerGoing_);
+                owner_ = nullptr;
+                ownerGoing_ = Connection();
+            }
             fn_.reset();
         }
 
-        // Set, and its owner is still there.
         explicit operator bool() const {
-            return fn_ != nullptr && !owner_.expired();
+            return fn_ != nullptr;
         }
 
         // For a callback known to be set: calling an unset one is a mistake. It asserts in debug builds, then returns R()
         // or, for a result with no default, throws std::bad_function_call.
         R operator()(Args... args) const {
-            if (*this) {
+            if (fn_) {
                 // Held for the call: fn may set or clear this very callback.
                 const auto held = fn_;
                 return (*held)(std::forward<Args>(args)...);
@@ -62,10 +85,10 @@ namespace newui {
             }
         }
 
-        // The result, or fallback when unset or the owner has gone. (Not for a callback returning void.)
+        // The result, or fallback when unset. (Not for a callback returning void.)
         template<typename Fallback>
         R call(Fallback&& fallback, Args... args) const {
-            if (*this) {
+            if (fn_) {
                 const auto held = fn_;
                 return (*held)(std::forward<Args>(args)...);
             }
@@ -73,7 +96,16 @@ namespace newui {
         }
 
     private:
-        std::weak_ptr<const void> owner_;
+        void copyFrom(const Callback& other) {
+            if (other.owner_ != nullptr && other.fn_) {
+                set(*other.owner_, *other.fn_);
+            } else {
+                clear();
+            }
+        }
+
+        Component* owner_ = nullptr;
+        Connection ownerGoing_;
         std::shared_ptr<const std::function<R(Args...)>> fn_;
     };
 

@@ -41,7 +41,7 @@ private:
 TableView* makeTableView(std::size_t rows, std::size_t columns) {
     auto* view = new TableView();
     view->setBounds(Rect(0, 0, 400, 300));
-    view->setModel(std::make_unique<GridModel>(rows, columns));
+    view->setModel(new GridModel(rows, columns));
     return view;
 }
 
@@ -60,13 +60,13 @@ TEST(TableModel, SizeIsTheRowCountAndValueAtBoxesTheKey) {
 TEST(TableController, ModelMustBeATableModel) {
     TableController controller;
     EXPECT_EQ(controller.model(), nullptr);
-    controller.Controller::setModel(std::make_unique<StringListModel>());
+    controller.Controller::setModel(new StringListModel());
     EXPECT_THROW(controller.model(), std::runtime_error);
 }
 
 TEST(TableController, RowGeometryIsConstantTime) {
     TableController controller;
-    controller.setModel(std::make_unique<GridModel>(1000000, 5));
+    controller.setModel(new GridModel(1000000, 5));
     controller.setRowHeight(20.0f);
 
     EXPECT_EQ(controller.rowCount(), 1000000u);
@@ -80,7 +80,7 @@ TEST(TableController, RowGeometryIsConstantTime) {
 
 TEST(TableController, ColumnWidthsDefaultAndOverride) {
     TableController controller;
-    controller.setModel(std::make_unique<GridModel>(5, 4));
+    controller.setModel(new GridModel(5, 4));
     controller.setDefaultColumnWidth(100.0f);
     controller.setColumnWidth(1, 50.0f);
 
@@ -96,7 +96,7 @@ TEST(TableController, ColumnWidthsDefaultAndOverride) {
 
 TEST(TableController, ChangingAColumnWidthFiresOnDataChanged) {
     TableController controller;
-    controller.setModel(std::make_unique<GridModel>(5, 4));
+    controller.setModel(new GridModel(5, 4));
     int fired = 0;
     controller.onDataChanged.add([&fired](TableController&) {
         ++fired;

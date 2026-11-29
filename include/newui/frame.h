@@ -11,6 +11,7 @@
 namespace newui {
 
 class Frame;
+class RunLoop;
 
 // Marks a Frame as handling one of its window messages (its own window's, or its root view's) for as long as it lives. Used by
 // the frames' window procedures: free()ing a frame in that time is a mistake. Only the pointer is kept.
@@ -39,10 +40,10 @@ private:
 //
 // The frame owns its root view. free() takes the whole frame down, in this order: beforeDestruction(); what the frame owns,
 // last added first (owned tool and popup frames go while this window still exists); the native window, which frees what the
-// root view owns and then the views (WM_DESTROY); the frame object. From inside one of the frame's own event handlers use
-// release(): free() asserts there. Closing is not freeing: WM_CLOSE keeps its meaning for each kind of frame. A window destroyed
+// root view owns and then the views (WM_DESTROY); the frame object. free() asserts inside one of the frame's own event handlers:
+// close the window with a posted WM_CLOSE instead. Closing is not freeing: WM_CLOSE keeps its meaning for each kind of frame. A window destroyed
 // from outside free() (the user closing it, Windows destroying it with its owner window) tears its views down, and an owned
-// frame then release()s itself, so it does not outlive its window (a Dialog does not: its views stay readable until it is
+// frame then frees itself on the next run-loop turn, so it does not outlive its window (a Dialog does not: its views stay readable until it is
 // freed). A Frame that nothing owns behaves as any other object, on the stack or deleted.
 //
 // @reflect proxy=FrameProxy
@@ -153,18 +154,17 @@ public:
 	bool frameCreated();
 	void destroy();
 
-	// release() hides the window until it is freed.
-	void aboutToBeReleased() override;
 	void markDestroyingTree() override;
-	// Takes the native window down before the root view is freed.
+	// Takes the native window down before the root view is freed. Any other component but a Frame waits until the owned
+	// frames, the window and the root view are gone, as when the window is closed.
 	void freeOwnedComponent(Component& component) override;
 	void tearDownForFree() override;
 	// Forgets a root view that was freed some other way.
 	void notification(Component& component, Operation operation) override;
 
-	// Called once the window has been destroyed from WM_DESTROY: an owned frame that free() did not take it down for
-	// release()s itself. Dialog turns this off.
-	virtual bool releasesWithWindow() const { return true; }
+	// Asked once the window has been destroyed from WM_DESTROY: an owned frame that free() did not take it down for frees
+	// itself on the next turn of the run loop. Dialog turns this off.
+	virtual bool freesWithWindow() const { return true; }
 
     protected:
     std::string title_;
@@ -183,8 +183,13 @@ public:
 	void updateViewBounds();
 
     private:
+	// Its window is gone while the window procedure (and often one of this frame's own handlers) is still on the stack:
+	// marks it Destroying and queues its free(), which the destructor withdraws if it goes some other way first.
+	void freeAfterWindowGone();
+
 	// From WM_DESTROY on.
 	bool windowGoing_ = false;
+	RunLoop* freeLoop_ = nullptr;
 };
 
 }

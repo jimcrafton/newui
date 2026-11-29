@@ -41,11 +41,11 @@ namespace manyrows {
             return;
         }
 
-        auto items = std::make_unique<newui::StringListModel>();
+        auto* items = new newui::StringListModel();
         for (FilterRule::Op op : kOps) {
             items->addItem(FilterRule::opText(op));
         }
-        op_->setModel(std::move(items));
+        op_->setModel(items);
         op_->setSelectedIndex(std::size_t(0));
         op_->onSelectionChanged += [this](newui::DropDownList&) {
             updateValueField();
@@ -80,11 +80,11 @@ namespace manyrows {
     }
 
     void FilterStrip::fillColumns() {
-        auto items = std::make_unique<newui::StringListModel>();
+        auto* items = new newui::StringListModel();
         for (std::size_t c = 0; c < model_.columnCount(); ++c) {
             items->addItem(columnName(model_, c));
         }
-        column_->setModel(std::move(items));
+        column_->setModel(items);
         column_->setSelectedIndex(std::size_t(0));
     }
 

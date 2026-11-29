@@ -444,7 +444,7 @@ TEST(HistoryTextModel, RandomEditsUndoAllTheWayBackAndRedoAllTheWayForward) {
 
 TEST(TextControlUndo, UndoAndRedoGoThroughTheModelAndPlaceTheCaretAtTheEndOfTheRestoredText) {
     newui::TextControl control;
-    control.setModel(std::make_unique<HistoryTextModel>());
+    control.setModel(new HistoryTextModel());
     control.setText(L"hello world");
     EXPECT_FALSE(control.canUndo());
 
@@ -494,7 +494,7 @@ TEST(TextControlClipboard, CopyPutsTheSelectionOnTheClipboardAndLeavesTheText) {
 
 TEST(TextControlClipboard, CutRemovesTheSelectionAndPlacesTheCaretWhereItWas) {
     newui::TextControl control;
-    control.setModel(std::make_unique<HistoryTextModel>());
+    control.setModel(new HistoryTextModel());
     control.setText(L"hello world");
     control.selection().setRange(TextRange(0, 6));
     ASSERT_TRUE(control.cut());
@@ -508,7 +508,7 @@ TEST(TextControlClipboard, CutRemovesTheSelectionAndPlacesTheCaretWhereItWas) {
 
 TEST(TextControlClipboard, PasteReplacesTheSelectionOrInsertsAtTheCaretAndIsOneUndoStep) {
     newui::TextControl control;
-    control.setModel(std::make_unique<HistoryTextModel>());
+    control.setModel(new HistoryTextModel());
     ASSERT_TRUE(newui::ClipboardManager::setText(L"XYZ"));
     control.setText(L"abcdef");
     control.selection().setRange(TextRange(1, 2));

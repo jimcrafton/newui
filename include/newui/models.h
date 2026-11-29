@@ -10,7 +10,7 @@
 
 #include "newui/newui.h"
 #include "newui/component.h"
-#include "newui/componentref.h"
+
 #include "newui/delegate.h"
 
 
@@ -96,12 +96,13 @@ namespace newui {
         // "and now repaint every view showing me."
         void updateAllViews();
 
-    private:
-        // Drops the entries whose view has gone.
-        void forgetDestroyedViews();
+    protected:
+        // A registered view that goes takes itself out of views_ (addView() asks for its freeNotification()).
+        void notification(Component& component, Operation operation) override;
 
-        // Views are not owned by Model; each entry reads as null once its view is gone.
-        std::vector<ComponentRef<View>> views_;
+    private:
+        // Views are not owned by Model.
+        std::vector<View*> views_;
         std::uint32_t updateFlags_ = UpdateFlags::NoFlags;
     };
 
