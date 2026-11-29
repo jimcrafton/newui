@@ -68,12 +68,12 @@ namespace newui {
             foldsChanged();
         }
     }
-
+/*
     void TextFoldingController::setGutterMarks(std::vector<GutterMark> marks) {
         marks_ = std::move(marks);
         owner().style().markDirty();
     }
-
+    */
     TextFoldingController::GutterColumns TextFoldingController::gutterColumns() const {
         const std::size_t digits = digitCount(textLineCount_) < 2 ? 2 : digitCount(textLineCount_);
         GutterColumns columns;
@@ -472,11 +472,13 @@ namespace newui {
         return folding != nullptr ? folding->gutterMarks() : none;
     }
 
+    /*
     void TextFoldingControl::setGutterMarks(std::vector<GutterMark> marks) {
         if (TextFoldingController* folding = foldingController()) {
             folding->setGutterMarks(std::move(marks));
         }
     }
+    */
 
     void TextFoldingControl::paint(BLContext& ctx) {
         TextControl::paint(ctx);

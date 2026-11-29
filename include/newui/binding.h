@@ -1,5 +1,6 @@
 #pragma once
 
+
 #include <any>
 #include <functional>
 #include <string>
@@ -7,7 +8,7 @@
 #include <vector>
 
 #include "newui/component.h"
-#include "newui/delegate.h"
+
 
 // Data binding: a Binding connects one reflected property of a control (the target) to one value of a
 // source object, and keeps the two in step. Everything here is a plain-data Component, so a whole set of
