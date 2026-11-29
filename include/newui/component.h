@@ -58,10 +58,8 @@ namespace newui {
         Initialized = 4,
         // free() is running on this component.
         Freeing = 8,
-        // connections() disconnected, watchers told and beforeDestruction() called.
+        // connections() disconnected, onFreeing() fired and beforeDestruction() called.
         TornDown = 16,
-        // The owner has already had its notification(Removing), as a watcher.
-        OwnerTold = 32,
     };
 
     constexpr ComponentState operator|(ComponentState a, ComponentState b) {
@@ -88,7 +86,6 @@ namespace newui {
             Removing,
         };
 
-        typedef Delegate<Component, Component&> OwnedComponentDelegate;
         typedef Delegate<Component> FreeingDelegate;
 
         Component() = default;
@@ -152,21 +149,11 @@ namespace newui {
         //@reflect ignore=true
         void free();
 
-        // Asks for this component to be told when other goes: notification(other, Operation::Removing) is called as other
-        // starts being freed or destroyed, while it is still whole. (If other is simply deleted, only its Component part
-        // is left by then.) The registration ends when either of the two goes.
+        // Fired as this component starts being freed or destroyed, while it is still whole (if it is simply deleted, only
+        // its Component part is left by then). How anything that holds a pointer to a component it does not own learns
+        // that it is going; a component listening subscribes with connect(), so the subscription ends when either goes.
         //@reflect ignore=true
-        void freeNotification(Component& other);
-        // Fired as this component starts being freed or destroyed, after the components watching it have been told.
-        // For listeners that are not components.
-        //@reflect ignore=true
-        FreeingDelegate& onFreeing();
-
-        // Fired on the owner after a component is added to it, and before / as one leaves it.
-        //@reflect ignore=true
-        OwnedComponentDelegate& onComponentAdded();
-        //@reflect ignore=true
-        OwnedComponentDelegate& onComponentRemoved();
+        FreeingDelegate& onFreeing() { return onFreeing_; }
 
         void setName(const std::string& name) { name_ = name; }
         std::string name() const { return name_; }
@@ -280,8 +267,8 @@ namespace newui {
             componentState_ = on ? (componentState_ | state) : (componentState_ & ~state);
         }
 
-        // Told when a component is added to, or is leaving, the ones this owns, and (Removing) when one asked about with
-        // freeNotification() goes; an owner that also asked is told once. Not called while this is itself being freed.
+        // Told when a component is added to, or is leaving, the ones this owns. Removing comes as the component leaves the
+        // list, once what it owns is gone: compare its address only. Not called while this is itself being freed.
         virtual void notification(Component& component, Operation operation) {
             (void)component;
             (void)operation;
@@ -301,17 +288,11 @@ namespace newui {
 
     private:
         void detachFromOwner();
-        void announceFreeing();
 
         Component* owner_ = nullptr;
         std::vector<Component*> components_;
         Connections connections_;
-        // Components to be told when this one goes, and those this one is to be told about.
-        std::vector<Component*> watchers_;
-        std::vector<Component*> watching_;
-        std::unique_ptr<FreeingDelegate> freeingEvent_;
-        std::unique_ptr<OwnedComponentDelegate> added_;
-        std::unique_ptr<OwnedComponentDelegate> removed_;
+        FreeingDelegate onFreeing_;
     };
 
 }

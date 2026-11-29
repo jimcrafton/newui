@@ -1,4 +1,4 @@
-// Free notification (freeNotification / notification / onFreeing) and Callback<R(Args...)>.
+// Being told that a component goes (onFreeing) and Callback<R(Args...)>.
 
 #include "newui/callback.h"
 #include "newui/component.h"
@@ -22,22 +22,25 @@ using newui::Component;
 
 std::vector<std::string> g_told;
 
-// Notes every notification it receives as "<this> <added|lost> <other>".
+// Listens to other components' onFreeing() through connect(), noting each as "<this> lost <other>".
 class Watcher : public Component {
 public:
     explicit Watcher(const std::string& name) { setName(name); }
+
+    void watch(Component& other) {
+        connect(other.onFreeing(), [this](Component& gone) {
+            g_told.push_back(name() + " lost " + gone.name());
+            if (onLost) {
+                onLost(gone);
+            }
+            return newui::SyncReturn::Handled;
+        });
+    }
 
     std::function<void(Component&)> onLost;
     std::function<void()> onBeforeDestruction;
 
 protected:
-    void notification(Component& component, Operation operation) override {
-        g_told.push_back(name() + (operation == Operation::Inserted ? " added " : " lost ") + component.name());
-        if (operation == Operation::Removing && onLost) {
-            onLost(component);
-        }
-    }
-
     void beforeDestruction() override {
         if (onBeforeDestruction) {
             onBeforeDestruction();
@@ -45,7 +48,7 @@ protected:
     }
 };
 
-class FreeNotification : public ::testing::Test {
+class OnFreeing : public ::testing::Test {
 protected:
     void SetUp() override { g_told.clear(); }
 };
@@ -54,11 +57,11 @@ std::vector<std::string> told() { return g_told; }
 
 }  // namespace
 
-TEST_F(FreeNotification, TheWatcherIsToldWhileTheOtherIsStillWhole) {
+TEST_F(OnFreeing, TheWatcherIsToldWhileTheOtherIsStillWhole) {
     Watcher* watcher = new Watcher("watcher");
     Watcher* target = new Watcher("target");
-    Watched<Watcher> reference(target);
-    watcher->freeNotification(*target);
+    watcher->watch(*target);
+    Watched<Watcher> reference(target);   // subscribes after the watcher, so it is told after it
     bool whole = false;
     watcher->onLost = [&](Component& gone) {
         whole = &gone == target && reference.get() == target && target->name() == "target";
@@ -72,13 +75,13 @@ TEST_F(FreeNotification, TheWatcherIsToldWhileTheOtherIsStillWhole) {
     watcher->free();
 }
 
-TEST_F(FreeNotification, MutualNotificationWorksWhicheverGoesFirst) {
+TEST_F(OnFreeing, WatchingEachOtherWorksWhicheverGoesFirst) {
     for (const bool firstGoesFirst : {true, false}) {
         g_told.clear();
         Watcher* a = new Watcher("a");
         Watcher* b = new Watcher("b");
-        a->freeNotification(*b);
-        b->freeNotification(*a);
+        a->watch(*b);
+        b->watch(*a);
         Watcher* going = firstGoesFirst ? a : b;
         Watcher* staying = firstGoesFirst ? b : a;
         const std::string expected = staying->name() + " lost " + going->name();
@@ -90,38 +93,32 @@ TEST_F(FreeNotification, MutualNotificationWorksWhicheverGoesFirst) {
     }
 }
 
-TEST_F(FreeNotification, AWatcherThatGoesFirstIsForgotten) {
+TEST_F(OnFreeing, AWatcherThatGoesFirstIsNoLongerCalled) {
     Watcher* watcher = new Watcher("watcher");
     Watcher* target = new Watcher("target");
-    watcher->freeNotification(*target);
+    watcher->watch(*target);
     watcher->free();
     target->free();
     EXPECT_TRUE(told().empty());
 }
 
-TEST_F(FreeNotification, AskingTwiceAboutItselfOrAboutOneOnItsWayOutDoesNothing) {
-    Watcher* watcher = new Watcher("watcher");
+TEST_F(OnFreeing, AWatcherOnItsWayOutIsNoLongerCalled) {
     Watcher* target = new Watcher("target");
-    watcher->freeNotification(*target);
-    watcher->freeNotification(*target);
-    watcher->freeNotification(*watcher);
-    target->onBeforeDestruction = [&]() {
-        Watcher late("late");
-        late.freeNotification(*target);
-    };
+    Watcher* watcher = new Watcher("watcher");
+    watcher->watch(*target);
+    watcher->onBeforeDestruction = [&]() { target->free(); };
 
-    target->free();
-
-    EXPECT_EQ(told(), (std::vector<std::string>{"watcher lost target"}));
     watcher->free();
+
+    EXPECT_TRUE(told().empty());
 }
 
-TEST_F(FreeNotification, EveryWatcherIsToldInTheOrderTheyAsked) {
+TEST_F(OnFreeing, EveryWatcherIsToldInTheOrderTheySubscribed) {
     Watcher* target = new Watcher("target");
     Watcher* a = new Watcher("a");
     Watcher* b = new Watcher("b");
-    a->freeNotification(*target);
-    b->freeNotification(*target);
+    a->watch(*target);
+    b->watch(*target);
 
     target->free();
 
@@ -130,13 +127,13 @@ TEST_F(FreeNotification, EveryWatcherIsToldInTheOrderTheyAsked) {
     b->free();
 }
 
-TEST_F(FreeNotification, AHandlerMayFreeAnotherWatcher) {
+TEST_F(OnFreeing, AHandlerMayFreeAnotherWatcher) {
     Watcher* target = new Watcher("target");
     Watcher* a = new Watcher("a");
     Watcher* b = new Watcher("b");
     Watched<Watcher> second(b);
-    a->freeNotification(*target);
-    b->freeNotification(*target);
+    a->watch(*target);
+    b->watch(*target);
     a->onLost = [&](Component&) { b->free(); };
 
     target->free();
@@ -146,11 +143,11 @@ TEST_F(FreeNotification, AHandlerMayFreeAnotherWatcher) {
     a->free();
 }
 
-TEST_F(FreeNotification, AHandlerMayFreeItsOwnWatcher) {
+TEST_F(OnFreeing, AHandlerMayFreeItsOwnWatcher) {
     Watcher* target = new Watcher("target");
     Watcher* a = new Watcher("a");
     Watched<Watcher> reference(a);
-    a->freeNotification(*target);
+    a->watch(*target);
     a->onLost = [a](Component&) { a->free(); };
 
     target->free();
@@ -158,70 +155,43 @@ TEST_F(FreeNotification, AHandlerMayFreeItsOwnWatcher) {
     EXPECT_FALSE(reference);
 }
 
-TEST_F(FreeNotification, AnOwnerThatAlsoAskedIsToldOnce) {
-    Watcher* owner = new Watcher("owner");
-    Watcher* child = owner->createOwned<Watcher>("child");
-    owner->freeNotification(*child);
-    int removed = 0;
-    owner->onComponentRemoved().add([&removed](Component&, Component&) {
-        ++removed;
-        return newui::SyncReturn::Handled;
-    });
-    g_told.clear();
-
-    child->free();
-
-    EXPECT_EQ(told(), (std::vector<std::string>{"owner lost child"}));
-    EXPECT_EQ(removed, 1);
-    owner->free();
-}
-
-TEST_F(FreeNotification, ASiblingStillWholeIsToldButTheOwnerFreeingThemIsNot) {
+TEST_F(OnFreeing, ASiblingStillWholeIsToldButTheOwnerFreeingThemIsNot) {
     Watcher* owner = new Watcher("owner");
     Watcher* first = owner->createOwned<Watcher>("first");
     Watcher* second = owner->createOwned<Watcher>("second");
-    first->freeNotification(*second);
-    owner->freeNotification(*second);
-    g_told.clear();
+    first->watch(*second);
+    owner->watch(*second);
 
     owner->free();
 
-    EXPECT_EQ(told(), (std::vector<std::string>{"first lost second"})) << "it drops its pointer before its own turn comes";
+    EXPECT_EQ(told(), (std::vector<std::string>{"first lost second"})) << "the owner's subscriptions end as its teardown starts";
 }
 
-TEST_F(FreeNotification, DeletingAnUnownedComponentStillTellsItsWatchers) {
+TEST_F(OnFreeing, DeletingAnUnownedComponentStillTellsItsWatchers) {
     Watcher* watcher = new Watcher("watcher");
     {
         Watcher target("target");
-        watcher->freeNotification(target);
+        watcher->watch(target);
     }
     EXPECT_EQ(told(), (std::vector<std::string>{"watcher lost target"}));
     watcher->free();
 }
 
-TEST_F(FreeNotification, DestroyingAViewTellsItsWatchersOnce) {
+TEST_F(OnFreeing, DestroyingAViewFiresItOnce) {
     Watcher* watcher = new Watcher("watcher");
     auto* view = new newui::SubView();
     view->setName("view");
-    watcher->freeNotification(*view);
-    int fired = 0;
-    view->onFreeing().add([&fired](Component&) {
-        ++fired;
-        return newui::SyncReturn::Handled;
-    });
+    watcher->watch(*view);
 
     view->destroy();
     delete view;
 
     EXPECT_EQ(told(), (std::vector<std::string>{"watcher lost view"}));
-    EXPECT_EQ(fired, 1);
     watcher->free();
 }
 
-TEST_F(FreeNotification, OnFreeingFiresAfterTheWatchersForNonComponentListeners) {
-    Watcher* watcher = new Watcher("watcher");
+TEST_F(OnFreeing, FiresBeforeBeforeDestruction) {
     Watcher* target = new Watcher("target");
-    watcher->freeNotification(*target);
     target->onFreeing().add([](Component& gone) {
         g_told.push_back("event " + gone.name());
         return newui::SyncReturn::Handled;
@@ -230,8 +200,7 @@ TEST_F(FreeNotification, OnFreeingFiresAfterTheWatchersForNonComponentListeners)
 
     target->free();
 
-    EXPECT_EQ(told(), (std::vector<std::string>{"watcher lost target", "event target", "before target"}));
-    watcher->free();
+    EXPECT_EQ(told(), (std::vector<std::string>{"event target", "before target"}));
 }
 
 // ---- Callback ----

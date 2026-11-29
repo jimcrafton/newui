@@ -96,13 +96,13 @@ namespace newui {
         // "and now repaint every view showing me."
         void updateAllViews();
 
-    protected:
-        // A registered view that goes takes itself out of views_ (addView() asks for its freeNotification()).
-        void notification(Component& component, Operation operation) override;
-
     private:
-        // Views are not owned by Model.
-        std::vector<View*> views_;
+        // Views are not owned by Model; one that goes takes itself out (going, its onFreeing()).
+        struct RegisteredView {
+            View* view = nullptr;
+            Connection going;
+        };
+        std::vector<RegisteredView> views_;
         std::uint32_t updateFlags_ = UpdateFlags::NoFlags;
     };
 

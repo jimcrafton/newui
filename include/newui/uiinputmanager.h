@@ -96,25 +96,26 @@ namespace newui {
             return redirectTarget_;
         }
 
-        // Non-owning: whoever built the tree keeps owning the real target.
-        // Reads as null once the target is destroyed (it tells this through freeNotification()).
-        void setRedirectTarget(View* target) {
-            redirectTarget_ = target;
-            if (target != nullptr) {
-                freeNotification(*target);
-            }
+        ~FocusGuide() override {
+            targetGoing_.disconnect();
         }
 
-    protected:
-        void notification(Component& component, Operation operation) override {
-            if (operation == Operation::Removing && static_cast<Component*>(redirectTarget_) == &component) {
-                redirectTarget_ = nullptr;
+        // Non-owning: whoever built the tree keeps owning the real target.
+        // Reads as null once the target is destroyed (its onFreeing()).
+        void setRedirectTarget(View* target) {
+            targetGoing_.disconnect();
+            redirectTarget_ = target;
+            if (target != nullptr) {
+                targetGoing_ = target->onFreeing().add([this](Component&) {
+                    redirectTarget_ = nullptr;
+                    return SyncReturn::Handled;
+                });
             }
-            SubView::notification(component, operation);
         }
 
     private:
         View* redirectTarget_ = nullptr;
+        Connection targetGoing_;
     };
 
     // Singleton home for the mouse/keyboard *policy* decisions this

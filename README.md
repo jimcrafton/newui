@@ -112,6 +112,7 @@ controller, a tool frame) must come from `createFrame`, or from `new` and be end
 | Tool and popup frames | whatever opened them: a controller or a frame |
 | A control's controller (`TextField`, `TextControl`, `ListView`, `TreeView`, `TableView`, `DropDownList`) | the control, unless something already owns it |
 | A `DropDownList`'s popup frame | the drop-down list |
+| A controller's model (`setModel`, also through a view's `setModel`) | the controller, unless something already owns it |
 
 A frame's component owner and its native owner window are separate: pass the latter to
 `initialize()`.
@@ -119,7 +120,9 @@ A frame's component owner and its native owner window are separate: pass the lat
 A control makes and owns a default controller. `setController(new MyController(...))` hands the
 control a new one, which it then owns; the one it replaces is freed if the control owned it. A
 controller that already has an owner is only used, so one controller can back several views (a
-`DropDownList` and its popup list share one) and outlives them all.
+`DropDownList` and its popup list share one) and outlives them all. Models follow the same rule:
+`setModel(new MyModel())` hands the controller a model it then owns, and a model owned elsewhere
+can back several controllers.
 
 ### `free()`
 
@@ -184,11 +187,12 @@ loop turn.
 | `Connections` | the same for several subscriptions held by a non-component |
 | `ScopedConnection` | one subscription that ends with the variable holding it |
 | `Callback<R(Args...)>` ([callback.h](include/newui/callback.h)) | one listener that returns a value, unset once its owner goes |
-| `freeNotification(other)` | being told, through `notification()`, that another component is going |
-| `other.onFreeing()` | the same for a holder that is not a component; remove the listener if the holder goes first |
+| `connect(other.onFreeing(), fn)` | being told that another component is going, while it is still whole |
+| `other.onFreeing().add(fn)` | the same for a holder that is not a component; remove the listener if the holder goes first |
 
 An object refers only to something that outlives it. Where the target can go first, the target
-tells the holder (the last two rows); nothing in newui turns null by itself. A plain
+tells the holder through `onFreeing()` (the last two rows); nothing in newui turns null by itself.
+An owner hears about its own components through `notification()` (added, and leaving). A plain
 `delegate += fn` lasts as long as the delegate does: use it only when what `fn` captures lives at
 least that long.
 

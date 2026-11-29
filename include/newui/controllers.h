@@ -102,7 +102,7 @@ namespace newui {
     // view has been torn down yet. Subscriptions a controller makes with Component::connect() end before its beforeDestruction() runs, so
     // nothing calls back into a controller on its way out. Override beforeDestruction() to stop what would otherwise reach it later:
     // background work (cancel, then wait), then the work it queued (RunLoop::cancelPosts(this)), and run-loop actions it registered.
-    // A vetoed close frees nothing. Something that can outlive such a controller is told when it goes (freeNotification(), onFreeing()).
+    // A vetoed close frees nothing. Something that can outlive such a controller is told when it goes (onFreeing()).
     class FrameController : public Controller {
     public:
         explicit FrameController(Frame& frame);

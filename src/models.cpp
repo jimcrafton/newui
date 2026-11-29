@@ -126,25 +126,41 @@ namespace newui {
         Model::setValue(newValue, key);
     }
 
-    Model::~Model() = default;
+    Model::~Model() {
+        for (RegisteredView& registered : views_) {
+            registered.going.disconnect();
+        }
+    }
 
     void Model::addView(View* view) {
         if (view == nullptr) {
             return;
         }
-        if (std::find(views_.begin(), views_.end(), view) != views_.end()) {
+        const auto found = std::find_if(views_.begin(), views_.end(),
+            [view](const RegisteredView& registered) { return registered.view == view; });
+        if (found != views_.end()) {
             return;
         }
-        // A view already being torn down is not registered: it can no longer tell this when it goes.
+        // A view already being torn down is not registered: its onFreeing() has fired.
         if (view->hasComponentState(ComponentState::TornDown)) {
             return;
         }
-        views_.push_back(view);
-        freeNotification(*view);
+        Connection going = view->onFreeing().add([this, view](Component&) {
+            views_.erase(std::remove_if(views_.begin(), views_.end(),
+                [view](const RegisteredView& registered) { return registered.view == view; }), views_.end());
+            return SyncReturn::Handled;
+        });
+        views_.push_back(RegisteredView{ view, going });
     }
 
     void Model::removeView(View* view) {
-        views_.erase(std::remove(views_.begin(), views_.end(), view), views_.end());
+        const auto found = std::find_if(views_.begin(), views_.end(),
+            [view](const RegisteredView& registered) { return registered.view == view; });
+        if (found == views_.end()) {
+            return;
+        }
+        found->going.disconnect();
+        views_.erase(found);
     }
 
     std::size_t Model::viewCount() const {
@@ -152,17 +168,9 @@ namespace newui {
     }
 
     void Model::updateAllViews() {
-        for (View* view : views_) {
-            view->style().markDirty();
+        for (RegisteredView& registered : views_) {
+            registered.view->style().markDirty();
         }
-    }
-
-    void Model::notification(Component& component, Operation operation) {
-        if (operation == Operation::Removing) {
-            views_.erase(std::remove_if(views_.begin(), views_.end(),
-                [&component](View* view) { return static_cast<Component*>(view) == &component; }), views_.end());
-        }
-        Component::notification(component, operation);
     }
 
     // -----------------------------------------------------------------

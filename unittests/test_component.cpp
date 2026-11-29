@@ -157,24 +157,21 @@ TEST_F(ComponentOwnership, FindComponentLooksOnlyAtDirectlyOwnedOnes) {
     root->free();
 }
 
-TEST_F(ComponentOwnership, AddedAndRemovedDelegatesFire) {
+TEST_F(ComponentOwnership, TheOwnerIsToldWhenAComponentIsAddedAndWhenOneLeaves) {
     Probe* root = make("root");
-    std::vector<std::string> events;
-    root->onComponentAdded().add([&events](Component&, Component& child) {
-        events.push_back("added " + child.name());
-        return newui::SyncReturn::Handled;
-    });
-    root->onComponentRemoved().add([&events](Component&, Component& child) {
-        events.push_back("removed " + child.name());
-        return newui::SyncReturn::Handled;
-    });
 
     Probe* a = root->createOwned<Probe>(log_, "a");
     Probe* b = root->createOwned<Probe>(log_, "b");
     root->removeComponent(a);
     b->free();
 
-    EXPECT_EQ(events, (std::vector<std::string>{"added a", "added b", "removed a", "removed b"}));
+    std::vector<std::string> events;
+    for (const std::string& entry : log_) {
+        if (entry.rfind("inserted ", 0) == 0 || entry.rfind("removing ", 0) == 0) {
+            events.push_back(entry);
+        }
+    }
+    EXPECT_EQ(events, (std::vector<std::string>{"inserted a", "inserted b", "removing a", "removing b"}));
     EXPECT_EQ(root->componentCount(), 0u);
     a->free();
     root->free();
