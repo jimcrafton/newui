@@ -4,6 +4,7 @@
 #include "io/zipfile.h"
 #include "manyrowsloader.h"
 #include "xlsx_sample.h"
+#include "testowner.h"
 
 #include <gtest/gtest.h>
 
@@ -355,7 +356,8 @@ TEST(XlsxFormat, RegistryAndLoader) {
     EXPECT_EQ(format->name(), "Excel");
 
     TempFile file("loader.xlsx", sampleBytes());
-    ManyRowsModel model(0);
+    TestOwner owner;
+    auto& model = *owner.make<ManyRowsModel>(0);
     std::string sheetName;
     ASSERT_TRUE(ManyRowsLoader::readInto(file.path(), model, nullptr, nullptr, nullptr, nullptr,
         [](const std::vector<std::string>& sheets) { return std::optional<std::size_t>(sheets.size() - 1); }, &sheetName));
@@ -364,7 +366,7 @@ TEST(XlsxFormat, RegistryAndLoader) {
     EXPECT_EQ(model.cellText(3999, 0), "4000");
 
     // through the worker thread, picking the first sheet
-    ManyRowsModel staging(0);
+    auto& staging = *owner.make<ManyRowsModel>(0);
     ManyRowsLoader loader(file.path(), staging);
     for (int i = 0; i < 2000 && loader.state() != ManyRowsLoader::State::AwaitingSheet; ++i) {
         std::this_thread::sleep_for(std::chrono::milliseconds(5));
@@ -387,7 +389,8 @@ TEST(XlsxFormatPerf, ReadsAFileNamedByTheEnvironment) {
         GTEST_SKIP() << "MANYROWS_PERF_XLSX not set";
     }
     auto start = std::chrono::steady_clock::now();
-    ManyRowsModel model(0);
+    TestOwner owner;
+    auto& model = *owner.make<ManyRowsModel>(0);
     ASSERT_TRUE(ManyRowsLoader::readInto(path, model));
     double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
     std::printf("read %zu rows x %zu columns in %.2f s\n", model.rowCount(), model.columnCount(), seconds);

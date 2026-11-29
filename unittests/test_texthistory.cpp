@@ -5,6 +5,8 @@
 
 #include <gtest/gtest.h>
 
+#include "testowner.h"
+
 #include <random>
 #include <string>
 #include <vector>
@@ -23,7 +25,8 @@ namespace {
 }
 
 TEST(HistoryTextModel, StartsWithNothingToUndoOrRedo) {
-    HistoryTextModel model(L"hello");
+    TestOwner owner;
+    auto& model = *owner.make<HistoryTextModel>(L"hello");
     EXPECT_FALSE(model.canUndo());
     EXPECT_FALSE(model.canRedo());
     EXPECT_FALSE(model.undo());
@@ -33,7 +36,8 @@ TEST(HistoryTextModel, StartsWithNothingToUndoOrRedo) {
 }
 
 TEST(HistoryTextModel, UndoAndRedoPutAnInsertBackAndForth) {
-    HistoryTextModel model(L"hello world");
+    TestOwner owner;
+    auto& model = *owner.make<HistoryTextModel>(L"hello world");
     model.insert(5, L", cruel");
     ASSERT_EQ(model.text(), L"hello, cruel world");
 
@@ -54,7 +58,8 @@ TEST(HistoryTextModel, UndoAndRedoPutAnInsertBackAndForth) {
 }
 
 TEST(HistoryTextModel, UndoRestoresRemovedAndReplacedText) {
-    HistoryTextModel model(L"one two three");
+    TestOwner owner;
+    auto& model = *owner.make<HistoryTextModel>(L"one two three");
     model.remove(TextRange(3, 4));
     ASSERT_EQ(model.text(), L"one three");
     model.replace(TextRange(4, 5), L"3");
@@ -73,7 +78,8 @@ TEST(HistoryTextModel, UndoRestoresRemovedAndReplacedText) {
 }
 
 TEST(HistoryTextModel, TypingIsOneStepPerRunOfTheSameKindOfCharacter) {
-    HistoryTextModel model;
+    TestOwner owner;
+    auto& model = *owner.make<HistoryTextModel>();
     type(model, L"hello world");
     EXPECT_EQ(model.undoStepCount(), 3u);   // "hello", " ", "world"
     ASSERT_TRUE(model.undo());
@@ -89,7 +95,8 @@ TEST(HistoryTextModel, TypingIsOneStepPerRunOfTheSameKindOfCharacter) {
 }
 
 TEST(HistoryTextModel, ALineBreakIsAStepOfItsOwn) {
-    HistoryTextModel model;
+    TestOwner owner;
+    auto& model = *owner.make<HistoryTextModel>();
     type(model, L"ab\ncd");
     EXPECT_EQ(model.undoStepCount(), 3u);
     model.undo();
@@ -99,7 +106,8 @@ TEST(HistoryTextModel, ALineBreakIsAStepOfItsOwn) {
 }
 
 TEST(HistoryTextModel, PastedAndReplacedTextAreNotMergedIntoTyping) {
-    HistoryTextModel model;
+    TestOwner owner;
+    auto& model = *owner.make<HistoryTextModel>();
     type(model, L"abc");
     model.insert(3, L"defg");   // a paste
     type(model, L"h");
@@ -109,7 +117,8 @@ TEST(HistoryTextModel, PastedAndReplacedTextAreNotMergedIntoTyping) {
 }
 
 TEST(HistoryTextModel, BackspaceRunsAreOneStep) {
-    HistoryTextModel model(L"hello world");
+    TestOwner owner;
+    auto& model = *owner.make<HistoryTextModel>(L"hello world");
     for (int i = 0; i < 5; ++i) {
         model.remove(TextRange(10 - static_cast<size_t>(i), 1));   // backspace from the end
     }
@@ -125,7 +134,8 @@ TEST(HistoryTextModel, BackspaceRunsAreOneStep) {
 }
 
 TEST(HistoryTextModel, DeleteRunsAreOneStep) {
-    HistoryTextModel model(L"hello world");
+    TestOwner owner;
+    auto& model = *owner.make<HistoryTextModel>(L"hello world");
     for (int i = 0; i < 5; ++i) {
         model.remove(TextRange(6, 1));   // forward Delete at the same place
     }
@@ -136,7 +146,8 @@ TEST(HistoryTextModel, DeleteRunsAreOneStep) {
 }
 
 TEST(HistoryTextModel, BackspaceOverJustTypedTextShrinksTheRunAndAnEmptiedRunLeavesNothing) {
-    HistoryTextModel model(L"x");
+    TestOwner owner;
+    auto& model = *owner.make<HistoryTextModel>(L"x");
     type(model, L"abc");   // "xabc"
     model.remove(TextRange(3, 1));
     model.remove(TextRange(2, 1));
@@ -145,7 +156,7 @@ TEST(HistoryTextModel, BackspaceOverJustTypedTextShrinksTheRunAndAnEmptiedRunLea
     ASSERT_TRUE(model.undo());
     EXPECT_EQ(model.text(), L"x");
 
-    HistoryTextModel other(L"x");
+    auto& other = *owner.make<HistoryTextModel>(L"x");
     type(other, L"a");
     other.remove(TextRange(1, 1));
     EXPECT_EQ(other.text(), L"x");
@@ -154,7 +165,8 @@ TEST(HistoryTextModel, BackspaceOverJustTypedTextShrinksTheRunAndAnEmptiedRunLea
 }
 
 TEST(HistoryTextModel, BreakCoalescingStartsANewStep) {
-    HistoryTextModel model;
+    TestOwner owner;
+    auto& model = *owner.make<HistoryTextModel>();
     type(model, L"ab");
     model.breakCoalescing();
     type(model, L"cd");
@@ -164,14 +176,16 @@ TEST(HistoryTextModel, BreakCoalescingStartsANewStep) {
 }
 
 TEST(HistoryTextModel, TypingNotAtTheEndOfTheLastRunIsANewStep) {
-    HistoryTextModel model;
+    TestOwner owner;
+    auto& model = *owner.make<HistoryTextModel>();
     type(model, L"abc");
     model.insert(0, L"X");   // somewhere else
     EXPECT_EQ(model.undoStepCount(), 2u);
 }
 
 TEST(HistoryTextModel, AGroupIsOneStepHoweverManyEditsItHolds) {
-    HistoryTextModel model(L"a b a");
+    TestOwner owner;
+    auto& model = *owner.make<HistoryTextModel>(L"a b a");
     model.beginGroup();
     model.replace(TextRange(0, 1), L"X");
     model.replace(TextRange(4, 1), L"X");
@@ -190,7 +204,8 @@ TEST(HistoryTextModel, AGroupIsOneStepHoweverManyEditsItHolds) {
 }
 
 TEST(HistoryTextModel, AGroupOfEditsThatDependOnEachOtherUndoesInReverseAndRedoesInOrder) {
-    HistoryTextModel model(L"0123456789");
+    TestOwner owner;
+    auto& model = *owner.make<HistoryTextModel>(L"0123456789");
     model.beginGroup();
     model.insert(2, L"abc");        // 01abc23456789
     model.remove(TextRange(0, 4));  // c23456789   - reaches into what was just inserted
@@ -204,14 +219,16 @@ TEST(HistoryTextModel, AGroupOfEditsThatDependOnEachOtherUndoesInReverseAndRedoe
 }
 
 TEST(HistoryTextModel, AnEmptyGroupAddsNothing) {
-    HistoryTextModel model(L"a");
+    TestOwner owner;
+    auto& model = *owner.make<HistoryTextModel>(L"a");
     model.beginGroup();
     model.endGroup();
     EXPECT_FALSE(model.canUndo());
 }
 
 TEST(HistoryTextModel, ANewEditEndsTheRedoHistory) {
-    HistoryTextModel model(L"abc");
+    TestOwner owner;
+    auto& model = *owner.make<HistoryTextModel>(L"abc");
     model.insert(3, L"1");
     model.breakCoalescing();
     model.insert(4, L"2");
@@ -223,7 +240,8 @@ TEST(HistoryTextModel, ANewEditEndsTheRedoHistory) {
 }
 
 TEST(HistoryTextModel, TypingAfterAnUndoIsANewStepNotAMergeIntoTheOldOne) {
-    HistoryTextModel model;
+    TestOwner owner;
+    auto& model = *owner.make<HistoryTextModel>();
     type(model, L"abc");
     model.undo();
     type(model, L"xyz");
@@ -237,7 +255,8 @@ TEST(HistoryTextModel, TypingAfterAnUndoIsANewStepNotAMergeIntoTheOldOne) {
 }
 
 TEST(HistoryTextModel, SetTextAndClearForgetTheHistory) {
-    HistoryTextModel model(L"abc");
+    TestOwner owner;
+    auto& model = *owner.make<HistoryTextModel>(L"abc");
     model.insert(3, L"d");
     ASSERT_TRUE(model.canUndo());
     model.setText(L"loaded");
@@ -255,7 +274,8 @@ TEST(HistoryTextModel, SetTextAndClearForgetTheHistory) {
 }
 
 TEST(HistoryTextModel, CleanStateFollowsSaveEditUndoRedo) {
-    HistoryTextModel model(L"abc");
+    TestOwner owner;
+    auto& model = *owner.make<HistoryTextModel>(L"abc");
     EXPECT_TRUE(model.isClean());
     model.insert(3, L"d");
     EXPECT_FALSE(model.isClean());
@@ -285,7 +305,7 @@ TEST(HistoryTextModel, CleanStateFollowsSaveEditUndoRedo) {
     model.undo();
     EXPECT_TRUE(model.isClean());
 
-    HistoryTextModel lost(L"abc");
+    auto& lost = *owner.make<HistoryTextModel>(L"abc");
     lost.insert(3, L"d");
     lost.markClean();
     lost.undo();
@@ -295,7 +315,8 @@ TEST(HistoryTextModel, CleanStateFollowsSaveEditUndoRedo) {
 }
 
 TEST(HistoryTextModel, UndoAndRedoFireTheOrdinaryEditEvents) {
-    HistoryTextModel model(L"hello world");
+    TestOwner owner;
+    auto& model = *owner.make<HistoryTextModel>(L"hello world");
     model.replace(TextRange(6, 5), L"there");
 
     std::vector<std::wstring> seen;
@@ -315,7 +336,8 @@ TEST(HistoryTextModel, UndoAndRedoFireTheOrdinaryEditEvents) {
 }
 
 TEST(HistoryTextModel, AVetoedEditLeavesNoStep) {
-    HistoryTextModel model(L"abc");
+    TestOwner owner;
+    auto& model = *owner.make<HistoryTextModel>(L"abc");
     model.onBeforeChar.add([](TextModel&, size_t, wchar_t, newui::text::CharChangeKind, bool& canChange) {
         canChange = false;
         return newui::SyncReturn::Handled;
@@ -326,7 +348,8 @@ TEST(HistoryTextModel, AVetoedEditLeavesNoStep) {
 }
 
 TEST(HistoryTextModel, AVetoedUndoKeepsTheStep) {
-    HistoryTextModel model(L"abc");
+    TestOwner owner;
+    auto& model = *owner.make<HistoryTextModel>(L"abc");
     model.insert(3, L"defg");
     bool allow = false;
     model.onBeforeRangeChanged.add([&](TextModel&, const TextRange&, const std::wstring&, bool& canChange) {
@@ -342,7 +365,8 @@ TEST(HistoryTextModel, AVetoedUndoKeepsTheStep) {
 }
 
 TEST(HistoryTextModel, TheOldestStepsAreDroppedBeyondTheLimit) {
-    HistoryTextModel model;
+    TestOwner owner;
+    auto& model = *owner.make<HistoryTextModel>();
     model.setMaxUndoSteps(3);
     for (int i = 0; i < 6; ++i) {
         model.insert(model.length(), L"ab");   // pasted-size, so no merging
@@ -354,7 +378,8 @@ TEST(HistoryTextModel, TheOldestStepsAreDroppedBeyondTheLimit) {
 }
 
 TEST(HistoryTextModel, TheModelSnapshotIsUnaffectedByLaterEdits) {
-    HistoryTextModel model(L"snap");
+    TestOwner owner;
+    auto& model = *owner.make<HistoryTextModel>(L"snap");
     const newui::text::PieceTree snapshot = model.snapshot();
     model.insert(4, L"shot");
     model.undo();
@@ -375,7 +400,8 @@ TEST(HistoryTextModel, RandomEditsUndoAllTheWayBackAndRedoAllTheWayForward) {
             return s;
         };
         const std::wstring initial = randomText(rng() % 60);
-        HistoryTextModel model(initial);
+        TestOwner owner;
+        auto& model = *owner.make<HistoryTextModel>(initial);
         std::wstring reference = initial;
         for (int step = 0; step < 300; ++step) {
             const size_t at = reference.empty() ? 0 : rng() % (reference.size() + 1);
@@ -443,7 +469,8 @@ TEST(HistoryTextModel, RandomEditsUndoAllTheWayBackAndRedoAllTheWayForward) {
 }
 
 TEST(TextControlUndo, UndoAndRedoGoThroughTheModelAndPlaceTheCaretAtTheEndOfTheRestoredText) {
-    newui::TextControl control;
+    TestOwner owner;
+    auto& control = *owner.make<newui::TextControl>();
     control.setModel(new HistoryTextModel());
     control.setText(L"hello world");
     EXPECT_FALSE(control.canUndo());
@@ -465,7 +492,8 @@ TEST(TextControlUndo, UndoAndRedoGoThroughTheModelAndPlaceTheCaretAtTheEndOfTheR
 }
 
 TEST(TextControlUndo, APlainTextModelHasNoHistory) {
-    newui::TextControl control;
+    TestOwner owner;
+    auto& control = *owner.make<newui::TextControl>();
     control.setText(L"abc");
     control.model().insert(3, L"d");
     EXPECT_FALSE(control.canUndo());
@@ -483,7 +511,8 @@ namespace {
 }
 
 TEST(TextControlClipboard, CopyPutsTheSelectionOnTheClipboardAndLeavesTheText) {
-    newui::TextControl control;
+    TestOwner owner;
+    auto& control = *owner.make<newui::TextControl>();
     control.setText(L"hello world");
     EXPECT_FALSE(control.copy());   // nothing selected
     control.selection().setRange(TextRange(6, 5));
@@ -493,7 +522,8 @@ TEST(TextControlClipboard, CopyPutsTheSelectionOnTheClipboardAndLeavesTheText) {
 }
 
 TEST(TextControlClipboard, CutRemovesTheSelectionAndPlacesTheCaretWhereItWas) {
-    newui::TextControl control;
+    TestOwner owner;
+    auto& control = *owner.make<newui::TextControl>();
     control.setModel(new HistoryTextModel());
     control.setText(L"hello world");
     control.selection().setRange(TextRange(0, 6));
@@ -507,7 +537,8 @@ TEST(TextControlClipboard, CutRemovesTheSelectionAndPlacesTheCaretWhereItWas) {
 }
 
 TEST(TextControlClipboard, PasteReplacesTheSelectionOrInsertsAtTheCaretAndIsOneUndoStep) {
-    newui::TextControl control;
+    TestOwner owner;
+    auto& control = *owner.make<newui::TextControl>();
     control.setModel(new HistoryTextModel());
     ASSERT_TRUE(newui::ClipboardManager::setText(L"XYZ"));
     control.setText(L"abcdef");
@@ -527,14 +558,16 @@ TEST(TextControlClipboard, PasteReplacesTheSelectionOrInsertsAtTheCaretAndIsOneU
 }
 
 TEST(TextControlClipboard, PasteIntoASingleLineFieldTurnsLineBreaksIntoSpaces) {
-    newui::TextField field;
+    TestOwner owner;
+    auto& field = *owner.make<newui::TextField>();
     ASSERT_TRUE(newui::ClipboardManager::setText(L"a\r\nb\nc\rd"));
     ASSERT_TRUE(field.paste());
     EXPECT_EQ(field.text(), L"a b c d");
 }
 
 TEST(TextControlClipboard, PasteWithNoTextOnTheClipboardDoesNothing) {
-    newui::TextControl control;
+    TestOwner owner;
+    auto& control = *owner.make<newui::TextControl>();
     control.setText(L"abc");
     ASSERT_TRUE(newui::ClipboardManager::setText(L""));
     EXPECT_FALSE(control.paste());
@@ -542,7 +575,8 @@ TEST(TextControlClipboard, PasteWithNoTextOnTheClipboardDoesNothing) {
 }
 
 TEST(TextControlClipboard, SecureEntryNeverCopiesAndReadOnlyNeverChanges) {
-    newui::TextControl secret;
+    TestOwner owner;
+    auto& secret = *owner.make<newui::TextControl>();
     secret.setText(L"hunter2");
     secret.selection().setRange(TextRange(0, 7));
     ASSERT_TRUE(newui::ClipboardManager::setText(L"untouched"));
@@ -552,7 +586,7 @@ TEST(TextControlClipboard, SecureEntryNeverCopiesAndReadOnlyNeverChanges) {
     EXPECT_EQ(clipboardText(), L"untouched");
     EXPECT_EQ(secret.text(), L"hunter2");
 
-    newui::TextControl locked;
+    auto& locked = *owner.make<newui::TextControl>();
     locked.setText(L"fixed");
     locked.selection().setRange(TextRange(0, 5));
     locked.inputTraits().setReadOnly(true);
@@ -563,7 +597,8 @@ TEST(TextControlClipboard, SecureEntryNeverCopiesAndReadOnlyNeverChanges) {
 }
 
 TEST(HistoryTextModel, OnHistoryChangedFiresAfterTheHistoryIsUpdatedNotBefore) {
-    HistoryTextModel model(L"abc");
+    TestOwner owner;
+    auto& model = *owner.make<HistoryTextModel>(L"abc");
     struct Seen { bool canUndo; bool canRedo; };
     std::vector<Seen> seen;
     model.onHistoryChanged.add([&](TextModel& sender) {

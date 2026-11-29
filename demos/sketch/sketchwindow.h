@@ -104,8 +104,8 @@ namespace sketch {
         // Menu items whose text or state changes ("View/Color Mode/RGB", "Edit/Undo"), found once.
         std::map<std::string, newui::MenuItem*> menuItems_;
         // Items replaced by a rebuild of Open Recent: the entry that was just clicked is still running when it asks for the rebuild,
-        // so what it replaces is only deleted by the next one.
-        std::vector<std::unique_ptr<newui::MenuItem>> parkedMenuItems_;
+        // so what it replaces is owned by this controller and only freed by the next one.
+        std::vector<newui::MenuItem*> parkedMenuItems_;
     };
 
 }

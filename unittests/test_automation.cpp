@@ -205,10 +205,7 @@ TEST_F(AutomationFixture, MenuBarListsItsTopLevelButtons) {
     auto* bar = new MenuBar();
     bar->setName("autoBar");
     bar->setBounds(Rect(0, 0, 300, 24));
-    std::vector<std::unique_ptr<MenuItem>> items;
-    items.push_back(std::make_unique<MenuItem>("&File"));
-    items.push_back(std::make_unique<MenuItem>("&Edit"));
-    bar->setMenuItems(std::move(items));
+    bar->setMenuItems({ new MenuItem("&File"), new MenuItem("&Edit") });
     root->addChild(bar);
 
     std::string answer = Automation::handle("{\"cmd\":\"menuBar\",\"name\":\"autoBar\"}");

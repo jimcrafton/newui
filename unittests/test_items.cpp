@@ -10,6 +10,8 @@
 
 #include <gtest/gtest.h>
 
+#include "testowner.h"
+
 using namespace newui;
 
 namespace {
@@ -80,17 +82,20 @@ public:
 // ---------------------------------------------------------------------
 
 TEST(ListController, DefaultItemClassNameIsListItem) {
-    ListController controller;
+    TestOwner owner;
+    auto& controller = *owner.make<ListController>();
     EXPECT_EQ(controller.defaultItemClassName(), "ListItem");
 }
 
 TEST(TreeController, DefaultItemClassNameIsTreeItem) {
-    TreeController controller;
+    TestOwner owner;
+    auto& controller = *owner.make<TreeController>();
     EXPECT_EQ(controller.defaultItemClassName(), "TreeItem");
 }
 
 TEST(TableController, DefaultItemClassNameIsTableItem) {
-    TableController controller;
+    TestOwner owner;
+    auto& controller = *owner.make<TableController>();
     EXPECT_EQ(controller.defaultItemClassName(), "TableItem");
 }
 
@@ -99,31 +104,36 @@ TEST(TableController, DefaultItemClassNameIsTableItem) {
 // 0.0f), same "no behavior change for any existing caller" contract every
 // other virtual added to these classes has kept.
 TEST(ListController, IconForDefaultsToNulloptAndIconSizeIsZero) {
-    ListController controller;
+    TestOwner owner;
+    auto& controller = *owner.make<ListController>();
     EXPECT_FALSE(controller.iconFor(0).has_value());
     EXPECT_FLOAT_EQ(controller.iconSize(), 0.0f);
     EXPECT_FLOAT_EQ(controller.iconGap(), 6.0f);
 }
 
 TEST(TreeController, IconForDefaultsToNullopt) {
-    TreeController controller;
+    TestOwner owner;
+    auto& controller = *owner.make<TreeController>();
     EXPECT_FALSE(controller.iconFor({0u}).has_value());
 }
 
 TEST(TableController, IconForDefaultsToNullopt) {
-    TableController controller;
+    TestOwner owner;
+    auto& controller = *owner.make<TableController>();
     EXPECT_FALSE(controller.iconFor(0, 0).has_value());
 }
 
 TEST(ListController, CreateItemReturnsNonNull) {
-    ListController controller;
+    TestOwner owner;
+    auto& controller = *owner.make<ListController>();
     ListItem* item = controller.createItem(0);
     ASSERT_NE(item, nullptr);
     controller.releaseItem(item);
 }
 
 TEST(ListController, ReleaseItemThenCreateItemReusesSamePointer) {
-    ListController controller;
+    TestOwner owner;
+    auto& controller = *owner.make<ListController>();
     ListItem* first = controller.createItem(0);
     ASSERT_NE(first, nullptr);
 
@@ -135,19 +145,22 @@ TEST(ListController, ReleaseItemThenCreateItemReusesSamePointer) {
 }
 
 TEST(ListController, UnknownDefaultItemClassNameMakesCreateItemThrow) {
-    ListController controller;
+    TestOwner owner;
+    auto& controller = *owner.make<ListController>();
     controller.setDefaultItemClassName("NoSuchItemClass");
     EXPECT_THROW(controller.createItem(0), std::runtime_error);
 }
 
 TEST(ListController, BlankDefaultItemClassNameMakesCreateItemThrow) {
-    ListController controller;
+    TestOwner owner;
+    auto& controller = *owner.make<ListController>();
     controller.setDefaultItemClassName("");
     EXPECT_THROW(controller.createItem(0), std::runtime_error);
 }
 
 TEST(TableController, CreateItemPoolsAndReuses) {
-    TableController controller;
+    TestOwner owner;
+    auto& controller = *owner.make<TableController>();
     TableItem* first = controller.createItem(0, 0);
     ASSERT_NE(first, nullptr);
 
@@ -159,7 +172,8 @@ TEST(TableController, CreateItemPoolsAndReuses) {
 }
 
 TEST(TreeController, CreateItemPoolsAndReuses) {
-    TreeController controller;
+    TestOwner owner;
+    auto& controller = *owner.make<TreeController>();
     TreeItem* first = controller.createItem({});
     ASSERT_NE(first, nullptr);
 
@@ -176,10 +190,10 @@ TEST(TreeController, CreateItemPoolsAndReuses) {
 // ---------------------------------------------------------------------
 
 TEST(TreeController, VisibleCountIsRootChildCountByDefaultAllCollapsed) {
-    auto modelOwner = std::make_unique<StubTreeModel>();
-    StubTreeModel& model = *modelOwner;
-    TreeController controller;
-    controller.setModel(modelOwner.release());
+    TestOwner owner;
+    auto& controller = *owner.make<TreeController>();
+    auto& model = *new StubTreeModel();
+    controller.setModel(&model);
 
     ASSERT_EQ(controller.visibleCount(), 2u);
     EXPECT_EQ(controller.pathAt(0), (std::vector<std::size_t>{ 0u }));
@@ -187,10 +201,10 @@ TEST(TreeController, VisibleCountIsRootChildCountByDefaultAllCollapsed) {
 }
 
 TEST(TreeController, ExpandingANodeRevealsItsChildrenInPlace) {
-    auto modelOwner = std::make_unique<StubTreeModel>();
-    StubTreeModel& model = *modelOwner;
-    TreeController controller;
-    controller.setModel(modelOwner.release());
+    TestOwner owner;
+    auto& controller = *owner.make<TreeController>();
+    auto& model = *new StubTreeModel();
+    controller.setModel(&model);
 
     controller.setExpanded({ 0u }, true);
 
@@ -202,10 +216,10 @@ TEST(TreeController, ExpandingANodeRevealsItsChildrenInPlace) {
 }
 
 TEST(TreeController, CollapsingHidesChildrenAgain) {
-    auto modelOwner = std::make_unique<StubTreeModel>();
-    StubTreeModel& model = *modelOwner;
-    TreeController controller;
-    controller.setModel(modelOwner.release());
+    TestOwner owner;
+    auto& controller = *owner.make<TreeController>();
+    auto& model = *new StubTreeModel();
+    controller.setModel(&model);
 
     controller.toggleExpanded({ 0u });
     ASSERT_EQ(controller.visibleCount(), 4u);
@@ -215,10 +229,10 @@ TEST(TreeController, CollapsingHidesChildrenAgain) {
 }
 
 TEST(TreeController, VisibleIndexOfFindsAVisiblePathAndNulloptForAHiddenOne) {
-    auto modelOwner = std::make_unique<StubTreeModel>();
-    StubTreeModel& model = *modelOwner;
-    TreeController controller;
-    controller.setModel(modelOwner.release());
+    TestOwner owner;
+    auto& controller = *owner.make<TreeController>();
+    auto& model = *new StubTreeModel();
+    controller.setModel(&model);
 
     EXPECT_EQ(controller.visibleIndexOf({ 0u, 0u }), std::nullopt) << "0/0 is hidden while 0 is collapsed";
 
@@ -228,10 +242,10 @@ TEST(TreeController, VisibleIndexOfFindsAVisiblePathAndNulloptForAHiddenOne) {
 }
 
 TEST(TreeController, OnDataChangedFiresWhenExpandStateActuallyChanges) {
-    auto modelOwner = std::make_unique<StubTreeModel>();
-    StubTreeModel& model = *modelOwner;
-    TreeController controller;
-    controller.setModel(modelOwner.release());
+    TestOwner owner;
+    auto& controller = *owner.make<TreeController>();
+    auto& model = *new StubTreeModel();
+    controller.setModel(&model);
 
     int dataChangedCount = 0;
     controller.onDataChanged.add([&](TreeController&) {
@@ -250,10 +264,10 @@ TEST(TreeController, OnDataChangedFiresWhenExpandStateActuallyChanges) {
 }
 
 TEST(TreeController, TotalHeightItemOffsetAndIndexAtOverVisibleRows) {
-    auto modelOwner = std::make_unique<StubTreeModel>();
-    StubTreeModel& model = *modelOwner;
-    TreeController controller;
-    controller.setModel(modelOwner.release());
+    TestOwner owner;
+    auto& controller = *owner.make<TreeController>();
+    auto& model = *new StubTreeModel();
+    controller.setModel(&model);
     controller.setDefaultItemHeight(20.0f);
     controller.setExpanded({ 0u }, true);  // 4 visible rows now
 
@@ -264,24 +278,25 @@ TEST(TreeController, TotalHeightItemOffsetAndIndexAtOverVisibleRows) {
 }
 
 TEST(ListController, ItemCountIsZeroWithNoModel) {
-    ListController controller;
+    TestOwner owner;
+    auto& controller = *owner.make<ListController>();
     EXPECT_EQ(controller.itemCount(), 0u);
 }
 
 TEST(ListController, ItemCountForwardsToModelSize) {
-    auto modelOwner = std::make_unique<StubListModel>();
-    StubListModel& model = *modelOwner;
-    ListController controller;
-    controller.setModel(modelOwner.release());
+    TestOwner owner;
+    auto& controller = *owner.make<ListController>();
+    auto& model = *new StubListModel();
+    controller.setModel(&model);
 
     EXPECT_EQ(controller.itemCount(), model.rows.size());
 }
 
 TEST(ListController, OnDataChangedFiresWhenModelChanges) {
-    auto modelOwner = std::make_unique<StubListModel>();
-    StubListModel& model = *modelOwner;
-    ListController controller;
-    controller.setModel(modelOwner.release());
+    TestOwner owner;
+    auto& controller = *owner.make<ListController>();
+    auto& model = *new StubListModel();
+    controller.setModel(&model);
 
     int dataChangedCount = 0;
     controller.onDataChanged.add([&](ListController&) {
@@ -301,7 +316,8 @@ TEST(ListController, OnDataChangedFiresWhenModelChanges) {
 // ---------------------------------------------------------------------
 
 TEST(ListController, ItemHeightDefaultsToDefaultItemHeightForEveryIndex) {
-    ListController controller;
+    TestOwner owner;
+    auto& controller = *owner.make<ListController>();
     controller.setDefaultItemHeight(30.0f);
 
     EXPECT_FLOAT_EQ(controller.itemHeight(0), 30.0f);
@@ -309,10 +325,10 @@ TEST(ListController, ItemHeightDefaultsToDefaultItemHeightForEveryIndex) {
 }
 
 TEST(ListController, TotalHeightItemOffsetAndIndexAtAgreeForAUniformHeightList) {
-    auto modelOwner = std::make_unique<StubListModel>();  // 3 rows
-    StubListModel& model = *modelOwner;
-    ListController controller;
-    controller.setModel(modelOwner.release());
+    TestOwner owner;
+    auto& controller = *owner.make<ListController>();
+    auto& model = *new StubListModel();  // 3 rows
+    controller.setModel(&model);
     controller.setDefaultItemHeight(20.0f);
 
     EXPECT_FLOAT_EQ(controller.totalHeight(), 60.0f);
@@ -342,10 +358,10 @@ public:
 }  // namespace
 
 TEST(ListController, CustomizedItemHeightChangesTotalHeightItemOffsetAndIndexAt) {
-    auto modelOwner = std::make_unique<StubListModel>();  // 3 rows: 0, 1, 2
-    StubListModel& model = *modelOwner;
-    DoubleHeightSecondRowController controller;
-    controller.setModel(modelOwner.release());
+    TestOwner owner;
+    auto& controller = *owner.make<DoubleHeightSecondRowController>();
+    auto& model = *new StubListModel();  // 3 rows: 0, 1, 2
+    controller.setModel(&model);
     controller.setDefaultItemHeight(20.0f);
 
     // Row 0: [0, 20), row 1 (doubled): [20, 60), row 2: [60, 80).
@@ -361,7 +377,8 @@ TEST(ListController, CustomizedItemHeightChangesTotalHeightItemOffsetAndIndexAt)
 // ---------------------------------------------------------------------
 
 TEST(ListItem, PaintWithNoModelDoesNotCrash) {
-    ListController controller;
+    TestOwner owner;
+    auto& controller = *owner.make<ListController>();
     ListItem* item = controller.createItem(0);
     ASSERT_NE(item, nullptr);
 
@@ -371,10 +388,10 @@ TEST(ListItem, PaintWithNoModelDoesNotCrash) {
 }
 
 TEST(ListItem, PaintWithStubModelDoesNotCrash) {
-    auto modelOwner = std::make_unique<StubListModel>();
-    StubListModel& model = *modelOwner;
-    ListController controller;
-    controller.setModel(modelOwner.release());
+    TestOwner owner;
+    auto& controller = *owner.make<ListController>();
+    auto& model = *new StubListModel();
+    controller.setModel(&model);
 
     ListItem* item = controller.createItem(1);
     ASSERT_NE(item, nullptr);
@@ -431,7 +448,8 @@ TEST_F(PaintItemIconFixture, PaintItemIconReturnsIconSizePlusGapForARealResource
 }
 
 TEST_F(PaintItemIconFixture, ListItemPaintWithAnIconReturningControllerDoesNotCrash) {
-    IconReturningListController controller;
+    TestOwner owner;
+    auto& controller = *owner.make<IconReturningListController>();
     ListItem* item = controller.createItem(0);
     ASSERT_NE(item, nullptr);
 
@@ -441,7 +459,8 @@ TEST_F(PaintItemIconFixture, ListItemPaintWithAnIconReturningControllerDoesNotCr
 }
 
 TEST(Item, PaintSetsClientBoundsFromStyle) {
-    ListController controller;
+    TestOwner owner;
+    auto& controller = *owner.make<ListController>();
     ListItem* item = controller.createItem(0);
     ASSERT_NE(item, nullptr);
 
@@ -461,7 +480,8 @@ TEST(Item, PaintSetsClientBoundsFromStyle) {
 // ---------------------------------------------------------------------
 
 TEST(TreeItem, PaintWithNoModelDoesNotCrash) {
-    TreeController controller;
+    TestOwner owner;
+    auto& controller = *owner.make<TreeController>();
     TreeItem* item = controller.createItem({});
     ASSERT_NE(item, nullptr);
 
@@ -471,10 +491,10 @@ TEST(TreeItem, PaintWithNoModelDoesNotCrash) {
 }
 
 TEST(TreeItem, PaintForALeafAndAnExpandableNodeBothDoNotCrash) {
-    auto modelOwner = std::make_unique<StubTreeModel>();
-    StubTreeModel& model = *modelOwner;
-    TreeController controller;
-    controller.setModel(modelOwner.release());
+    TestOwner owner;
+    auto& controller = *owner.make<TreeController>();
+    auto& model = *new StubTreeModel();
+    controller.setModel(&model);
 
     // Path {0} has children (expandable, draws a glyph); path {1} is a
     // leaf (no glyph, same reserved indent space).
@@ -490,10 +510,10 @@ TEST(TreeItem, PaintForALeafAndAnExpandableNodeBothDoNotCrash) {
 }
 
 TEST(TreeItem, PaintAtADeeperPathDoesNotCrash) {
-    auto modelOwner = std::make_unique<StubTreeModel>();
-    StubTreeModel& model = *modelOwner;
-    TreeController controller;
-    controller.setModel(modelOwner.release());
+    TestOwner owner;
+    auto& controller = *owner.make<TreeController>();
+    auto& model = *new StubTreeModel();
+    controller.setModel(&model);
     controller.setExpanded({ 0u }, true);
 
     TreeItem* item = controller.createItem({ 0u, 1u });
@@ -513,7 +533,8 @@ public:
 }  // namespace
 
 TEST_F(PaintItemIconFixture, TreeItemPaintWithAnIconReturningControllerDoesNotCrash) {
-    IconReturningTreeController controller;
+    TestOwner owner;
+    auto& controller = *owner.make<IconReturningTreeController>();
     TreeItem* item = controller.createItem({});
     ASSERT_NE(item, nullptr);
 

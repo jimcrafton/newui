@@ -188,25 +188,28 @@ std::string stripMnemonics(const std::string& text) {
     return out;
 }
 
-MenuItem::~MenuItem() {
-    deleteChildren();
-}
-
-void MenuItem::addChild(MenuItem* child) {
-    if (child == nullptr || child->parent_ == this) {
-        return;
+MenuItem* MenuItem::addChild(MenuItem* child) {
+    if (child == nullptr) {
+        return nullptr;
+    }
+    if (child->parent_ == this) {
+        return child;
+    }
+    for (const MenuItem* above = this; above != nullptr; above = above->parent_) {
+        if (above == child) {
+            return nullptr;
+        }
     }
     if (child->parent_ != nullptr) {
         child->parent_->removeChild(child);
     }
+    addComponent(child);
+    if (child->owner() != this) {
+        return nullptr;
+    }
     child->parent_ = this;
     children_.push_back(child);
-}
-
-MenuItem* MenuItem::addChild(std::unique_ptr<MenuItem> child) {
-    MenuItem* raw = child.release();
-    addChild(raw);
-    return raw;
+    return child;
 }
 
 void MenuItem::removeChild(MenuItem* child) {
@@ -216,6 +219,15 @@ void MenuItem::removeChild(MenuItem* child) {
     }
     children_.erase(it);
     child->parent_ = nullptr;
+    removeComponent(child);
+}
+
+void MenuItem::notification(Component& component, Operation operation) {
+    Component::notification(component, operation);
+    // A child freed while attached: only its address is used, it is on its way out.
+    if (operation == Operation::Removing) {
+        children_.erase(std::remove(children_.begin(), children_.end(), &component), children_.end());
+    }
 }
 
 void MenuItem::reorderChild(MenuItem* child, std::size_t newIndex) {
@@ -229,11 +241,10 @@ void MenuItem::reorderChild(MenuItem* child, std::size_t newIndex) {
 }
 
 void MenuItem::deleteChildren() {
-    std::vector<MenuItem*> children = std::move(children_);
-    children_.clear();
-    for (MenuItem* child : children) {
-        child->parent_ = nullptr;
-        delete child;
+    while (!children_.empty()) {
+        MenuItem* child = children_.back();
+        removeChild(child);
+        child->free();
     }
 }
 
@@ -485,38 +496,34 @@ MenuBar::MenuBar() {
     setStyle(std::make_unique<ThemedMenuBarBackgroundStyle>());
     setLayout(std::make_unique<FlexLayout>(Orientation::Horizontal));
     setDesiredSize(Size(0.0f, 32.0f));  // caller can override via setDesiredSize() afterward
+    root_ = createOwned<MenuItem>();
 }
 
-void MenuBar::setMenuItems(std::vector<std::unique_ptr<MenuItem>> items) {
-    root_.deleteChildren();
-    for (auto& item : items) {
-        root_.addChild(std::move(item));
+void MenuBar::setMenuItems(const std::vector<MenuItem*>& items) {
+    root_->deleteChildren();
+    for (MenuItem* item : items) {
+        root_->addChild(item);
     }
     rebuildButtons();
 }
 
 void MenuBar::addMenu(MenuItem* item) {
-    root_.addChild(item);
+    root_->addChild(item);
     rebuildButtons();
 }
 
 void MenuBar::removeMenu(MenuItem* item) {
-    root_.removeChild(item);
+    root_->removeChild(item);
     rebuildButtons();
 }
 
 void MenuBar::rebuildButtons() {
-    // Detach + delete the previous button Views - removeChild() doesn't
-    // delete (caller-managed, same convention as everywhere else raw
-    // View ownership terminates - see View::destroy()'s own while-loop).
+    // free() takes each button out of this bar as it goes.
     while (!childViews().empty()) {
-        SubView* child = childViews().front();
-        removeChild(child);
-        child->destroy();
-        delete child;
+        childViews().front()->free();
     }
 
-    for (MenuItem* topLevel : root_.children()) {
+    for (MenuItem* topLevel : root_->children()) {
         ShapedMenuBarLabel shaped = ShapeMenuBarLabel(stripMnemonics(topLevel->text()));
         Size buttonSize = shaped.valid
             ? Size(shaped.width + 24.0f, shaped.ascent + shaped.descent + 12.0f)

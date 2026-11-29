@@ -1346,7 +1346,7 @@ namespace sketch {
             return;
         }
         // A throwaway menu: the parent item only holds the children the popup is built from.
-        MenuItem menu;
+        MenuItem* menu = createOwned<MenuItem>();
         static const EffectKind kKinds[] = {EffectKind::DropShadow, EffectKind::OuterGlow, EffectKind::InnerShadow, EffectKind::GaussianBlur,
             EffectKind::RoundCorners, EffectKind::OffsetPath, EffectKind::Roughen};
         for (EffectKind kind : kKinds) {
@@ -1355,12 +1355,13 @@ namespace sketch {
                 addEffect(kind);
                 return SyncReturn::Handled;
             };
-            menu.addChild(item);
+            menu->addChild(item);
         }
         POINT cursor{0, 0};
         ::GetCursorPos(&cursor);
         ContextMenu popup;
-        popup.show(root_.windowHandle(), menu, cursor.x, cursor.y);
+        popup.show(root_.windowHandle(), *menu, cursor.x, cursor.y);
+        menu->free();
     }
 
     void StylePanel::refreshEffectOptions(const SketchObject* first) {

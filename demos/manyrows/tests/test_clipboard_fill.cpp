@@ -1,5 +1,6 @@
 #include "spreadsheeteditor.h"
 #include "tablecliptext.h"
+#include "testowner.h"
 
 #include <gtest/gtest.h>
 
@@ -16,8 +17,8 @@ namespace {
     }
 
     // A blank 5 x 4 loaded table (any text goes in a loaded table).
-    ManyRowsModel blank() {
-        ManyRowsModel model(0);
+    ManyRowsModel& blank(TestOwner& owner) {
+        auto& model = *owner.make<ManyRowsModel>(0);
         model.makeBlank(5, 4);
         return model;
     }
@@ -26,7 +27,8 @@ namespace {
 }
 
 TEST(TableClipText, EncodesTabsAndRowsAndQuotesAwkwardCells) {
-    ManyRowsModel model = blank();
+    TestOwner owner;
+    auto& model = blank(owner);
     SpreadsheetEditor editor(model);
     editor.setCell(0, 0, "a");
     editor.setCell(0, 1, "b\tc");
@@ -49,7 +51,8 @@ TEST(TableClipText, ParsesLineEndsQuotesAndTrailingBreak) {
 }
 
 TEST(TableClipText, EncodeThenParseRoundTrips) {
-    ManyRowsModel model = blank();
+    TestOwner owner;
+    auto& model = blank(owner);
     SpreadsheetEditor editor(model);
     editor.setCell(0, 0, "tab\there");
     editor.setCell(0, 2, "\"quoted\"");
@@ -61,7 +64,8 @@ TEST(TableClipText, EncodeThenParseRoundTrips) {
 }
 
 TEST(SpreadsheetPaste, PastesABlockAsOneUndoStep) {
-    ManyRowsModel model = blank();
+    TestOwner owner;
+    auto& model = blank(owner);
     SpreadsheetEditor editor(model);
     SpreadsheetEditor::PasteOutcome out = editor.paste(block(1, 1, 1, 1), Grid{{"a", "b"}, {"c", "d"}}, false);
     EXPECT_TRUE(out.error.empty());
@@ -80,7 +84,8 @@ TEST(SpreadsheetPaste, PastesABlockAsOneUndoStep) {
 }
 
 TEST(SpreadsheetPaste, RaggedRowsPadWithBlanksAndOverwrite) {
-    ManyRowsModel model = blank();
+    TestOwner owner;
+    auto& model = blank(owner);
     SpreadsheetEditor editor(model);
     editor.setCell(1, 1, "old");
     editor.paste(block(0, 0, 0, 0), Grid{{"a", "b"}, {"c"}}, false);
@@ -89,7 +94,8 @@ TEST(SpreadsheetPaste, RaggedRowsPadWithBlanksAndOverwrite) {
 }
 
 TEST(SpreadsheetPaste, ClipsAtTheTableEdge) {
-    ManyRowsModel model = blank();   // 5 x 4
+    TestOwner owner;
+    auto& model = blank(owner);   // 5 x 4
     SpreadsheetEditor editor(model);
     SpreadsheetEditor::PasteOutcome out = editor.paste(block(4, 3, 4, 3), Grid{{"a", "b"}, {"c", "d"}}, false);
     EXPECT_TRUE(out.clipped);
@@ -98,7 +104,8 @@ TEST(SpreadsheetPaste, ClipsAtTheTableEdge) {
 }
 
 TEST(SpreadsheetPaste, OneCellFillsTheWholeSelection) {
-    ManyRowsModel model = blank();
+    TestOwner owner;
+    auto& model = blank(owner);
     SpreadsheetEditor editor(model);
     SpreadsheetEditor::PasteOutcome out = editor.paste(block(0, 0, 2, 1), Grid{{"x"}}, false);
     EXPECT_EQ(out.changed, 6u);
@@ -111,7 +118,8 @@ TEST(SpreadsheetPaste, OneCellFillsTheWholeSelection) {
 }
 
 TEST(SpreadsheetPaste, SameTextChangesNothingAndPushesNothing) {
-    ManyRowsModel model = blank();
+    TestOwner owner;
+    auto& model = blank(owner);
     SpreadsheetEditor editor(model);
     SpreadsheetEditor::PasteOutcome out = editor.paste(block(0, 0, 0, 0), Grid{{"", ""}}, false);
     EXPECT_TRUE(out.error.empty());
@@ -120,12 +128,13 @@ TEST(SpreadsheetPaste, SameTextChangesNothingAndPushesNothing) {
 }
 
 TEST(SpreadsheetPaste, RefusesEmptyHugeAndOutOfRange) {
-    ManyRowsModel model = blank();
+    TestOwner owner;
+    auto& model = blank(owner);
     SpreadsheetEditor editor(model);
     EXPECT_FALSE(editor.paste(block(0, 0, 0, 0), Grid{}, false).error.empty());
     EXPECT_FALSE(editor.paste(block(0, 0, 0, 0), Grid{{}}, false).error.empty());
     EXPECT_FALSE(editor.paste(block(9, 0, 9, 0), Grid{{"a"}}, false).error.empty());
-    ManyRowsModel big(0);
+    auto& big = *owner.make<ManyRowsModel>(0);
     big.makeBlank(2000, 100);   // 200,000 cells selected, one cell on the clipboard: over the limit
     SpreadsheetEditor bigEditor(big);
     EXPECT_FALSE(bigEditor.paste(block(0, 0, 1999, 99), Grid{{"a"}}, false).error.empty());
@@ -133,7 +142,8 @@ TEST(SpreadsheetPaste, RefusesEmptyHugeAndOutOfRange) {
 }
 
 TEST(SpreadsheetPaste, TypedTableRefusesTheWholePasteOnOneBadCell) {
-    ManyRowsModel model;   // generated: column 5 Qty is a whole number
+    TestOwner owner;
+    auto& model = *owner.make<ManyRowsModel>();   // generated: column 5 Qty is a whole number
     SpreadsheetEditor editor(model);
     std::string before = model.cellText(0, 5);
     SpreadsheetEditor::PasteOutcome out = editor.paste(block(0, 5, 0, 5), Grid{{"7"}, {"seven"}}, true);
@@ -146,7 +156,8 @@ TEST(SpreadsheetPaste, TypedTableRefusesTheWholePasteOnOneBadCell) {
 }
 
 TEST(SpreadsheetFill, DownCopiesTheTopRowOverTheRest) {
-    ManyRowsModel model = blank();
+    TestOwner owner;
+    auto& model = blank(owner);
     SpreadsheetEditor editor(model);
     editor.setCell(0, 0, "a");
     editor.setCell(0, 1, "b");
@@ -162,7 +173,8 @@ TEST(SpreadsheetFill, DownCopiesTheTopRowOverTheRest) {
 }
 
 TEST(SpreadsheetFill, OneRowCopiesFromAbove) {
-    ManyRowsModel model = blank();
+    TestOwner owner;
+    auto& model = blank(owner);
     SpreadsheetEditor editor(model);
     editor.setCell(1, 2, "up");
     EXPECT_TRUE(editor.fillDown(block(2, 2, 2, 2)));
@@ -172,7 +184,8 @@ TEST(SpreadsheetFill, OneRowCopiesFromAbove) {
 }
 
 TEST(SpreadsheetFill, RightCopiesTheLeftColumn) {
-    ManyRowsModel model = blank();
+    TestOwner owner;
+    auto& model = blank(owner);
     SpreadsheetEditor editor(model);
     editor.setCell(0, 0, "l");
     editor.setCell(1, 0, "m");
@@ -187,7 +200,8 @@ TEST(SpreadsheetFill, RightCopiesTheLeftColumn) {
 }
 
 TEST(SpreadsheetFill, RightSkipsCellsATypedColumnWouldRefuse) {
-    ManyRowsModel model;   // generated: column 4 Status (text list), column 5 Qty (whole number)
+    TestOwner owner;
+    auto& model = *owner.make<ManyRowsModel>();   // generated: column 4 Status (text list), column 5 Qty (whole number)
     SpreadsheetEditor editor(model);
     std::string qty = model.cellText(0, 5);
     editor.fillRight(block(0, 4, 0, 5));   // copies Status's text into Qty: not a whole number, so skipped

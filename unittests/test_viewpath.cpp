@@ -9,15 +9,19 @@
 
 #include <gtest/gtest.h>
 
+#include "testowner.h"
+
 using namespace newui;
 
 TEST(ViewPath, RootItselfHasAnEmptyPath) {
-    RootView root(nullptr, Rect(0, 0, 100, 100), "root");
+    TestOwner owner;
+    auto& root = *owner.make<RootView>(nullptr, Rect(0, 0, 100, 100), "root");
     EXPECT_EQ(computeViewPath(root, &root), "");
 }
 
 TEST(ViewPath, DirectChildPathIsIndexZero) {
-    RootView root(nullptr, Rect(0, 0, 100, 100), "root");
+    TestOwner owner;
+    auto& root = *owner.make<RootView>(nullptr, Rect(0, 0, 100, 100), "root");
     SubView* child = new SubView();
     root.addChild(child);
 
@@ -25,7 +29,8 @@ TEST(ViewPath, DirectChildPathIsIndexZero) {
 }
 
 TEST(ViewPath, SecondChildGetsIndexOne) {
-    RootView root(nullptr, Rect(0, 0, 100, 100), "root");
+    TestOwner owner;
+    auto& root = *owner.make<RootView>(nullptr, Rect(0, 0, 100, 100), "root");
     SubView* first = new SubView();
     SubView* second = new SubView();
     root.addChild(first);
@@ -35,7 +40,8 @@ TEST(ViewPath, SecondChildGetsIndexOne) {
 }
 
 TEST(ViewPath, GrandchildChainsBothIndices) {
-    RootView root(nullptr, Rect(0, 0, 100, 100), "root");
+    TestOwner owner;
+    auto& root = *owner.make<RootView>(nullptr, Rect(0, 0, 100, 100), "root");
     SubView* parent = new SubView();
     root.addChild(parent);
     SubView* child = new SubView();
@@ -45,24 +51,28 @@ TEST(ViewPath, GrandchildChainsBothIndices) {
 }
 
 TEST(ViewPath, TargetNotInTreeReturnsEmpty) {
-    RootView root(nullptr, Rect(0, 0, 100, 100), "root");
-    SubView orphan;  // never added to root
+    TestOwner owner;
+    auto& root = *owner.make<RootView>(nullptr, Rect(0, 0, 100, 100), "root");
+    auto& orphan = *owner.make<SubView>();  // never added to root
 
     EXPECT_EQ(computeViewPath(root, &orphan), "");
 }
 
 TEST(ViewPath, NullTargetReturnsEmpty) {
-    RootView root(nullptr, Rect(0, 0, 100, 100), "root");
+    TestOwner owner;
+    auto& root = *owner.make<RootView>(nullptr, Rect(0, 0, 100, 100), "root");
     EXPECT_EQ(computeViewPath(root, nullptr), "");
 }
 
 TEST(ViewPath, ResolveEmptyPathReturnsRoot) {
-    RootView root(nullptr, Rect(0, 0, 100, 100), "root");
+    TestOwner owner;
+    auto& root = *owner.make<RootView>(nullptr, Rect(0, 0, 100, 100), "root");
     EXPECT_EQ(resolveViewPath(root, ""), &root);
 }
 
 TEST(ViewPath, ResolveSingleHopFindsTheRightChild) {
-    RootView root(nullptr, Rect(0, 0, 100, 100), "root");
+    TestOwner owner;
+    auto& root = *owner.make<RootView>(nullptr, Rect(0, 0, 100, 100), "root");
     SubView* first = new SubView();
     SubView* second = new SubView();
     root.addChild(first);
@@ -72,7 +82,8 @@ TEST(ViewPath, ResolveSingleHopFindsTheRightChild) {
 }
 
 TEST(ViewPath, ResolveTwoHopsWalksIntoTheGrandchild) {
-    RootView root(nullptr, Rect(0, 0, 100, 100), "root");
+    TestOwner owner;
+    auto& root = *owner.make<RootView>(nullptr, Rect(0, 0, 100, 100), "root");
     SubView* parent = new SubView();
     root.addChild(parent);
     SubView* child = new SubView();
@@ -82,19 +93,22 @@ TEST(ViewPath, ResolveTwoHopsWalksIntoTheGrandchild) {
 }
 
 TEST(ViewPath, ResolveOutOfRangeIndexReturnsNull) {
-    RootView root(nullptr, Rect(0, 0, 100, 100), "root");
+    TestOwner owner;
+    auto& root = *owner.make<RootView>(nullptr, Rect(0, 0, 100, 100), "root");
     root.addChild(new SubView());
 
     EXPECT_EQ(resolveViewPath(root, "childViews[5]"), nullptr);
 }
 
 TEST(ViewPath, ResolveMalformedSegmentReturnsNull) {
-    RootView root(nullptr, Rect(0, 0, 100, 100), "root");
+    TestOwner owner;
+    auto& root = *owner.make<RootView>(nullptr, Rect(0, 0, 100, 100), "root");
     EXPECT_EQ(resolveViewPath(root, "notAPath"), nullptr);
 }
 
 TEST(ViewPath, ComputeThenResolveRoundTrips) {
-    RootView root(nullptr, Rect(0, 0, 100, 100), "root");
+    TestOwner owner;
+    auto& root = *owner.make<RootView>(nullptr, Rect(0, 0, 100, 100), "root");
     SubView* parent = new SubView();
     root.addChild(parent);
     SubView* childA = new SubView();

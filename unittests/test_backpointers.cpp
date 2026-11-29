@@ -12,6 +12,8 @@
 
 #include <gtest/gtest.h>
 
+#include "testowner.h"
+
 #include <memory>
 #include <string>
 
@@ -186,7 +188,8 @@ TEST(BackPointers, AViewRemovedBetweenPressAndDragStartsNoDrag) {
 }
 
 TEST(BackPointers, ADropDownListOpensAgainAfterItsPopupWindowWasDestroyed) {
-    newui::Frame frame;
+    TestOwner owner;
+    auto& frame = *owner.make<newui::Frame>();
     ASSERT_TRUE(frame.initialize());
     ::ShowWindow(frame.frameHandle(), SW_HIDE);
     auto* list = new TestableDropDownList();

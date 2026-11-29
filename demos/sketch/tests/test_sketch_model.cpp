@@ -16,6 +16,7 @@
 #include <newui/keyboard_constants.h>
 #include <newui/mouse_constants.h>
 #include "sketchbin.h"
+#include "testowner.h"
 
 #include <array>
 #include <chrono>
@@ -164,7 +165,8 @@ TEST(SketchObject, SettersRejectOutOfRange) {
 }
 
 TEST(SketchDocument, AddAssignsIncreasingIdsAndKeepsOrder) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     EXPECT_TRUE(doc.empty());
     SketchObject& a = doc.add(SketchObject::makeRect(0, 0, 10, 10));
     SketchObject& b = doc.add(SketchObject::makeRect(5, 5, 10, 10));
@@ -177,7 +179,8 @@ TEST(SketchDocument, AddAssignsIncreasingIdsAndKeepsOrder) {
 }
 
 TEST(SketchDocument, FindAndRemoveById) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     std::size_t id = doc.add(SketchObject::makeRect(0, 0, 10, 10)).id();
     EXPECT_NE(doc.findById(id), nullptr);
     EXPECT_EQ(doc.findById(id + 100), nullptr);
@@ -187,14 +190,16 @@ TEST(SketchDocument, FindAndRemoveById) {
 }
 
 TEST(SketchDocument, IdsAreNotReusedAfterRemove) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     std::size_t first = doc.add(SketchObject::makeRect(0, 0, 1, 1)).id();
     doc.remove(first);
     EXPECT_GT(doc.add(SketchObject::makeRect(0, 0, 1, 1)).id(), first);
 }
 
 TEST(SketchDocument, HitTestPicksTopmostVisibleUnlocked) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     SketchObject& bottom = doc.add(SketchObject::makeRect(0, 0, 100, 100));
     SketchObject& top = doc.add(SketchObject::makeRect(0, 0, 100, 100));
     EXPECT_EQ(doc.hitTest(BLPoint(50, 50), 2.0), &top);
@@ -205,14 +210,16 @@ TEST(SketchDocument, HitTestPicksTopmostVisibleUnlocked) {
 }
 
 TEST(SketchDocument, ChangesMarkItModified) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     EXPECT_FALSE(doc.isModified());
     doc.add(SketchObject::makeRect(0, 0, 1, 1));
     EXPECT_TRUE(doc.isModified());
 }
 
 TEST(SketchDocument, ClearObjectsKeepsPageSettings) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     doc.setPageSize(300, 200);
     doc.setPpi(96);
     doc.add(SketchObject::makeRect(0, 0, 10, 10));
@@ -226,13 +233,15 @@ TEST(SketchDocument, ClearObjectsKeepsPageSettings) {
 }
 
 TEST(SketchDocument, BadPageSizeThrows) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     EXPECT_THROW(doc.setPageSize(0, 10), std::runtime_error);
     EXPECT_THROW(doc.setPpi(-1), std::runtime_error);
 }
 
 TEST(SketchDocument, SvgIoIsNotYetAvailable) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     EXPECT_FALSE(doc.load("nonexistent.svg"));
 }
 
@@ -258,7 +267,8 @@ TEST(SketchObject, CloneCopiesAppearanceButNotId) {
 }
 
 TEST(SketchSelection, SetFiltersUnknownAndDuplicateIds) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     std::size_t a = doc.add(SketchObject::makeRect(0, 0, 10, 10)).id();
     doc.setSelection({a, a, 999});
     ASSERT_EQ(doc.selection().size(), 1u);
@@ -266,7 +276,8 @@ TEST(SketchSelection, SetFiltersUnknownAndDuplicateIds) {
 }
 
 TEST(SketchSelection, RemovedObjectLeavesSelection) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     std::size_t a = doc.add(SketchObject::makeRect(0, 0, 10, 10)).id();
     doc.setSelection({a});
     doc.remove(a);
@@ -274,7 +285,8 @@ TEST(SketchSelection, RemovedObjectLeavesSelection) {
 }
 
 TEST(SketchSelection, BoundsAreTheUnionOfGeometry) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     std::size_t a = doc.add(SketchObject::makeRect(0, 0, 10, 10)).id();
     std::size_t b = doc.add(SketchObject::makeRect(20, 30, 10, 10)).id();
     BLBox box;
@@ -287,7 +299,8 @@ TEST(SketchSelection, BoundsAreTheUnionOfGeometry) {
 }
 
 TEST(SketchSelection, FiresChangedOnlyWhenItChanges) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     std::size_t a = doc.add(SketchObject::makeRect(0, 0, 10, 10)).id();
     int fired = 0;
     doc.onSelectionChanged += [&fired](SketchDocument&) { ++fired; return newui::SyncReturn::Handled; };
@@ -297,7 +310,8 @@ TEST(SketchSelection, FiresChangedOnlyWhenItChanges) {
 }
 
 TEST(SketchUndo, AddUndoableUndoRedo) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     std::size_t id = doc.addUndoable(SketchObject::makeRect(0, 0, 10, 10), "Draw").id();
     EXPECT_EQ(doc.objectCount(), 1u);
     EXPECT_TRUE(doc.isSelected(id));
@@ -311,7 +325,8 @@ TEST(SketchUndo, AddUndoableUndoRedo) {
 }
 
 TEST(SketchUndo, DeleteSelectionRestoresStackOrder) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     std::size_t a = doc.add(SketchObject::makeRect(0, 0, 1, 1)).id();
     std::size_t b = doc.add(SketchObject::makeRect(0, 0, 1, 1)).id();
     std::size_t c = doc.add(SketchObject::makeRect(0, 0, 1, 1)).id();
@@ -331,7 +346,8 @@ TEST(SketchUndo, DeleteSelectionRestoresStackOrder) {
 }
 
 TEST(SketchUndo, DuplicateOffsetsAndSelectsCopies) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     std::size_t a = doc.add(SketchObject::makeRect(0, 0, 10, 10)).id();
     doc.setSelection({a});
     doc.duplicateSelection(5, 5);
@@ -346,7 +362,8 @@ TEST(SketchUndo, DuplicateOffsetsAndSelectsCopies) {
 }
 
 TEST(SketchUndo, TransformObjectsUndoRestoresOutline) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     std::size_t a = doc.add(SketchObject::makeRect(0, 0, 10, 10)).id();
     doc.transformObjects({a}, BLMatrix2D::make_translation(100, 0), "Move");
     EXPECT_NEAR(doc.findById(a)->geometryBounds().x0, 100.0, 1e-9);
@@ -357,7 +374,8 @@ TEST(SketchUndo, TransformObjectsUndoRestoresOutline) {
 }
 
 TEST(SketchUndo, CommitGeometryRecordsALiveDrag) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     std::size_t a = doc.add(SketchObject::makeRect(0, 0, 10, 10)).id();
     doc.setSelection({a});
     auto before = doc.snapshotSelection();
@@ -384,7 +402,8 @@ TEST(SketchObject, RotateAboutCenterStaysPut) {
 }
 
 TEST(SketchFrame, UprightWhenNotRotated) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     std::size_t a = doc.add(SketchObject::makeRect(10, 20, 100, 50)).id();
     doc.setSelection({a});
     SelectionFrame frame;
@@ -395,7 +414,8 @@ TEST(SketchFrame, UprightWhenNotRotated) {
 }
 
 TEST(SketchFrame, FollowsTheObjectsRotation) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     std::size_t a = doc.add(SketchObject::makeRect(0, 0, 100, 50)).id();
     doc.setSelection({a});
     const double angle = 0.5;
@@ -422,7 +442,8 @@ TEST(SketchFrame, FollowsTheObjectsRotation) {
 }
 
 TEST(SketchFrame, MixedAnglesFallBackToUpright) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     std::size_t a = doc.add(SketchObject::makeRect(0, 0, 10, 10)).id();
     std::size_t b = doc.add(SketchObject::makeRect(20, 0, 10, 10)).id();
     doc.findById(b)->setFrameAngle(0.7);
@@ -433,7 +454,8 @@ TEST(SketchFrame, MixedAnglesFallBackToUpright) {
 }
 
 TEST(SketchFrame, UndoRestoresTheFrameAngle) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     std::size_t a = doc.add(SketchObject::makeRect(0, 0, 10, 10)).id();
     doc.setSelection({a});
     auto before = doc.snapshotSelection();
@@ -473,7 +495,8 @@ TEST(SketchObject, WarpKeepsCurvesAndClosure) {
 }
 
 TEST(SketchOrigin, DefaultsToTheCenterAndRidesWithTheFrame) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     std::size_t a = doc.add(SketchObject::makeRect(0, 0, 100, 50)).id();
     doc.setSelection({a});
     SelectionFrame frame;
@@ -498,7 +521,8 @@ TEST(SketchOrigin, DefaultsToTheCenterAndRidesWithTheFrame) {
 }
 
 TEST(SketchOrigin, ResetsWhenTheSelectionChanges) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     std::size_t a = doc.add(SketchObject::makeRect(0, 0, 100, 50)).id();
     std::size_t b = doc.add(SketchObject::makeRect(0, 0, 100, 50)).id();
     doc.setSelection({a});
@@ -511,7 +535,8 @@ TEST(SketchOrigin, ResetsWhenTheSelectionChanges) {
 }
 
 TEST(SketchFrame, RotatedGroupKeepsItsOwnAngleWhenMembersDiffer) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     std::size_t a = doc.add(SketchObject::makeRect(0, 0, 10, 10)).id();
     std::size_t b = doc.add(SketchObject::makeRect(20, 0, 10, 10)).id();
     doc.findById(b)->setFrameAngle(0.7);
@@ -536,7 +561,8 @@ TEST(SketchFrame, RotatedGroupKeepsItsOwnAngleWhenMembersDiffer) {
 }
 
 TEST(SketchFrame, UndoRestoresTheGroupAngle) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     std::size_t a = doc.add(SketchObject::makeRect(0, 0, 10, 10)).id();
     std::size_t b = doc.add(SketchObject::makeRect(20, 0, 10, 10)).id();
     doc.findById(b)->setFrameAngle(0.7);
@@ -576,7 +602,8 @@ TEST(SketchQuad, MapAndUnmapRoundTrip) {
 }
 
 TEST(SketchQuad, RectangleFrameAsQuadMatchesItsBox) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     std::size_t a = doc.add(SketchObject::makeRect(10, 20, 100, 50)).id();
     doc.setSelection({a});
     SelectionFrame frame;
@@ -590,7 +617,8 @@ TEST(SketchQuad, RectangleFrameAsQuadMatchesItsBox) {
 }
 
 TEST(SketchQuad, FrameQuadSurvivesTransformsAndUndo) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     std::size_t a = doc.add(SketchObject::makeRect(0, 0, 10, 10)).id();
     doc.setSelection({a});
     QuadFrame quad;
@@ -612,7 +640,8 @@ TEST(SketchQuad, FrameQuadSurvivesTransformsAndUndo) {
 }
 
 TEST(SketchQuad, OriginFollowsTheQuad) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     std::size_t a = doc.add(SketchObject::makeRect(0, 0, 10, 10)).id();
     doc.setSelection({a});
     QuadFrame quad;
@@ -632,7 +661,8 @@ TEST(SketchQuad, OriginFollowsTheQuad) {
 }
 
 TEST(SketchQuad, ResetBoundingBoxStraightensTheFrameAndUndoes) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     std::size_t a = doc.add(SketchObject::makeRect(0, 0, 10, 10)).id();
     std::size_t b = doc.add(SketchObject::makeRect(20, 0, 10, 10)).id();
     EXPECT_FALSE(doc.resetBoundingBox());  // nothing selected
@@ -663,7 +693,8 @@ TEST(SketchQuad, ResetBoundingBoxStraightensTheFrameAndUndoes) {
 }
 
 TEST(SketchStyle, LiveEditsThenOneUndoStep) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     std::size_t a = doc.add(SketchObject::makeRect(0, 0, 10, 10)).id();
     doc.setSelection({a});
     SketchPaint original = doc.findById(a)->fill();
@@ -680,7 +711,8 @@ TEST(SketchStyle, LiveEditsThenOneUndoStep) {
 }
 
 TEST(SketchStyle, CommitWithNoDifferenceRecordsNothing) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     std::size_t a = doc.add(SketchObject::makeRect(0, 0, 10, 10)).id();
     doc.setSelection({a});
     auto before = doc.snapshotStyle();
@@ -689,7 +721,8 @@ TEST(SketchStyle, CommitWithNoDifferenceRecordsNothing) {
 }
 
 TEST(SketchStyle, StrokeWidthAndOpacityUndo) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     std::size_t a = doc.add(SketchObject::makeRect(0, 0, 10, 10)).id();
     doc.setSelection({a});
     auto before = doc.snapshotStyle();
@@ -702,7 +735,8 @@ TEST(SketchStyle, StrokeWidthAndOpacityUndo) {
 }
 
 TEST(SketchStyle, DefaultsApplyToNewShapesAndFireChanged) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     int changes = 0;
     doc.onChanged += [&changes](SketchDocument&) { ++changes; return newui::SyncReturn::Handled; };
     doc.setDefaultFill(SketchPaint::none());
@@ -823,7 +857,8 @@ TEST(SketchGradient, GradientFollowsTheObjectWhenItMoves) {
 }
 
 TEST(SketchGradient, GradientEditsUndoLikeAnyStyle) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     std::size_t a = doc.add(SketchObject::makeRect(0, 0, 10, 10)).id();
     doc.setSelection({a});
     auto before = doc.snapshotStyle();
@@ -947,7 +982,8 @@ TEST(SketchGradient, AlongStrokeFollowsThePathNotTheBox) {
 namespace {
     // Three squares a, b, c (back to front) at x = 0, 100, 200.
     struct Row {
-        SketchDocument doc;
+        TestOwner owner;
+        SketchDocument& doc = *owner.make<SketchDocument>();
         std::size_t a = 0, b = 0, c = 0;
         Row() {
             a = doc.add(SketchObject::makeRect(0, 10, 40, 40)).id();
@@ -1057,7 +1093,8 @@ TEST(SketchDistribute, SpacingMakesTheGapsEqual) {
 }
 
 TEST(SketchDistribute, AGroupMovesAsOnePiece) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     std::size_t a = doc.add(SketchObject::makeRect(0, 10, 40, 40)).id();
     std::size_t b = doc.add(SketchObject::makeRect(100, 20, 20, 20)).id();
     std::size_t c = doc.add(SketchObject::makeRect(200, 0, 60, 80)).id();
@@ -1095,7 +1132,8 @@ TEST(SketchTransformTools, MatricesPivotAboutTheOrigin) {
 }
 
 TEST(SketchTransformTools, ATransformedCopyLeavesTheOriginalAndIsOneUndoStep) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     std::size_t id = doc.add(SketchObject::makeRect(10, 10, 20, 20)).id();
     doc.setSelection({id});
     doc.duplicateTransformed(SketchDocument::reflectionAcross(BLPoint(50, 0), 1.5707963267948966), -1.0, 3.14159265358979323846, "Reflect Copy");
@@ -1112,7 +1150,8 @@ TEST(SketchTransformTools, ATransformedCopyLeavesTheOriginalAndIsOneUndoStep) {
 }
 
 TEST(SketchAlign, OneObjectAlignsToThePage) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     doc.setPageSize(300, 200);
     std::size_t id = doc.add(SketchObject::makeRect(10, 10, 100, 50)).id();
     doc.setSelection({id});
@@ -1123,7 +1162,8 @@ TEST(SketchAlign, OneObjectAlignsToThePage) {
 }
 
 TEST(SketchTransform, Rotate90AndFlipTurnTheFrameToo) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     std::size_t id = doc.add(SketchObject::makeRect(0, 0, 100, 20)).id();
     doc.setSelection({id});
     EXPECT_TRUE(doc.rotateSelection90(true));
@@ -1166,7 +1206,8 @@ TEST(SketchLockHide, HiddenAndLockedObjectsLeaveTheSelectionAndComeBack) {
 }
 
 TEST(SketchClipboard, CopySelectionAsSvgAndPasteIsOneUndoStep) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     EXPECT_TRUE(doc.selectionToSvg().empty());
     std::size_t a = doc.add(SketchObject::makeRect(10, 10, 40, 30)).id();
     std::size_t b = doc.add(SketchObject::makeEllipse(100, 100, 20, 20)).id();
@@ -1211,16 +1252,18 @@ TEST(SketchStrokeOptions, WidthProfileTapersRendersAndRoundTrips) {
     EXPECT_NEAR(d, 3.0, 1e-6);
     EXPECT_NEAR(widthScaleAt(taper.widths, 0.5, true), 0.55, 1e-6);  // the middle of the ease
 
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     doc.add(line->clone());
-    SketchDocument copy;
+    auto& copy = *owner.make<SketchDocument>();
     ASSERT_TRUE(documentFromSvg(svgFromDocument(doc), copy));
     ASSERT_EQ(copy.object(0).strokeOptions().widths.size(), 2u);
     EXPECT_NEAR(copy.object(0).strokeOptions().widths[1].left, 0.1, 1e-9);
 }
 
 TEST(SketchBlend, ModesBlendWithWhatIsBelowUndoAndSave) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     std::size_t id = doc.add(SketchObject::makeRect(10, 10, 50, 50)).id();
     doc.findById(id)->setFill(SketchPaint::solid(SketchColor::fromHex("#ffffff")));
     doc.findById(id)->setStroke(SketchPaint::none());
@@ -1249,7 +1292,7 @@ TEST(SketchBlend, ModesBlendWithWhatIsBelowUndoAndSave) {
     std::unique_ptr<SketchObject> copyOf(doc.findById(id)->clone());
     EXPECT_EQ(copyOf->blendMode(), BlendMode::Difference);
 
-    SketchDocument loaded;
+    auto& loaded = *owner.make<SketchDocument>();
     ASSERT_TRUE(documentFromSvg(svgFromDocument(doc), loaded));
     EXPECT_EQ(loaded.object(0).blendMode(), BlendMode::Difference);
     EXPECT_STREQ(blendModeName(BlendMode::ColorDodge), "Color Dodge");
@@ -1257,7 +1300,8 @@ TEST(SketchBlend, ModesBlendWithWhatIsBelowUndoAndSave) {
 }
 
 TEST(SketchGroups, GroupSelectUngroupArrangeAlignDuplicateAndSave) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     std::size_t a = doc.add(SketchObject::makeRect(0, 0, 10, 10)).id();
     std::size_t b = doc.add(SketchObject::makeRect(100, 0, 10, 10)).id();
     std::size_t c = doc.add(SketchObject::makeRect(200, 0, 10, 10)).id();
@@ -1295,7 +1339,7 @@ TEST(SketchGroups, GroupSelectUngroupArrangeAlignDuplicateAndSave) {
     EXPECT_NEAR(doc.findById(b)->geometryBounds().x0, 0.0, 1e-9);
 
     // The file keeps the group as a <g>.
-    SketchDocument loaded;
+    auto& loaded = *owner.make<SketchDocument>();
     ASSERT_TRUE(documentFromSvg(svgFromDocument(doc), loaded));
     ASSERT_EQ(loaded.objectCount(), 3u);
     EXPECT_FALSE(loaded.object(0).groups().empty());
@@ -1355,7 +1399,8 @@ TEST(SketchAppearance, StackPaintsInOrderHitTestsAndSaves) {
     EXPECT_DOUBLE_EQ(rect->strokeWidth(), 20.0);
 
     // Undo goes through StyleState; the file keeps the whole stack.
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     std::size_t id = doc.add(rect->clone()).id();
     doc.setSelection({id});
     auto before = doc.snapshotStyle();
@@ -1367,7 +1412,7 @@ TEST(SketchAppearance, StackPaintsInOrderHitTestsAndSaves) {
     doc.undoStack().undo();
     EXPECT_EQ(doc.findById(id)->appearance().size(), 4u);
 
-    SketchDocument loaded;
+    auto& loaded = *owner.make<SketchDocument>();
     ASSERT_TRUE(documentFromSvg(svgFromDocument(doc), loaded));
     ASSERT_EQ(loaded.objectCount(), 1u);
     const std::vector<AppearanceItem>& back = loaded.object(0).appearance();
@@ -1380,7 +1425,8 @@ TEST(SketchAppearance, StackPaintsInOrderHitTestsAndSaves) {
 }
 
 TEST(SketchAppearance, ActiveItemEditsAddDuplicateDeleteMoveAndClear) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     std::size_t id = doc.add(SketchObject::makeRect(0, 0, 50, 50)).id();
     doc.setSelection({id});
     SketchObject* object = doc.findById(id);
@@ -1471,7 +1517,8 @@ TEST(SketchLayers, ObjectAndGroupOpacityBlendAsOnePiece) {
     delete half;
 
     // A group with opacity: its members blend as one, undo restores it with the objects.
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     std::size_t a = doc.add(SketchObject::makeRect(10, 10, 40, 40)).id();
     std::size_t b = doc.add(SketchObject::makeRect(30, 30, 40, 40)).id();
     for (std::size_t id : {a, b}) {
@@ -1502,7 +1549,7 @@ TEST(SketchLayers, ObjectAndGroupOpacityBlendAsOnePiece) {
 
     // Saved and read back.
     doc.undoStack().redo();
-    SketchDocument loaded;
+    auto& loaded = *owner.make<SketchDocument>();
     ASSERT_TRUE(documentFromSvg(svgFromDocument(doc), loaded));
     ASSERT_EQ(loaded.objectCount(), 2u);
     EXPECT_DOUBLE_EQ(loaded.groupProps(loaded.object(0).groups().front()).opacity, 0.5);
@@ -1555,13 +1602,14 @@ TEST(SketchEffects, ShadowBlurRoundCornersAndSave) {
     EXPECT_GT(alphaAt(px, 40, 40), 200u);
 
     // Effects survive undo snapshots and the file.
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     std::size_t id = doc.add(shadowed->clone()).id();
     doc.setSelection({id});
     ASSERT_TRUE(doc.addEffect(EffectKind::RoundCorners));
     EXPECT_EQ(doc.findById(id)->appearance().size(), 4u);
     ASSERT_TRUE(doc.changeActiveEffect([](AppearanceItem& e) { e.radius = 3.0; }, "Round Corners"));
-    SketchDocument loaded;
+    auto& loaded = *owner.make<SketchDocument>();
     ASSERT_TRUE(documentFromSvg(svgFromDocument(doc), loaded));
     const std::vector<AppearanceItem>& back = loaded.object(0).appearance();
     ASSERT_EQ(back.size(), 4u);
@@ -1587,9 +1635,10 @@ TEST(SketchStrokeOptions, DashesRenderAndRoundTrip) {
     EXPECT_EQ(px[50 * 100 + 30] >> 24, 0u);    // inside the first gap
     EXPECT_GT(px[50 * 100 + 50] >> 24, 200u);  // second dash
 
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     doc.add(line->clone());
-    SketchDocument copy;
+    auto& copy = *owner.make<SketchDocument>();
     ASSERT_TRUE(documentFromSvg(svgFromDocument(doc), copy));
     EXPECT_EQ(copy.object(0).strokeOptions().dashes, (std::vector<double>{20.0, 20.0}));
 }
@@ -1611,7 +1660,8 @@ TEST(SketchStrokeOptions, CapsJoinsAndMiterRenderUndoAndSave) {
     line->setStrokeOptions(StrokeOptions());
     EXPECT_FALSE(line->hitTest(BLPoint(22, 50), 0.5));
 
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     std::size_t id = doc.add(SketchObject::makePolyline({BLPoint(0, 0), BLPoint(50, 50), BLPoint(100, 0)})).id();
     doc.setSelection({id});
     auto before = doc.snapshotStyle();
@@ -1622,7 +1672,7 @@ TEST(SketchStrokeOptions, CapsJoinsAndMiterRenderUndoAndSave) {
     EXPECT_EQ(doc.findById(id)->strokeOptions().join, StrokeJoin::Miter);
     doc.undoStack().redo();
 
-    SketchDocument copy;
+    auto& copy = *owner.make<SketchDocument>();
     ASSERT_TRUE(documentFromSvg(svgFromDocument(doc), copy));
     EXPECT_EQ(copy.object(0).strokeOptions().join, StrokeJoin::Round);
     EXPECT_DOUBLE_EQ(copy.object(0).strokeOptions().miterLimit, 3.0);
@@ -1632,15 +1682,16 @@ TEST(SketchStrokeOptions, CapsJoinsAndMiterRenderUndoAndSave) {
 // ---- SVG round trip -------------------------------------------------------------------------
 
 namespace {
-    SketchDocument roundTrip(const SketchDocument& source) {
-        SketchDocument copy;
+    SketchDocument& roundTrip(TestOwner& owner, const SketchDocument& source) {
+        auto& copy = *owner.make<SketchDocument>();
         EXPECT_TRUE(documentFromSvg(svgFromDocument(source), copy));
         return copy;
     }
 }
 
 TEST(SketchSvg, PageAndObjectsRoundTrip) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     doc.setPageSize(400, 300);
     doc.setPpi(144);
     SketchObject& rect = doc.add(SketchObject::makeRoundRect(10, 20, 100, 60, 8));
@@ -1653,7 +1704,7 @@ TEST(SketchSvg, PageAndObjectsRoundTrip) {
     line.setVisible(false);
     line.setStrokeWidth(3.0);
 
-    SketchDocument copy;
+    auto& copy = *owner.make<SketchDocument>();
     ASSERT_TRUE(documentFromSvg(svgFromDocument(doc), copy));
     EXPECT_FLOAT_EQ(copy.pageWidth(), 400.0f);
     EXPECT_FLOAT_EQ(copy.pageHeight(), 300.0f);
@@ -1675,11 +1726,12 @@ TEST(SketchSvg, PageAndObjectsRoundTrip) {
 }
 
 TEST(SketchSvg, CmykColorsSurviveTheRoundTrip) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     SketchObject& o = doc.add(SketchObject::makeRect(0, 0, 10, 10));
     o.setFill(SketchPaint::solid(SketchColor::cmyk(0.1f, 0.2f, 0.3f, 0.4f, 0.75f)));
     o.setStroke(SketchPaint::solid(SketchColor::gray(0.25f)));
-    SketchDocument copy = roundTrip(doc);
+    auto& copy = roundTrip(owner, doc);
     ASSERT_EQ(copy.objectCount(), 1u);
     const SketchColor& fill = copy.object(0).fill().color();
     EXPECT_EQ(fill.space(), ColorSpace::CMYK);
@@ -1690,7 +1742,8 @@ TEST(SketchSvg, CmykColorsSurviveTheRoundTrip) {
 }
 
 TEST(SketchSvg, GradientsRoundTrip) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     SketchObject& o = doc.add(SketchObject::makeRect(10, 10, 100, 50));
     SketchGradient g;
     g.stops.push_back({0.0, SketchColor::fromHex("#ff0000")});
@@ -1701,7 +1754,7 @@ TEST(SketchSvg, GradientsRoundTrip) {
     o.setFill(SketchPaint::linear(g));
     o.setStroke(SketchPaint::radial(g));
 
-    SketchDocument copy = roundTrip(doc);
+    auto& copy = roundTrip(owner, doc);
     ASSERT_EQ(copy.objectCount(), 1u);
     const SketchPaint& fill = copy.object(0).fill();
     ASSERT_EQ(fill.kind(), SketchPaint::Kind::Linear);
@@ -1715,7 +1768,8 @@ TEST(SketchSvg, GradientsRoundTrip) {
 }
 
 TEST(SketchSvg, GradientAxisRoundTripsAndFollowsTheObject) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     SketchObject& o = doc.add(SketchObject::makeRect(10, 10, 100, 50));
     SketchGradient g = SketchGradient::fromColor(SketchColor::fromHex("#ff0000"));
     g.setAxis(o.geometryBounds(), BLPoint(30, 20), BLPoint(90, 50));
@@ -1725,7 +1779,7 @@ TEST(SketchSvg, GradientAxisRoundTripsAndFollowsTheObject) {
     r.setAxis(c.geometryBounds(), BLPoint(190, 90), BLPoint(190, 130));
     c.setFill(SketchPaint::radial(r));
 
-    SketchDocument copy = roundTrip(doc);
+    auto& copy = roundTrip(owner, doc);
     ASSERT_EQ(copy.objectCount(), 2u);
     for (std::size_t i = 0; i < 2; ++i) {
         const SketchObject& was = doc.object(i);
@@ -1756,7 +1810,8 @@ TEST(SketchSvg, ForeignGradientVectorsAreKept) {
         "<radialGradient id='b' cx='0.25' cy='0.5' r='0.25'><stop offset='0' stop-color='red'/><stop offset='1' stop-color='blue'/></radialGradient></defs>"
         "<rect x='10' y='0' width='100' height='20' fill='url(#a)'/>"
         "<rect x='0' y='0' width='40' height='40' fill='url(#b)'/></svg>";
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     ASSERT_TRUE(documentFromSvg(svg, doc));
     ASSERT_EQ(doc.objectCount(), 2u);
     BLPoint start, end;
@@ -1771,7 +1826,8 @@ TEST(SketchSvg, ForeignGradientVectorsAreKept) {
 }
 
 TEST(SketchSvg, EllipticalRadialAspectRoundTrips) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     SketchObject& o = doc.add(SketchObject::makeRect(0, 0, 100, 100));
     SketchGradient g = SketchGradient::fromColor(SketchColor::fromHex("#ff0000"));
     g.setAxis(o.geometryBounds(), BLPoint(50, 50), BLPoint(80, 80));
@@ -1779,7 +1835,7 @@ TEST(SketchSvg, EllipticalRadialAspectRoundTrips) {
     o.setFill(SketchPaint::radial(g));
     std::string svg = svgFromDocument(doc);
     EXPECT_NE(svg.find("gradientTransform"), std::string::npos);  // other viewers see the ellipse too
-    SketchDocument copy;
+    auto& copy = *owner.make<SketchDocument>();
     ASSERT_TRUE(documentFromSvg(svg, copy));
     EXPECT_NEAR(copy.object(0).fill().gradient().axisAspect, 0.4, 1e-4);
 }
@@ -1794,7 +1850,8 @@ TEST(SketchSvg, ForeignGradientTransformBecomesAxisAndAspect) {
         "<radialGradient id='c' gradientUnits='userSpaceOnUse' cx='0' cy='0' r='10' gradientTransform='translate(50 50) scale(3 1.5)'>"
         "<stop offset='0' stop-color='red'/><stop offset='1' stop-color='blue'/></radialGradient></defs>"
         "<rect width='100' height='100' fill='url(#b)'/><rect width='100' height='100' fill='url(#a)'/><rect width='100' height='100' fill='url(#c)'/></svg>";
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     ASSERT_TRUE(documentFromSvg(svg, doc));
     ASSERT_EQ(doc.objectCount(), 3u);
     BLPoint start, end;
@@ -1809,7 +1866,8 @@ TEST(SketchSvg, ForeignGradientTransformBecomesAxisAndAspect) {
 }
 
 TEST(SketchSvg, SkewAndAlongStrokeRoundTrip) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     SketchObject& o = doc.add(SketchObject::makeRect(0, 0, 100, 100));
     SketchGradient g = SketchGradient::fromColor(SketchColor::fromHex("#ff0000"));
     g.setAxis(o.geometryBounds(), BLPoint(0, 50), BLPoint(100, 50));
@@ -1820,7 +1878,7 @@ TEST(SketchSvg, SkewAndAlongStrokeRoundTrip) {
     o.setStroke(SketchPaint::linear(along));
     std::string svg = svgFromDocument(doc);
     EXPECT_NE(svg.find("gradientTransform"), std::string::npos);
-    SketchDocument copy;
+    auto& copy = *owner.make<SketchDocument>();
     ASSERT_TRUE(documentFromSvg(svg, copy));
     EXPECT_NEAR(copy.object(0).fill().gradient().axisSkew, 0.75, 1e-4);
     EXPECT_TRUE(copy.object(0).stroke().gradient().alongStroke);
@@ -1835,7 +1893,8 @@ TEST(SketchSvg, ForeignSkewIsKept) {
         "<radialGradient id='b' gradientUnits='userSpaceOnUse' cx='50' cy='50' r='20' gradientTransform='rotate(0 50 50) translate(50 50) skewX(30) translate(-50 -50)'>"
         "<stop offset='0' stop-color='red'/><stop offset='1' stop-color='blue'/></radialGradient></defs>"
         "<rect width='100' height='100' fill='url(#a)'/><rect width='100' height='100' fill='url(#b)'/></svg>";
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     ASSERT_TRUE(documentFromSvg(svg, doc));
     ASSERT_EQ(doc.objectCount(), 2u);
     EXPECT_NEAR(doc.object(0).fill().gradient().axisSkew, 1.0, 1e-6);
@@ -1844,11 +1903,12 @@ TEST(SketchSvg, ForeignSkewIsKept) {
 }
 
 TEST(SketchSvg, RotatedObjectsKeepTheirFrameAngle) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     SketchObject& o = doc.add(SketchObject::makeRect(0, 0, 40, 20));
     o.transform(BLMatrix2D::make_rotation(0.5, 0.0, 0.0));
     o.setFrameAngle(0.5);
-    SketchDocument copy = roundTrip(doc);
+    auto& copy = roundTrip(owner, doc);
     ASSERT_EQ(copy.objectCount(), 1u);
     EXPECT_NEAR(copy.object(0).frameAngle(), 0.5, 1e-5);
     EXPECT_NEAR(copy.object(0).geometryBounds().x1, o.geometryBounds().x1, 1e-3);
@@ -1865,7 +1925,8 @@ TEST(SketchSvg, ReadsForeignSvgShapesGroupsAndTransforms) {
         "<polygon points='0,0 10,0 5,8'/>"
         "<text>skipped</text>"
         "</g></svg>";
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     ASSERT_TRUE(documentFromSvg(svg, doc));
     EXPECT_FLOAT_EQ(doc.pageWidth(), 200.0f);
     ASSERT_EQ(doc.objectCount(), 4u);
@@ -1884,7 +1945,8 @@ TEST(SketchSvg, ReadsForeignSvgShapesGroupsAndTransforms) {
 TEST(SketchSvg, PathCommandsAndArcsParse) {
     const char* svg = "<svg xmlns='http://www.w3.org/2000/svg' width='100' height='100'>"
         "<path d='M10,10 C 20,0 30,0 40,10 S 60,20 70,10 Q 80,0 90,10 T 95,15 A 5 5 0 0 1 90 20 L 10 20 Z'/></svg>";
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     ASSERT_TRUE(documentFromSvg(svg, doc));
     ASSERT_EQ(doc.objectCount(), 1u);
     BLBox b = doc.object(0).geometryBounds();
@@ -1894,7 +1956,8 @@ TEST(SketchSvg, PathCommandsAndArcsParse) {
 }
 
 TEST(SketchSvg, MalformedInputIsRejectedAndLeavesTheDocumentAlone) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     doc.add(SketchObject::makeRect(0, 0, 5, 5));
     EXPECT_FALSE(documentFromSvg("<svg><g></svg>", doc));
     EXPECT_FALSE(documentFromSvg("not xml at all", doc));
@@ -1904,13 +1967,14 @@ TEST(SketchSvg, MalformedInputIsRejectedAndLeavesTheDocumentAlone) {
 
 TEST(SketchSvg, SavesAndLoadsThroughTheDocumentFileApi) {
     std::string path = (std::filesystem::temp_directory_path() / "sketch_test_roundtrip.svg").string();
+    TestOwner owner;
     {
-        SketchDocument doc;
+        auto& doc = *owner.make<SketchDocument>();
         doc.add(SketchObject::makeEllipse(50, 50, 20, 10));
         ASSERT_TRUE(doc.save(path));
         EXPECT_FALSE(doc.isModified());
     }
-    SketchDocument loaded;
+    auto& loaded = *owner.make<SketchDocument>();
     ASSERT_TRUE(loaded.load(path));
     EXPECT_EQ(loaded.objectCount(), 1u);
     EXPECT_EQ(loaded.filePath(), path);
@@ -1956,7 +2020,8 @@ TEST(SketchColorConvert, HsbAndGrayRoundTripThroughRgb) {
 }
 
 TEST(SketchDocument, ColorModeConversionIsOneUndoStep) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     SketchObject& o = doc.add(SketchObject::makeRect(0, 0, 10, 10));
     SketchGradient g;
     g.stops.push_back({0.0, SketchColor::rgb(1, 0, 0)});
@@ -1983,15 +2048,17 @@ TEST(SketchDocument, ColorModeConversionIsOneUndoStep) {
 }
 
 TEST(SketchDocument, OnlyRgbAndCmykAreDocumentModes) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     EXPECT_THROW(doc.setColorMode(ColorSpace::Gray), std::runtime_error);
     EXPECT_THROW(doc.convertToColorMode(ColorSpace::HSB), std::runtime_error);
 }
 
 TEST(SketchSvg, ColorModeRoundTrips) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     doc.setColorMode(ColorSpace::CMYK);
-    SketchDocument copy;
+    auto& copy = *owner.make<SketchDocument>();
     ASSERT_TRUE(documentFromSvg(svgFromDocument(doc), copy));
     EXPECT_EQ(copy.colorMode(), ColorSpace::CMYK);
     EXPECT_EQ(copy.defaultFill().color().space(), ColorSpace::CMYK);
@@ -2105,13 +2172,14 @@ TEST(NewDocumentModel, OnlyRgbAndCmykColorModes) {
 }
 
 TEST(SketchSvg, PageBackgroundRoundTrips) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     EXPECT_TRUE(doc.pageBackground().has_value());  // white by default
     doc.add(SketchObject::makeRect(0, 0, 5, 5));
     std::string svg = svgFromDocument(doc);
     EXPECT_NE(svg.find("id=\"pageBackground\""), std::string::npos);  // a real rect for other viewers
 
-    SketchDocument copy;
+    auto& copy = *owner.make<SketchDocument>();
     ASSERT_TRUE(documentFromSvg(svg, copy));
     EXPECT_EQ(copy.objectCount(), 1u);  // the background rect is not an object
     ASSERT_TRUE(copy.pageBackground().has_value());
@@ -2145,7 +2213,8 @@ namespace {
 }
 
 TEST(SketchGraphicStyles, ANewDocumentStartsWithTheStarterStyles) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     EXPECT_EQ(doc.graphicStyles().size(), defaultGraphicStyles().size());
     ASSERT_GE(doc.graphicStyles().size(), 5u);
     EXPECT_EQ(doc.graphicStyles()[0].name, "Default");
@@ -2154,7 +2223,8 @@ TEST(SketchGraphicStyles, ANewDocumentStartsWithTheStarterStyles) {
 }
 
 TEST(SketchGraphicStyles, SavingTheSelectionAddsANamedStyleAndIsOneUndoStep) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     std::size_t before = doc.graphicStyles().size();
     EXPECT_FALSE(doc.addGraphicStyleFromSelection());   // nothing selected
     addStyledRect(doc);
@@ -2177,7 +2247,8 @@ TEST(SketchGraphicStyles, SavingTheSelectionAddsANamedStyleAndIsOneUndoStep) {
 }
 
 TEST(SketchGraphicStyles, ApplyingReplacesTheSelectionsWholeAppearanceAndUndoes) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     addStyledRect(doc);
     ASSERT_TRUE(doc.addGraphicStyleFromSelection());
     std::size_t index = doc.graphicStyles().size() - 1;
@@ -2205,7 +2276,8 @@ TEST(SketchGraphicStyles, ApplyingReplacesTheSelectionsWholeAppearanceAndUndoes)
 }
 
 TEST(SketchGraphicStyles, DeletingRemovesOneStyleAndUndoes) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     std::size_t count = doc.graphicStyles().size();
     std::string second = doc.graphicStyles()[1].name;
     EXPECT_FALSE(doc.deleteGraphicStyle(count));
@@ -2218,11 +2290,12 @@ TEST(SketchGraphicStyles, DeletingRemovesOneStyleAndUndoes) {
 }
 
 TEST(SketchGraphicStyles, StylesRoundTripThroughSvg) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     addStyledRect(doc);
     ASSERT_TRUE(doc.addGraphicStyleFromSelection());
     std::string svg = svgFromDocument(doc);
-    SketchDocument copy;
+    auto& copy = *owner.make<SketchDocument>();
     ASSERT_TRUE(documentFromSvg(svg, copy));
     ASSERT_EQ(copy.graphicStyles().size(), doc.graphicStyles().size());
     for (std::size_t i = 0; i < doc.graphicStyles().size(); ++i) {
@@ -2245,20 +2318,22 @@ TEST(SketchGraphicStyles, StylesRoundTripThroughSvg) {
 }
 
 TEST(SketchGraphicStyles, AnEmptyListSurvivesAndAFileWithoutStylesGetsTheStarterSet) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     doc.setGraphicStyles({});
-    SketchDocument copy;
+    auto& copy = *owner.make<SketchDocument>();
     ASSERT_TRUE(documentFromSvg(svgFromDocument(doc), copy));
     EXPECT_TRUE(copy.graphicStyles().empty());   // the user deleted them all: they stay deleted
 
-    SketchDocument plain;
+    auto& plain = *owner.make<SketchDocument>();
     plain.setGraphicStyles({});
     ASSERT_TRUE(documentFromSvg("<svg xmlns='http://www.w3.org/2000/svg' width='10' height='10'><rect width='5' height='5'/></svg>", plain));
     EXPECT_EQ(plain.graphicStyles().size(), defaultGraphicStyles().size());   // a foreign SVG has none of its own
 }
 
 TEST(SketchGraphicStyles, ColorModeConversionConvertsTheStylesToo) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     ASSERT_TRUE(doc.convertToColorMode(ColorSpace::CMYK));
     EXPECT_EQ(doc.graphicStyles()[2].items[0].paint.color().space(), ColorSpace::CMYK);   // Blue card's fill
     doc.undoStack().undo();
@@ -2705,7 +2780,8 @@ TEST(SketchText, OutlineSitsOnTheBaselineAndGrowsWithTheWordsAndSize) {
 }
 
 TEST(SketchText, MovingKeepsLaterEditsWhereTheTextWas) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     SketchObject& text = doc.add(SketchObject::makeText("Hi", "", 24.0, BLPoint(100.0, 50.0)));
     std::size_t id = text.id();
     doc.transformObjects({id}, BLMatrix2D::make_translation(30.0, 20.0), "Move");
@@ -2722,7 +2798,8 @@ TEST(SketchText, MovingKeepsLaterEditsWhereTheTextWas) {
 }
 
 TEST(SketchSvg, TextKeepsItsWordsFontAndPlacement) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     SketchObject& plain = doc.add(SketchObject::makeText("Line one\nLine \"two\" & <more>", "", 30.0, BLPoint(40.0, 80.0)));
     plain.setFill(SketchPaint::solid(SketchColor::fromHex("#336699")));
     plain.transform(BLMatrix2D::make_scaling(1.5, 1.5));
@@ -2732,7 +2809,7 @@ TEST(SketchSvg, TextKeepsItsWordsFontAndPlacement) {
     items.push_back(extra);
     styled.setAppearance(items);
 
-    SketchDocument copy;
+    auto& copy = *owner.make<SketchDocument>();
     ASSERT_TRUE(documentFromSvg(svgFromDocument(doc), copy));
     ASSERT_EQ(copy.objectCount(), 2u);
     for (std::size_t i = 0; i < 2; ++i) {
@@ -2779,7 +2856,8 @@ TEST(SketchGzip, RoundTripsAndRejectsDamagedData) {
 }
 
 TEST(SketchSvg, SvgzFilesSaveAndLoadAndShrink) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     for (int i = 0; i < 200; ++i) {
         doc.add(SketchObject::makeRect(i, i * 2, 30, 20)).setName("Box " + std::to_string(i));
     }
@@ -2791,7 +2869,8 @@ TEST(SketchSvg, SvgzFilesSaveAndLoadAndShrink) {
     ASSERT_TRUE(doc.save(packed));
     EXPECT_LT(std::filesystem::file_size(packed), std::filesystem::file_size(plain) / 3);
 
-    SketchDocument fromPacked, fromPlain;
+    auto& fromPacked = *owner.make<SketchDocument>();
+    auto& fromPlain = *owner.make<SketchDocument>();
     ASSERT_TRUE(fromPacked.load(packed));
     ASSERT_TRUE(fromPlain.load(plain));
     EXPECT_EQ(fromPacked.objectCount(), 201u);
@@ -2801,7 +2880,7 @@ TEST(SketchSvg, SvgzFilesSaveAndLoadAndShrink) {
     // A gzip stream is recognised by its bytes, whatever the file is called.
     std::string renamed = (folder / "sketch_test_c.svg").string();
     std::filesystem::copy_file(packed, renamed, std::filesystem::copy_options::overwrite_existing);
-    SketchDocument fromRenamed;
+    auto& fromRenamed = *owner.make<SketchDocument>();
     EXPECT_TRUE(fromRenamed.load(renamed));
     std::filesystem::remove(plain);
     std::filesystem::remove(packed);
@@ -2819,7 +2898,8 @@ TEST(SketchPerf, LargeDocumentSaveAndLoadTimes) {
     auto since = [](Clock::time_point start) { return std::chrono::duration<double, std::milli>(Clock::now() - start).count(); };
 
     auto start = Clock::now();
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     doc.setPageSize(20000, 20000);
     for (std::size_t i = 0; i < count; ++i) {
         double x = double(i % 500) * 36.0, y = double(i / 500) * 36.0;
@@ -2853,7 +2933,7 @@ TEST(SketchPerf, LargeDocumentSaveAndLoadTimes) {
     ASSERT_TRUE(gzipDecompress(packed, inflated));
     double decompress = since(start);
     start = Clock::now();
-    SketchDocument copy;
+    auto& copy = *owner.make<SketchDocument>();
     ASSERT_TRUE(documentFromSvg(svg, copy));
     double parse = since(start);
 
@@ -2864,7 +2944,8 @@ TEST(SketchPerf, LargeDocumentSaveAndLoadTimes) {
     start = Clock::now();
     std::string binPacked = binaryFromDocument(doc, true);
     double binPackedWrite = since(start);
-    SketchDocument fromRaw, fromPacked;
+    auto& fromRaw = *owner.make<SketchDocument>();
+    auto& fromPacked = *owner.make<SketchDocument>();
     start = Clock::now();
     ASSERT_TRUE(documentFromBinary(raw, fromRaw));
     double binRead = since(start);
@@ -2894,7 +2975,8 @@ TEST(SketchPerf, PeacockSpiderExample) {
     using Clock = std::chrono::steady_clock;
     auto since = [](Clock::time_point start) { return std::chrono::duration<double, std::milli>(Clock::now() - start).count(); };
     auto start = Clock::now();
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     bool loaded = doc.load(file.string());
     double load = since(start);
     ASSERT_TRUE(loaded);
@@ -2907,7 +2989,7 @@ TEST(SketchPerf, PeacockSpiderExample) {
         double(packed.size()) / 1048576.0);
     EXPECT_GT(doc.objectCount(), 100u);
     std::string raw = binaryFromDocument(doc, false), binPacked = binaryFromDocument(doc, true);
-    SketchDocument back;
+    auto& back = *owner.make<SketchDocument>();
     start = Clock::now();
     ASSERT_TRUE(documentFromBinary(binPacked, back));
     std::printf("PEACOCK as .skb: raw %.1f MB, gzipped %.1f MB, read %.0f ms\n", double(raw.size()) / 1048576.0, double(binPacked.size()) / 1048576.0, since(start));
@@ -2983,12 +3065,13 @@ namespace {
 }
 
 TEST(SketchBinary, ADocumentRoundTripsWithNothingLost) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     fillRichDocument(doc);
     for (bool compress : {true, false}) {
         std::string file = binaryFromDocument(doc, compress);
         ASSERT_TRUE(isBinaryDocument(file));
-        SketchDocument copy;
+        auto& copy = *owner.make<SketchDocument>();
         copy.add(SketchObject::makeRect(0, 0, 1, 1));   // replaced by the load
         ASSERT_TRUE(documentFromBinary(file, copy)) << "compress " << compress;
         ASSERT_EQ(copy.objectCount(), doc.objectCount());
@@ -3011,7 +3094,9 @@ TEST(SketchBinary, ADocumentRoundTripsWithNothingLost) {
 }
 
 TEST(SketchBinary, SharedAppearancesAreWrittenOnce) {
-    SketchDocument one, many;
+    TestOwner owner;
+    auto& one = *owner.make<SketchDocument>();
+    auto& many = *owner.make<SketchDocument>();
     one.add(SketchObject::makeRect(0, 0, 10, 10));
     for (int i = 0; i < 1000; ++i) {
         many.add(SketchObject::makeRect(i, 0, 10, 10));
@@ -3022,10 +3107,11 @@ TEST(SketchBinary, SharedAppearancesAreWrittenOnce) {
 }
 
 TEST(SketchBinary, DamagedFilesAreRefusedWithoutHarm) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     fillRichDocument(doc);
     std::string file = binaryFromDocument(doc, false);
-    SketchDocument keep;
+    auto& keep = *owner.make<SketchDocument>();
     keep.add(SketchObject::makeRect(1, 2, 3, 4));
     EXPECT_FALSE(documentFromBinary("", keep));
     EXPECT_FALSE(documentFromBinary("SKB1", keep));
@@ -3039,7 +3125,8 @@ TEST(SketchBinary, DamagedFilesAreRefusedWithoutHarm) {
     for (std::size_t at = 8; at < file.size(); at += 3) {
         std::string damaged = file;
         damaged[at] = char(damaged[at] ^ 0xA5);
-        SketchDocument target;
+        TestOwner scratch;
+        auto& target = *scratch.make<SketchDocument>();
         documentFromBinary(damaged, target);
     }
     // A newer version than this reader knows is refused.
@@ -3053,13 +3140,14 @@ TEST(SketchBinary, DamagedFilesAreRefusedWithoutHarm) {
     chunk.append(reinterpret_cast<const char*>(&size), 8);
     chunk += "abc";
     extra.insert(8, chunk);
-    SketchDocument skipped;
+    auto& skipped = *owner.make<SketchDocument>();
     EXPECT_TRUE(documentFromBinary(extra, skipped));
     EXPECT_EQ(skipped.objectCount(), doc.objectCount());
 }
 
 TEST(SketchBinary, FilesSaveAndLoadByExtensionAndByContent) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     fillRichDocument(doc);
     std::filesystem::path folder = std::filesystem::temp_directory_path();
     std::string path = (folder / "sketch_test_d.skb").string();
@@ -3069,12 +3157,12 @@ TEST(SketchBinary, FilesSaveAndLoadByExtensionAndByContent) {
     in.read(magic, 4);
     EXPECT_EQ(std::string(magic, 4), "SKB1");
     in.close();
-    SketchDocument loaded;
+    auto& loaded = *owner.make<SketchDocument>();
     ASSERT_TRUE(loaded.load(path));
     EXPECT_EQ(firstDifference(svgFromDocument(loaded), svgFromDocument(doc)), "");
     std::string renamed = (folder / "sketch_test_e.svg").string();
     std::filesystem::copy_file(path, renamed, std::filesystem::copy_options::overwrite_existing);
-    SketchDocument fromRenamed;
+    auto& fromRenamed = *owner.make<SketchDocument>();
     EXPECT_TRUE(fromRenamed.load(renamed)) << "a binary file is recognised by its bytes";
     std::filesystem::remove(path);
     std::filesystem::remove(renamed);
@@ -3222,7 +3310,8 @@ TEST(SketchEffects, InnerShadowStaysInsideAndDarkensTheEdgesItIsCastFrom) {
 }
 
 TEST(SketchEffects, NewEffectsSurviveSvgAndBinaryAndHaveNames) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     SketchObject& object = doc.add(SketchObject::makeRect(0, 0, 50, 50));
     std::vector<AppearanceItem> items = object.appearance();
     items.push_back(AppearanceItem::makeEffect(EffectKind::InnerShadow));
@@ -3242,7 +3331,8 @@ TEST(SketchEffects, NewEffectsSurviveSvgAndBinaryAndHaveNames) {
     EXPECT_FALSE(isGeometryEffect(EffectKind::InnerShadow));
     EXPECT_TRUE(isTintedEffect(EffectKind::InnerShadow));
 
-    SketchDocument fromSvg, fromBinary;
+    auto& fromSvg = *owner.make<SketchDocument>();
+    auto& fromBinary = *owner.make<SketchDocument>();
     ASSERT_TRUE(documentFromSvg(svgFromDocument(doc), fromSvg));
     ASSERT_TRUE(documentFromBinary(binaryFromDocument(doc), fromBinary));
     for (SketchDocument* copy : {&fromSvg, &fromBinary}) {
@@ -3473,7 +3563,8 @@ namespace {
 }
 
 TEST(SketchCutting, PathfinderCombinesTheSelectionIntoOnePath) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     SketchObject& a = doc.add(SketchObject::makeRect(0, 0, 100, 100));
     SketchObject& b = doc.add(SketchObject::makeRect(50, 50, 100, 100));
     a.setFill(SketchPaint::solid(SketchColor::fromHex("#ff0000")));
@@ -3519,7 +3610,8 @@ TEST(SketchCutting, PathfinderCombinesTheSelectionIntoOnePath) {
 }
 
 TEST(SketchCutting, ResultsKeepTheirPlaceInTheStack) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     std::size_t a = doc.add(SketchObject::makeRect(0, 0, 100, 100)).id();
     std::size_t b = doc.add(SketchObject::makeRect(300, 300, 10, 10)).id();
     std::size_t c = doc.add(SketchObject::makeRect(50, 50, 100, 100)).id();
@@ -3536,7 +3628,8 @@ TEST(SketchCutting, ResultsKeepTheirPlaceInTheStack) {
 }
 
 TEST(SketchCutting, TheKnifeDividesFilledShapesAndSkipsTheRest) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     SketchObject& card = doc.add(SketchObject::makeRect(0, 0, 100, 100));
     SketchObject& locked = doc.add(SketchObject::makeRect(0, 200, 100, 100));
     locked.setLocked(true);
@@ -3575,7 +3668,8 @@ TEST(SketchCutting, TheKnifeDividesFilledShapesAndSkipsTheRest) {
 }
 
 TEST(SketchCutting, TheEraserRemovesWhatItTouches) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     SketchObject& card = doc.add(SketchObject::makeRect(0, 0, 100, 100));
     card.setName("Card");
     std::size_t line = doc.add(SketchObject::makeLine(0, 200, 100, 200)).id();
@@ -3610,7 +3704,8 @@ TEST(SketchCutting, TheEraserRemovesWhatItTouches) {
 }
 
 TEST(SketchCutting, TheScissorsOpenAClosedPathAndDivideAnOpenOne) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     SketchObject& square = doc.add(SketchObject::makeRect(0, 0, 100, 100));
     square.setName("Square");
     std::size_t squareId = square.id();
@@ -3643,7 +3738,8 @@ TEST(SketchCutting, TheScissorsOpenAClosedPathAndDivideAnOpenOne) {
 // ---- image export and Object > Path ----
 
 TEST(SketchExport, RendersThePageAtTheRequestedScale) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     doc.setPageSize(100, 50);
     doc.setPageBackground(SketchColor::rgb(1.0f, 1.0f, 1.0f));
     SketchObject& square = doc.add(SketchObject::makeRect(10, 10, 20, 20));
@@ -3669,7 +3765,8 @@ TEST(SketchExport, RendersThePageAtTheRequestedScale) {
 }
 
 TEST(SketchExport, WritesPngAndBmpFilesByExtension) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     doc.setPageSize(64, 32);
     doc.setPageBackground(std::nullopt);
     doc.add(SketchObject::makeRect(0, 0, 32, 32));
@@ -3691,7 +3788,8 @@ TEST(SketchExport, WritesPngAndBmpFilesByExtension) {
 }
 
 TEST(SketchPathCommands, ReverseJoinAndSimplify) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     SketchObject& line = doc.add(SketchObject::makeLine(0, 0, 10, 0));
     std::size_t lineId = line.id();
     doc.setSelection({lineId});
@@ -3750,7 +3848,8 @@ TEST(SketchPathCommands, ReverseJoinAndSimplify) {
 }
 
 TEST(SketchPathCommands, OutlineStrokeTurnsTheStrokeIntoAShape) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     SketchObject& line = doc.add(SketchObject::makeLine(0, 0, 100, 0));
     line.setStroke(SketchPaint::solid(SketchColor::fromHex("#00aa00")));
     line.setStrokeWidth(10.0);
@@ -3788,7 +3887,8 @@ TEST(SketchPathCommands, OutlineStrokeTurnsTheStrokeIntoAShape) {
 // ---- numeric transforms and Transform Again ----
 
 TEST(SketchTransform, SetBoxMovesAndResizesTheSelection) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     SketchObject& a = doc.add(SketchObject::makeRect(10, 20, 100, 50));
     doc.setSelection({a.id()});
     ASSERT_TRUE(doc.setSelectionBox(BLBox(30, 40, 230, 140)));   // twice as wide and tall, moved
@@ -3818,7 +3918,8 @@ TEST(SketchTransform, SetBoxMovesAndResizesTheSelection) {
 }
 
 TEST(SketchTransform, RotateByAnAngleTurnsTheFrameToo) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     SketchObject& a = doc.add(SketchObject::makeRect(0, 0, 100, 20));
     doc.setSelection({a.id()});
     const double pi = 3.14159265358979323846;
@@ -3834,7 +3935,8 @@ TEST(SketchTransform, RotateByAnAngleTurnsTheFrameToo) {
 }
 
 TEST(SketchTransform, TransformAgainRepeatsTheLastMoveOnTheSelection) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     EXPECT_FALSE(doc.canTransformAgain());
     SketchObject& a = doc.add(SketchObject::makeRect(0, 0, 10, 10));
     SketchObject& b = doc.add(SketchObject::makeRect(100, 0, 10, 10));
@@ -3876,7 +3978,8 @@ TEST(SketchScrub, StepsFollowTheModifierKeys) {
 }
 
 TEST(SketchScrub, ADragOnALabelReportsValuesThenEnds) {
-    newui::Label label;
+    TestOwner owner;
+    auto& label = *owner.make<newui::Label>();
     std::vector<double> seen;
     bool began = false, ended = false, endedChanged = false;
     NumberScrubber::Callbacks callbacks;
@@ -3910,7 +4013,8 @@ TEST(SketchScrub, ADragOnALabelReportsValuesThenEnds) {
 // ---- ruler guides ----
 
 TEST(SketchGuides, AreUndoableAndSurviveSvgAndBinary) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     EXPECT_TRUE(doc.guides().empty());
     std::size_t a = doc.addGuide(true, 100.0);
     std::size_t b = doc.addGuide(false, 50.5);
@@ -3929,7 +4033,8 @@ TEST(SketchGuides, AreUndoableAndSurviveSvgAndBinary) {
     EXPECT_DOUBLE_EQ(doc.guides()[0].position, 100.0);
     doc.undoStack().redo();
 
-    SketchDocument copy, packed;
+    auto& copy = *owner.make<SketchDocument>();
+    auto& packed = *owner.make<SketchDocument>();
     ASSERT_TRUE(documentFromSvg(svgFromDocument(doc), copy));
     ASSERT_EQ(copy.guides().size(), 2u);
     EXPECT_TRUE(copy.guides()[0].vertical);
@@ -3954,7 +4059,7 @@ TEST(SketchGuides, AreUndoableAndSurviveSvgAndBinary) {
     doc.clearObjects();
     EXPECT_TRUE(doc.guides().empty()) << "a new document starts without guides";
     // A document with none writes no attribute, and one read from a file without it has none.
-    SketchDocument plain;
+    auto& plain = *owner.make<SketchDocument>();
     EXPECT_EQ(svgFromDocument(plain).find("data-guides"), std::string::npos);
     ASSERT_TRUE(documentFromSvg("<svg xmlns='http://www.w3.org/2000/svg' width='10' height='10' data-guides='v1 h2 x3 v'/>", plain));
     EXPECT_EQ(plain.guides().size(), 2u) << "bad entries are skipped";
@@ -3963,7 +4068,8 @@ TEST(SketchGuides, AreUndoableAndSurviveSvgAndBinary) {
 // ---- layers ----
 
 TEST(SketchLayers, TreeStackingVisibilityAndUndo) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     ASSERT_EQ(doc.layers().size(), 1u);
     std::size_t base = doc.activeLayer();
     std::size_t a = doc.add(SketchObject::makeRect(0, 0, 10, 10)).id();
@@ -4010,7 +4116,8 @@ TEST(SketchLayers, TreeStackingVisibilityAndUndo) {
     EXPECT_EQ(doc.findLayer(top)->parent, 0u);
 
     // Saved in both formats.
-    SketchDocument svg, bin;
+    auto& svg = *owner.make<SketchDocument>();
+    auto& bin = *owner.make<SketchDocument>();
     doc.renameLayer(top, "Top & <more>");
     ASSERT_TRUE(documentFromSvg(svgFromDocument(doc), svg));
     ASSERT_TRUE(documentFromBinary(binaryFromDocument(doc), bin));
@@ -4044,7 +4151,8 @@ TEST(SketchShapeBuilder, CellsAreJoinedOrErasedAndTheRestStaysWhole) {
         std::size_t b = doc.add(SketchObject::makeRect(50, 0, 100, 100)).id();
         doc.setSelection({a, b});
     };
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     make(doc);
     SketchDocument::ShapeBuilderModel model = doc.shapeBuilderModel();
     ASSERT_EQ(model.objects.size(), 2u);
@@ -4086,13 +4194,15 @@ TEST(SketchShapeBuilder, CellsAreJoinedOrErasedAndTheRestStaysWhole) {
 // ---- swatches and the eyedropper ----
 
 TEST(SketchSwatches, AreUndoableAndSavedAndTheEyedropperCopiesALook) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     EXPECT_EQ(doc.swatches(), defaultSwatches());
     EXPECT_TRUE(doc.addSwatch("#AABBCC"));
     EXPECT_EQ(doc.swatches().back(), "#aabbcc");
     EXPECT_FALSE(doc.addSwatch("#aabbcc")) << "no duplicates";
     EXPECT_FALSE(doc.addSwatch("red")) << "hex only";
-    SketchDocument svg, bin;
+    auto& svg = *owner.make<SketchDocument>();
+    auto& bin = *owner.make<SketchDocument>();
     ASSERT_TRUE(documentFromSvg(svgFromDocument(doc), svg));
     ASSERT_TRUE(documentFromBinary(binaryFromDocument(doc), bin));
     EXPECT_EQ(svg.swatches(), doc.swatches());
@@ -4129,7 +4239,8 @@ TEST(SketchSwatches, AreUndoableAndSavedAndTheEyedropperCopiesALook) {
 // ---- Select Same, Magic Wand, Lasso ----
 
 TEST(SketchSelect, SameWandAndLasso) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     auto rect = [&doc](double x, const char* fill) -> SketchObject& {
         SketchObject& r = doc.add(SketchObject::makeRect(x, 0, 40, 40));
         r.setFill(SketchPaint::solid(SketchColor::fromHex(fill)));
@@ -4170,7 +4281,8 @@ TEST(SketchSelect, SameWandAndLasso) {
 // ---- text style ----
 
 TEST(SketchText, StyleChangesTheOutlineAndSurvivesUndoAndFiles) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     SketchObject& text = doc.add(SketchObject::makeText("Hello\nWorld wide", "", 24.0, BLPoint(10, 40)));
     doc.setSelection({text.id()});
     BLBox plain = text.geometryBounds();
@@ -4203,7 +4315,8 @@ TEST(SketchText, StyleChangesTheOutlineAndSurvivesUndoAndFiles) {
     style.align = TextStyle::Center;
     style.tracking = 1.5;
     doc.changeSelectionText([&style](SketchObject& o) { o.setTextStyle(style); }, "All");
-    SketchDocument svg, bin;
+    auto& svg = *owner.make<SketchDocument>();
+    auto& bin = *owner.make<SketchDocument>();
     ASSERT_TRUE(documentFromSvg(svgFromDocument(doc), svg));
     ASSERT_TRUE(documentFromBinary(binaryFromDocument(doc), bin));
     for (SketchDocument* d : {&svg, &bin}) {
@@ -4211,7 +4324,7 @@ TEST(SketchText, StyleChangesTheOutlineAndSurvivesUndoAndFiles) {
         EXPECT_TRUE(d->object(0).textStyle() == style);
     }
     // Not text: nothing to change.
-    SketchDocument other;
+    auto& other = *owner.make<SketchDocument>();
     other.setSelection({other.add(SketchObject::makeRect(0, 0, 10, 10)).id()});
     EXPECT_FALSE(other.changeSelectionText([](SketchObject& o) { o.setFontSize(10.0); }, "x"));
 }
@@ -4257,7 +4370,8 @@ TEST(SketchTrace, ABlockPictureBecomesStackedShapes) {
     EXPECT_TRUE(hole.hit_test(BLPoint(5.5, 5.5), BL_FILL_RULE_NON_ZERO) == BL_HIT_TEST_IN);
     EXPECT_FALSE(hole.hit_test(BLPoint(8.0, 8.0), BL_FILL_RULE_NON_ZERO) == BL_HIT_TEST_IN);
 
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     doc.setPageSize(200, 100);
     std::vector<std::size_t> ids = doc.addTrace(trace);
     ASSERT_EQ(ids.size(), 2u);
@@ -4275,7 +4389,8 @@ TEST(SketchTrace, ABlockPictureBecomesStackedShapes) {
 
 
 TEST(SketchTrace, ARenderedPictureCanBeLoadedAndTraced) {
-    SketchDocument source;
+    TestOwner owner;
+    auto& source = *owner.make<SketchDocument>();
     source.setPageSize(120, 120);
     SketchObject& disc = source.add(SketchObject::makeEllipse(60, 60, 40, 40));
     disc.setFill(SketchPaint::solid(SketchColor::fromHex("#d02020")));
@@ -4294,7 +4409,7 @@ TEST(SketchTrace, ARenderedPictureCanBeLoadedAndTraced) {
     options.colors = 3;
     TraceResult trace = traceRgba(pixels, w, h, options);
     EXPECT_EQ(trace.shapes.size(), 3u) << "white page, red disc, blue dot";
-    SketchDocument doc;
+    auto& doc = *owner.make<SketchDocument>();
     EXPECT_FALSE(doc.addTrace(trace).empty());
     std::filesystem::remove(path);
     EXPECT_FALSE(loadImagePixels((std::filesystem::temp_directory_path() / "no_such_picture.png").string(), pixels, w, h));
@@ -4321,7 +4436,8 @@ namespace {
 }
 
 TEST(SketchClip, MakeCutsTheGroupToTheTopmostObjectAndUndoes) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     auto [square, circle] = clipFixture(doc);
     doc.setSelection({square, circle});
     EXPECT_TRUE(doc.canMakeClippingMask());
@@ -4356,7 +4472,8 @@ TEST(SketchClip, MakeCutsTheGroupToTheTopmostObjectAndUndoes) {
 }
 
 TEST(SketchClip, ReleaseKeepsTheGroupAndUndoes) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     auto [square, circle] = clipFixture(doc);
     doc.setSelection({square, circle});
     ASSERT_TRUE(doc.makeClippingMask());
@@ -4379,18 +4496,19 @@ TEST(SketchClip, ReleaseKeepsTheGroupAndUndoes) {
 }
 
 TEST(SketchClip, SurvivesSvgAndBinaryRoundTrips) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     auto [square, circle] = clipFixture(doc);
     doc.setSelection({square, circle});
     ASSERT_TRUE(doc.makeClippingMask());
 
-    SketchDocument fromSvg;
+    auto& fromSvg = *owner.make<SketchDocument>();
     ASSERT_TRUE(documentFromSvg(svgFromDocument(doc), fromSvg));
     ASSERT_EQ(fromSvg.objectCount(), 2u);
     std::size_t g1 = fromSvg.object(0).groups().front();
     EXPECT_TRUE(fromSvg.groupProps(g1).clip);
 
-    SketchDocument fromBin;
+    auto& fromBin = *owner.make<SketchDocument>();
     ASSERT_TRUE(documentFromBinary(binaryFromDocument(doc), fromBin));
     ASSERT_EQ(fromBin.objectCount(), 2u);
     std::size_t g2 = fromBin.object(0).groups().front();
@@ -4399,7 +4517,8 @@ TEST(SketchClip, SurvivesSvgAndBinaryRoundTrips) {
 }
 
 TEST(SketchClip, SelectionBoxIsTheVisiblePart) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     auto [square, circle] = clipFixture(doc);
     doc.setSelection({square, circle});
     ASSERT_TRUE(doc.makeClippingMask());
@@ -4413,7 +4532,8 @@ TEST(SketchClip, SelectionBoxIsTheVisiblePart) {
 }
 
 TEST(SketchClip, AnOpenPathMasksByItsClosedShapeButALineCannot) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     doc.setPageSize(100, 100);
     SketchObject& square = doc.add(SketchObject::makeRect(0, 0, 100, 100));
     square.setFill(SketchPaint::solid(SketchColor::fromHex("#ff0000")));
@@ -4429,7 +4549,7 @@ TEST(SketchClip, AnOpenPathMasksByItsClosedShapeButALineCannot) {
     EXPECT_NE(doc.hitTest(BLPoint(50, 30), 0.0), nullptr) << "inside the implied triangle";
     EXPECT_EQ(doc.hitTest(BLPoint(10, 80), 0.0), nullptr) << "outside it";
 
-    SketchDocument other;
+    auto& other = *owner.make<SketchDocument>();
     other.setPageSize(100, 100);
     std::size_t b = other.add(SketchObject::makeRect(0, 0, 100, 100)).id();
     BLPath line;
@@ -4444,7 +4564,8 @@ TEST(SketchClip, AnOpenPathMasksByItsClosedShapeButALineCannot) {
 // ---- artboards ----
 
 TEST(SketchArtboards, AdditionDeletionAndUndo) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     ASSERT_EQ(doc.artboards().size(), 1u);
     EXPECT_EQ(doc.artboards()[0].name, "Artboard 1");
     EXPECT_FALSE(doc.deleteArtboard(0)) << "the last artboard stays";
@@ -4481,7 +4602,8 @@ TEST(SketchArtboards, AdditionDeletionAndUndo) {
 }
 
 TEST(SketchArtboards, AlignAndExportFollowTheActiveArtboard) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     doc.setPageSize(100, 100);
     doc.addArtboard(Artboard{"Right", 300, 50, 200, 100});
     SketchObject& box = doc.add(SketchObject::makeRect(0, 0, 20, 20));
@@ -4510,13 +4632,14 @@ TEST(SketchArtboards, AlignAndExportFollowTheActiveArtboard) {
 }
 
 TEST(SketchArtboards, SurviveSvgAndBinaryRoundTrips) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     doc.addArtboard(Artboard{"Back Cover", 700, 20, 300, 400});
     SketchObject& dot = doc.add(SketchObject::makeRect(710, 30, 10, 10));
     dot.setFill(SketchPaint::solid(SketchColor::fromHex("#0000ff")));
     doc.setActiveArtboard(0);
 
-    SketchDocument fromSvg;
+    auto& fromSvg = *owner.make<SketchDocument>();
     ASSERT_TRUE(documentFromSvg(svgFromDocument(doc), fromSvg));
     ASSERT_EQ(fromSvg.artboards().size(), 2u);
     EXPECT_EQ(fromSvg.artboards()[1].name, "Back Cover");
@@ -4526,14 +4649,14 @@ TEST(SketchArtboards, SurviveSvgAndBinaryRoundTrips) {
     ASSERT_EQ(fromSvg.objectCount(), 1u);
     EXPECT_NEAR(fromSvg.object(0).geometryBounds().x0, 710.0, 1e-6) << "objects keep their canvas position";
 
-    SketchDocument fromBin;
+    auto& fromBin = *owner.make<SketchDocument>();
     ASSERT_TRUE(documentFromBinary(binaryFromDocument(doc), fromBin));
     ASSERT_EQ(fromBin.artboards().size(), 2u);
     EXPECT_EQ(fromBin.artboards()[1].name, "Back Cover");
     EXPECT_NEAR(fromBin.artboards()[1].width, 300.0, 1e-9);
 
     // A plain old file with no artboard list reads as one artboard of its page size.
-    SketchDocument plain;
+    auto& plain = *owner.make<SketchDocument>();
     ASSERT_TRUE(documentFromSvg("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"200pt\" height=\"100pt\" viewBox=\"0 0 200 100\"></svg>", plain));
     ASSERT_EQ(plain.artboards().size(), 1u);
     EXPECT_NEAR(plain.artboards()[0].width, 200.0, 1e-6);
@@ -4541,7 +4664,8 @@ TEST(SketchArtboards, SurviveSvgAndBinaryRoundTrips) {
 }
 
 TEST(SketchArtboards, ATraceLandsOnTheActiveArtboard) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     doc.setPageSize(100, 100);
     doc.addArtboard(Artboard{"Far", 1000, 500, 100, 100});
     TraceResult trace;
@@ -4584,7 +4708,8 @@ namespace {
 }
 
 TEST(SketchSymbols, MakeReplacesTheSelectionWithAnInstanceAndUndoes) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     symbolFixture(doc);
     std::size_t id = doc.makeSymbol("Square");
     ASSERT_NE(id, 0u);
@@ -4605,7 +4730,8 @@ TEST(SketchSymbols, MakeReplacesTheSelectionWithAnInstanceAndUndoes) {
 }
 
 TEST(SketchSymbols, InstancesFollowTransformsAndRedefinition) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     symbolFixture(doc);
     std::size_t id = doc.makeSymbol("");
     EXPECT_EQ(doc.symbols()[0]->name, "Symbol 1");
@@ -4641,7 +4767,8 @@ TEST(SketchSymbols, InstancesFollowTransformsAndRedefinition) {
 }
 
 TEST(SketchSymbols, BreakLinkAndLibraryHousekeeping) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     symbolFixture(doc);
     std::size_t id = doc.makeSymbol("Box");
     doc.setSelection({doc.object(0).id()});
@@ -4666,13 +4793,14 @@ TEST(SketchSymbols, BreakLinkAndLibraryHousekeeping) {
 }
 
 TEST(SketchSymbols, SurviveSvgBinaryAndClipboardRoundTrips) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     symbolFixture(doc);
     std::size_t id = doc.makeSymbol("Box");
     std::size_t second = doc.placeSymbol(id, BLPoint(70, 70));
     ASSERT_NE(second, 0u);
 
-    SketchDocument fromSvg;
+    auto& fromSvg = *owner.make<SketchDocument>();
     ASSERT_TRUE(documentFromSvg(svgFromDocument(doc), fromSvg));
     ASSERT_EQ(fromSvg.symbols().size(), 1u);
     EXPECT_EQ(fromSvg.symbols()[0]->name, "Box");
@@ -4680,7 +4808,7 @@ TEST(SketchSymbols, SurviveSvgBinaryAndClipboardRoundTrips) {
     EXPECT_TRUE(isRed(pixelAt(fromSvg, 70, 70)));
     EXPECT_TRUE(isRed(pixelAt(fromSvg, 20, 20)));
 
-    SketchDocument fromBin;
+    auto& fromBin = *owner.make<SketchDocument>();
     ASSERT_TRUE(documentFromBinary(binaryFromDocument(doc), fromBin));
     ASSERT_EQ(fromBin.symbols().size(), 1u);
     EXPECT_EQ(fromBin.symbolUseCount(fromBin.symbols()[0]->id), 2u);
@@ -4689,7 +4817,7 @@ TEST(SketchSymbols, SurviveSvgBinaryAndClipboardRoundTrips) {
     // Copy and paste into another document brings the artwork along, once.
     doc.setSelection({second});
     std::string clip = doc.selectionToSvg();
-    SketchDocument other;
+    auto& other = *owner.make<SketchDocument>();
     other.setPageSize(100, 100);
     ASSERT_TRUE(other.pasteSvg(clip, 0, 0));
     ASSERT_EQ(other.symbols().size(), 1u);
@@ -4702,7 +4830,8 @@ TEST(SketchSymbols, SurviveSvgBinaryAndClipboardRoundTrips) {
 // ---- patterns ----
 
 TEST(SketchPatterns, MakeApplyAndTile) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     doc.setPageSize(100, 100);
     // The tile: a 10 x 10 box with a red 5 x 5 square in its top left corner.
     doc.add(SketchObject::makeRect(0, 0, 10, 10)).setFill(SketchPaint::none());
@@ -4745,7 +4874,8 @@ TEST(SketchPatterns, MakeApplyAndTile) {
 }
 
 TEST(SketchPatterns, SurviveSvgBinaryAndClipboardRoundTrips) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     doc.setPageSize(100, 100);
     SketchObject& dot = doc.add(SketchObject::makeRect(0, 0, 10, 10));
     dot.setFill(SketchPaint::solid(SketchColor::fromHex("#ff0000")));
@@ -4758,7 +4888,7 @@ TEST(SketchPatterns, SurviveSvgBinaryAndClipboardRoundTrips) {
     ASSERT_TRUE(doc.applyPattern(id, false));
     doc.setPatternTransform(1.5, 0.0);
 
-    SketchDocument fromSvg;
+    auto& fromSvg = *owner.make<SketchDocument>();
     ASSERT_TRUE(documentFromSvg(svgFromDocument(doc), fromSvg));
     ASSERT_EQ(fromSvg.patterns().size(), 1u);
     EXPECT_EQ(fromSvg.patterns()[0]->name, "Red");
@@ -4768,7 +4898,7 @@ TEST(SketchPatterns, SurviveSvgBinaryAndClipboardRoundTrips) {
     EXPECT_TRUE(fromSvg.object(1).fill().patternDef() != nullptr);
     EXPECT_TRUE(isRed(pixelAt(fromSvg, 60, 60)));
 
-    SketchDocument fromBin;
+    auto& fromBin = *owner.make<SketchDocument>();
     ASSERT_TRUE(documentFromBinary(binaryFromDocument(doc), fromBin));
     ASSERT_EQ(fromBin.patterns().size(), 1u);
     ASSERT_EQ(fromBin.objectCount(), 2u);
@@ -4778,7 +4908,7 @@ TEST(SketchPatterns, SurviveSvgBinaryAndClipboardRoundTrips) {
 
     doc.setSelection({doc.object(1).id()});
     std::string clip = doc.selectionToSvg();
-    SketchDocument other;
+    auto& other = *owner.make<SketchDocument>();
     other.setPageSize(100, 100);
     ASSERT_TRUE(other.pasteSvg(clip, 0, 0));
     ASSERT_TRUE(other.pasteSvg(clip, 3, 3));
@@ -4788,7 +4918,8 @@ TEST(SketchPatterns, SurviveSvgBinaryAndClipboardRoundTrips) {
 }
 
 TEST(SketchSymbols, ASymbolCanHoldAPatternFill) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     doc.setPageSize(100, 100);
     SketchObject& tile = doc.add(SketchObject::makeRect(10, 10, 40, 40));
     tile.setFill(SketchPaint::solid(SketchColor::fromHex("#ff0000")));
@@ -4951,7 +5082,8 @@ TEST(SketchBrushes, TheNumbersAreKeptInRange) {
 }
 
 TEST(SketchBrushes, TheLibraryMakesAppliesAndEditsBrushesAsUndoSteps) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     std::size_t id = doc.add(SketchObject::makeLine(0, 0, 100, 0)).id();
     doc.setSelection({id});
     std::size_t brush = doc.makeBrush(BrushKind::Calligraphic, "");
@@ -4981,7 +5113,8 @@ TEST(SketchBrushes, TheLibraryMakesAppliesAndEditsBrushesAsUndoSteps) {
 }
 
 TEST(SketchBrushes, AnArtBrushTakesTheSelectionAsItsArtwork) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     EXPECT_EQ(doc.makeBrush(BrushKind::Art, ""), 0u);   // nothing selected
     std::size_t id = doc.add(SketchObject::makeRect(0, 0, 60, 10)).id();
     doc.setSelection({id});
@@ -4995,7 +5128,8 @@ TEST(SketchBrushes, AnArtBrushTakesTheSelectionAsItsArtwork) {
 }
 
 TEST(SketchBrushes, PresetsAreAddedOnceByName) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     EXPECT_EQ(doc.addBrushPresets(), 6u);
     EXPECT_EQ(doc.brushes().size(), 6u);
     EXPECT_EQ(doc.addBrushPresets(), 0u);
@@ -5011,7 +5145,8 @@ TEST(SketchBrushes, PresetsAreAddedOnceByName) {
 }
 
 TEST(SketchBrushes, SurviveSvgBinaryAndClipboardRoundTrips) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     std::size_t bar = doc.add(SketchObject::makeRect(0, 0, 60, 10)).id();
     std::size_t line = doc.add(SketchObject::makeLine(0, 50, 100, 50)).id();
     doc.setSelection({bar});
@@ -5049,17 +5184,17 @@ TEST(SketchBrushes, SurviveSvgBinaryAndClipboardRoundTrips) {
         EXPECT_EQ(bars->art->content->objectCount(), 1u);
         EXPECT_DOUBLE_EQ(bars->spacing, 150.0);
     };
-    SketchDocument fromSvg;
+    auto& fromSvg = *owner.make<SketchDocument>();
     ASSERT_TRUE(documentFromSvg(svgFromDocument(doc), fromSvg));
     check(fromSvg, "svg");
-    SketchDocument fromBin;
+    auto& fromBin = *owner.make<SketchDocument>();
     ASSERT_TRUE(documentFromBinary(binaryFromDocument(doc, true), fromBin));
     check(fromBin, "binary");
 
     // Copy and paste: the brush comes along, once however often it is pasted.
     doc.setSelection({line});
     std::string clip = doc.selectionToSvg();
-    SketchDocument other;
+    auto& other = *owner.make<SketchDocument>();
     ASSERT_TRUE(other.pasteSvg(clip, 5, 5));
     ASSERT_TRUE(other.pasteSvg(clip, 10, 10));
     EXPECT_EQ(other.brushes().size(), 1u);
@@ -5068,13 +5203,14 @@ TEST(SketchBrushes, SurviveSvgBinaryAndClipboardRoundTrips) {
 
 TEST(SketchBrushes, ABrushedStrokeOfAnArtBrushCanBePartOfBrushArtwork) {
     // The artwork of a brush that holds brushed strokes must carry those brushes with it, or saving it would name brushes it does not have.
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     std::size_t line = doc.add(SketchObject::makeLine(0, 0, 100, 0)).id();
     doc.setSelection({line});
     ASSERT_NE(doc.makeBrush(BrushKind::Calligraphic, ""), 0u);
     ASSERT_TRUE(doc.applyBrush(doc.activeBrush()));
     ASSERT_NE(doc.makeBrush(BrushKind::Scatter, "Nested"), 0u);
-    SketchDocument back;
+    auto& back = *owner.make<SketchDocument>();
     ASSERT_TRUE(documentFromSvg(svgFromDocument(doc), back));
     ASSERT_EQ(back.brushes().size(), 2u);
     for (const std::shared_ptr<const BrushDef>& brush : back.brushes()) {
@@ -5089,7 +5225,8 @@ TEST(SketchBrushes, ABrushedStrokeOfAnArtBrushCanBePartOfBrushArtwork) {
 // ---- Layers: colour, duplicate, merge, flatten, objects in the tree ------------------------------------
 
 TEST(SketchLayers, ColourIsAutomaticUntilSetAndSurvivesSaving) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     const std::size_t first = doc.activeLayer();
     const std::size_t second = doc.addLayer(0);
     EXPECT_NE(layerColor(*doc.findLayer(first)), layerColor(*doc.findLayer(second)));   // each layer gets one of the nine in turn
@@ -5100,12 +5237,12 @@ TEST(SketchLayers, ColourIsAutomaticUntilSetAndSurvivesSaving) {
     doc.undoStack().undo();
     EXPECT_EQ(doc.findLayer(second)->color, 0u);
     doc.undoStack().redo();
-    SketchDocument fromSvg;
+    auto& fromSvg = *owner.make<SketchDocument>();
     ASSERT_TRUE(documentFromSvg(svgFromDocument(doc), fromSvg));
     ASSERT_EQ(fromSvg.layers().size(), 2u);
     EXPECT_EQ(fromSvg.layers()[1].color, 0x112233u);
     EXPECT_EQ(fromSvg.layers()[0].color, 0u);
-    SketchDocument fromBin;
+    auto& fromBin = *owner.make<SketchDocument>();
     ASSERT_TRUE(documentFromBinary(binaryFromDocument(doc, true), fromBin));
     ASSERT_EQ(fromBin.layers().size(), 2u);
     EXPECT_EQ(fromBin.layers()[1].color, 0x112233u);
@@ -5113,7 +5250,8 @@ TEST(SketchLayers, ColourIsAutomaticUntilSetAndSurvivesSaving) {
 }
 
 TEST(SketchLayers, DuplicateCopiesTheLayerItsSublayersAndObjectsWithGroupsOfTheirOwn) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     const std::size_t base = doc.activeLayer();
     const std::size_t a = doc.add(SketchObject::makeRect(0, 0, 10, 10)).id();
     const std::size_t b = doc.add(SketchObject::makeRect(20, 0, 10, 10)).id();
@@ -5144,7 +5282,8 @@ TEST(SketchLayers, DuplicateCopiesTheLayerItsSublayersAndObjectsWithGroupsOfThei
 }
 
 TEST(SketchLayers, MergeFlattenAndTheShowHideEditsAreUndoSteps) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     const std::size_t one = doc.activeLayer();
     doc.add(SketchObject::makeRect(0, 0, 10, 10));
     const std::size_t two = doc.addLayer(0);
@@ -5175,7 +5314,8 @@ TEST(SketchLayers, MergeFlattenAndTheShowHideEditsAreUndoSteps) {
 }
 
 TEST(SketchLayers, LayersMoveOneStepAmongTheirSiblings) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     const std::size_t one = doc.activeLayer();
     const std::size_t two = doc.addLayer(0);
     const std::size_t three = doc.addLayer(0);
@@ -5189,7 +5329,8 @@ TEST(SketchLayers, LayersMoveOneStepAmongTheirSiblings) {
 }
 
 TEST(SketchLayers, ObjectsMoveBetweenLayersAndNextToOthersAndLeaveTheirGroups) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     const std::size_t one = doc.activeLayer();
     const std::size_t a = doc.add(SketchObject::makeRect(0, 0, 10, 10)).id();
     const std::size_t b = doc.add(SketchObject::makeRect(20, 0, 10, 10)).id();
@@ -5226,7 +5367,8 @@ TEST(SketchLayers, ObjectsMoveBetweenLayersAndNextToOthersAndLeaveTheirGroups) {
 }
 
 TEST(SketchLayers, ObjectsHaveTheirOwnEyeLockAndName) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     const std::size_t a = doc.add(SketchObject::makeRect(0, 0, 10, 10)).id();
     doc.setSelection({a});
     EXPECT_TRUE(doc.setObjectsVisible({a}, false));
@@ -5245,7 +5387,8 @@ TEST(SketchLayers, ObjectsHaveTheirOwnEyeLockAndName) {
 }
 
 TEST(SketchBinary, OutlinesAreStoredAsFloatStepsInHalfTheSpaceAndOldFilesStillRead) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     BLPath wobble;
     wobble.move_to(10.123456789, 20.987654321);
     for (int i = 1; i < 200; ++i) {
@@ -5309,7 +5452,8 @@ namespace {
 }
 
 TEST(SketchSvgImport, UseSymbolsAndNestedViewportsAreDrawnWhereTheyBelong) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     ASSERT_TRUE(documentFromSvg(kForeignSvg, doc));
     EXPECT_EQ(doc.objectCount(), 7u);   // the shapes, one clip mask
     const SketchObject* used = objectAtX(doc, 10.0);   // <use> of a rect, moved by x / y
@@ -5328,7 +5472,8 @@ TEST(SketchSvgImport, UseSymbolsAndNestedViewportsAreDrawnWhereTheyBelong) {
 }
 
 TEST(SketchSvgImport, ClipPathBecomesAClippingGroup) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     ASSERT_TRUE(documentFromSvg(kForeignSvg, doc));
     const SketchObject* clipped = objectAtX(doc, 120.0);
     ASSERT_NE(clipped, nullptr);
@@ -5343,7 +5488,8 @@ TEST(SketchSvgImport, ClipPathBecomesAClippingGroup) {
 }
 
 TEST(SketchSvgImport, SimpleFiltersBecomeEffects) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     ASSERT_TRUE(documentFromSvg(kForeignSvg, doc));
     auto effectOf = [](const SketchObject* object, EffectKind kind) -> const AppearanceItem* {
         if (object == nullptr) { return nullptr; }
@@ -5369,7 +5515,8 @@ TEST(SketchSvgImport, SimpleFiltersBecomeEffects) {
 }
 
 TEST(SketchSvgImport, AReferenceThatLeadsBackToItselfDoesNotLoopForever) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     const char* loop = R"SVG(<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="50" height="50">
 <defs><g id="a"><rect width="5" height="5"/><use xlink:href="#a"/></g></defs><use xlink:href="#a"/></svg>)SVG";
     ASSERT_TRUE(documentFromSvg(loop, doc));
@@ -5384,7 +5531,8 @@ TEST(SketchSvgImport, TheBigExampleFileLoadsInReasonableTime) {
     std::ostringstream text;
     text << in.rdbuf();
     auto start = std::chrono::steady_clock::now();
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     ASSERT_TRUE(documentFromSvg(text.str(), doc));
     const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
     std::printf("peacockspider: %zu objects in %.2f s\n", doc.objectCount(), seconds);
@@ -5453,7 +5601,8 @@ namespace {
 }
 
 TEST(SketchTextPath, TextFollowsAStraightPathAndStartsWhereAsked) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     std::size_t line = 0;
     const std::size_t text = textAndLine(doc, 100, 400, line);
     EXPECT_TRUE(doc.canMakeTextOnPath());
@@ -5479,7 +5628,8 @@ TEST(SketchTextPath, TextFollowsAStraightPathAndStartsWhereAsked) {
 }
 
 TEST(SketchTextPath, TextBendsAroundACurve) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     std::size_t text = doc.add(SketchObject::makeText("Curved text on an arc", "", 24.0, BLPoint(0, 300))).id();
     BLPath arc;
     arc.move_to(0, 200);
@@ -5494,7 +5644,8 @@ TEST(SketchTextPath, TextBendsAroundACurve) {
 }
 
 TEST(SketchTextPath, TextIsStretchedBetweenTwoPaths) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     std::size_t text = doc.add(SketchObject::makeText("Banner", "", 24.0, BLPoint(10, 300))).id();
     std::size_t bottom = doc.add(SketchObject::makeLine(0, 150, 300, 150)).id();   // added first: the top is found by position, not order
     std::size_t top = doc.add(SketchObject::makeLine(0, 50, 300, 50)).id();
@@ -5520,7 +5671,8 @@ TEST(SketchTextPath, TextIsStretchedBetweenTwoPaths) {
 }
 
 TEST(SketchTextPath, PathsRunningTheOtherWayAreTurned) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     std::size_t text = doc.add(SketchObject::makeText("Backwards", "", 24.0, BLPoint(10, 300))).id();
     std::size_t top = doc.add(SketchObject::makeLine(300, 50, 0, 50)).id();   // right to left
     std::size_t bottom = doc.add(SketchObject::makeLine(0, 150, 300, 150)).id();
@@ -5533,13 +5685,15 @@ TEST(SketchTextPath, PathsRunningTheOtherWayAreTurned) {
 }
 
 TEST(SketchTextPath, TheWarpSurvivesSavingMovingAndCopying) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     std::size_t line = 0;
     const std::size_t text = textAndLine(doc, 100, 400, line);
     ASSERT_TRUE(doc.makeTextOnPath());
     ASSERT_TRUE(doc.setTextPathOptions(25.0, false));
     const BLBox box = doc.findById(text)->geometryBounds();
-    SketchDocument fromSvg, fromBin;
+    auto& fromSvg = *owner.make<SketchDocument>();
+    auto& fromBin = *owner.make<SketchDocument>();
     ASSERT_TRUE(documentFromSvg(svgFromDocument(doc), fromSvg));
     ASSERT_TRUE(documentFromBinary(binaryFromDocument(doc, true), fromBin));
     for (const SketchDocument* copy : {&fromSvg, &fromBin}) {
@@ -5606,7 +5760,8 @@ TEST(SketchImages, Base64AndDataUrisRoundTrip) {
 }
 
 TEST(SketchImages, APlacedPictureIsDrawnMovedAndHitLikeAnyObject) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     doc.setPageSize(200, 200);
     auto image = decodeImage(twoColorPng(40, 20), "two.png");
     ASSERT_TRUE(image);
@@ -5636,7 +5791,8 @@ TEST(SketchImages, APlacedPictureIsDrawnMovedAndHitLikeAnyObject) {
 }
 
 TEST(SketchImages, ABigPictureIsScaledToFitTheArtboard) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     doc.setPageSize(200, 200);
     auto image = decodeImage(twoColorPng(800, 400), "big.png");
     ASSERT_TRUE(image);
@@ -5647,7 +5803,8 @@ TEST(SketchImages, ABigPictureIsScaledToFitTheArtboard) {
 }
 
 TEST(SketchImages, PicturesSurviveSvgBinaryAndClipboardRoundTrips) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     auto image = decodeImage(twoColorPng(40, 20), "two.png");
     const std::size_t a = doc.placeImage(image, BLPoint(100, 100));
     const std::size_t b = doc.placeImage(image, BLPoint(300, 100));   // the same picture twice
@@ -5661,7 +5818,8 @@ TEST(SketchImages, PicturesSurviveSvgBinaryAndClipboardRoundTrips) {
     EXPECT_NE(svg.find("data:image/png;base64,"), std::string::npos);
     const std::string bin = binaryFromDocument(doc, false);
     EXPECT_LT(bin.size(), image->bytes.size() * 3 / 2 + 2000) << "the picture is stored once however often it is used";
-    SketchDocument fromSvg, fromBin;
+    auto& fromSvg = *owner.make<SketchDocument>();
+    auto& fromBin = *owner.make<SketchDocument>();
     ASSERT_TRUE(documentFromSvg(svg, fromSvg));
     ASSERT_TRUE(documentFromBinary(bin, fromBin));
     for (const SketchDocument* copy : {&fromSvg, &fromBin}) {
@@ -5677,7 +5835,7 @@ TEST(SketchImages, PicturesSurviveSvgBinaryAndClipboardRoundTrips) {
         EXPECT_EQ(copy->object(1).name(), "Second");
     }
     doc.setSelection({a});
-    SketchDocument other;
+    auto& other = *owner.make<SketchDocument>();
     ASSERT_TRUE(other.pasteSvg(doc.selectionToSvg(), 10, 10));
     ASSERT_EQ(other.objectCount(), 1u);
     EXPECT_TRUE(other.object(0).isImage());
@@ -5687,7 +5845,8 @@ TEST(SketchImages, ForeignSvgImagesKeepTheirProportionsInTheirBox) {
     const std::string png = twoColorPng(40, 20);
     const std::string svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"200\" height=\"200\"><image x=\"10\" y=\"20\" width=\"100\" height=\"100\" href=\"data:image/png;base64," +
         base64Encode(png) + "\"/><image x=\"0\" y=\"150\" width=\"50\" height=\"50\" preserveAspectRatio=\"none\" href=\"data:image/png;base64," + base64Encode(png) + "\"/></svg>";
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     ASSERT_TRUE(documentFromSvg(svg, doc));
     ASSERT_EQ(doc.objectCount(), 2u);
     BLBox meet = doc.object(0).geometryBounds();   // 2:1 picture in a square: fitted and centred
@@ -5711,7 +5870,8 @@ TEST(SketchImages, APhotoThatCrashedBlend2dLoadsAndABrokenFileJustFails) {
     const BLImage& thumb = photo->levelFor(0.1, extra);
     EXPECT_LT(thumb.width(), photo->width / 2);
     EXPECT_GT(extra, 2.0);
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     EXPECT_NE(doc.placeImage(photo, BLPoint(100, 100)), 0u);
     std::printf("photo %dx%d, level %d wide (x%.0f)\n", photo->width, photo->height, thumb.width(), extra);
 }
@@ -5728,7 +5888,8 @@ TEST(SketchImages, ThePhotoLoadsAndDrawsInReasonableTime) {
         GTEST_SKIP() << "the sample photo is not here";
     }
     lap("decode");
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     doc.placeImage(photo, BLPoint(306, 396));
     lap("place");
     BLImage image;
@@ -5745,7 +5906,8 @@ TEST(SketchImages, ThePhotoLoadsAndDrawsInReasonableTime) {
 // ---- Expand Appearance -----------------------------------------------------------------------------
 
 TEST(SketchExpand, AFillAndAStrokeBecomeTwoObjectsInAGroup) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     SketchObject& rect = doc.add(SketchObject::makeRect(10, 10, 100, 50));
     rect.setFill(SketchPaint::solid(SketchColor::fromHex("#ff0000")));
     rect.setStroke(SketchPaint::solid(SketchColor::fromHex("#0000ff")));
@@ -5771,7 +5933,8 @@ TEST(SketchExpand, AFillAndAStrokeBecomeTwoObjectsInAGroup) {
 }
 
 TEST(SketchExpand, EveryFillAndStrokeIsKeptAndWholeObjectOpacityGoesToTheGroup) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     SketchObject& rect = doc.add(SketchObject::makeRect(0, 0, 60, 40));
     std::vector<AppearanceItem> items = rect.appearance();
     items.push_back(AppearanceItem::makeFill(SketchPaint::solid(SketchColor::fromHex("#00ff00"))));
@@ -5788,7 +5951,8 @@ TEST(SketchExpand, EveryFillAndStrokeIsKeptAndWholeObjectOpacityGoesToTheGroup) 
 }
 
 TEST(SketchExpand, GeometryEffectsAreBakedIntoTheOutline) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     SketchObject& rect = doc.add(SketchObject::makeRect(0, 0, 100, 60));
     rect.setStroke(SketchPaint::none());
     std::vector<AppearanceItem> items = rect.appearance();
@@ -5809,7 +5973,8 @@ TEST(SketchExpand, GeometryEffectsAreBakedIntoTheOutline) {
 }
 
 TEST(SketchExpand, APixelEffectBecomesAPicture) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     doc.setPageSize(200, 200);
     SketchObject& rect = doc.add(SketchObject::makeRect(50, 50, 60, 40));
     rect.setFill(SketchPaint::solid(SketchColor::fromHex("#ff0000")));
@@ -5827,7 +5992,8 @@ TEST(SketchExpand, APixelEffectBecomesAPicture) {
 }
 
 TEST(SketchExpand, BrushStrokesBecomeTheirArtwork) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     SketchObject& line = doc.add(SketchObject::makeLine(10, 50, 190, 50));
     line.setFill(SketchPaint::none());
     doc.setSelection({line.id()});
@@ -5840,7 +6006,7 @@ TEST(SketchExpand, BrushStrokesBecomeTheirArtwork) {
     EXPECT_TRUE(doc.object(0).strokeOptions().brush == nullptr);
     EXPECT_GT(doc.object(0).geometryBounds().y1 - doc.object(0).geometryBounds().y0, 3.0);   // a nib-wide band, not a line
     // a scatter brush: one object per copy
-    SketchDocument other;
+    auto& other = *owner.make<SketchDocument>();
     SketchObject& dot = other.add(SketchObject::makeEllipse(0, 0, 4, 4));
     other.setSelection({dot.id()});
     ASSERT_NE(other.makeBrush(BrushKind::Scatter, ""), 0u);
@@ -5854,7 +6020,8 @@ TEST(SketchExpand, BrushStrokesBecomeTheirArtwork) {
 }
 
 TEST(SketchExpand, NothingToExpandForTextSymbolsAndEmptySelections) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     EXPECT_FALSE(doc.expandAppearance());
     SketchObject& text = doc.add(SketchObject::makeText("Hi", "", 24.0, BLPoint(10, 40)));
     doc.setSelection({text.id()});
@@ -5918,7 +6085,8 @@ namespace {
 }
 
 TEST(SketchPdf, ADocumentBecomesAWellFormedFileWithAPagePerArtboard) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     doc.setPageSize(200, 100);
     Artboard second;
     second.name = "Two";
@@ -5947,7 +6115,8 @@ TEST(SketchPdf, ADocumentBecomesAWellFormedFileWithAPagePerArtboard) {
 }
 
 TEST(SketchPdf, GradientsDashesCmykOpacityAndClippingStayVector) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     doc.setPageSize(200, 200);
     SketchObject& a = doc.add(SketchObject::makeRect(10, 10, 80, 40));
     SketchGradient g = SketchGradient::fromColor(SketchColor::fromHex("#ff0000"));
@@ -5986,7 +6155,8 @@ TEST(SketchPdf, GradientsDashesCmykOpacityAndClippingStayVector) {
 }
 
 TEST(SketchPdf, PicturesPatternsSymbolsAndPixelEffectsAreEmbedded) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     doc.setPageSize(300, 300);
     doc.placeImage(decodeImage(twoColorPng(20, 10), "p.png"), BLPoint(60, 40));
     SketchObject& tile = doc.add(SketchObject::makeRect(0, 0, 10, 10));
@@ -6012,7 +6182,8 @@ TEST(SketchPdf, PicturesPatternsSymbolsAndPixelEffectsAreEmbedded) {
 }
 
 TEST(SketchPdf, BrushStrokesAndTextAreWrittenAsOutlines) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     doc.setPageSize(300, 200);
     SketchObject& line = doc.add(SketchObject::makeLine(10, 50, 250, 50));
     doc.setSelection({line.id()});
@@ -6034,7 +6205,8 @@ TEST(SketchPdf, TheShowcaseExportsWithoutTrouble) {
     }
     std::ostringstream text;
     text << in.rdbuf();
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     ASSERT_TRUE(documentFromSvg(text.str(), doc));
     const std::string pdf = pdfFromDocument(doc);
     EXPECT_GT(pdf.size(), 2000u);
@@ -6060,7 +6232,8 @@ namespace {
 }
 
 TEST(SketchStrokeDecor, InsideAndOutsideKeepOneSideOfAClosedOutline) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     SketchObject& rect = doc.add(SketchObject::makeRect(10, 10, 80, 40));
     rect.setStroke(SketchPaint::solid(SketchColor::fromHex("#000000")));
     rect.setStrokeWidth(10.0);
@@ -6079,7 +6252,8 @@ TEST(SketchStrokeDecor, InsideAndOutsideKeepOneSideOfAClosedOutline) {
 }
 
 TEST(SketchStrokeDecor, ArrowheadsGrowTheEndsOfAnOpenPath) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     SketchObject& line = doc.add(SketchObject::makeLine(10, 50, 110, 50));
     line.setStroke(SketchPaint::solid(SketchColor::fromHex("#000000")));
     line.setStrokeWidth(2.0);
@@ -6099,7 +6273,8 @@ TEST(SketchStrokeDecor, ArrowheadsGrowTheEndsOfAnOpenPath) {
 }
 
 TEST(SketchStrokeDecor, AlignAndArrowsSurviveSavingAndOpening) {
-    SketchDocument doc;
+    TestOwner owner;
+    auto& doc = *owner.make<SketchDocument>();
     SketchObject& a = doc.add(SketchObject::makeRect(10, 10, 80, 40));
     a.setStroke(SketchPaint::solid(SketchColor::fromHex("#000000")));
     StrokeOptions options;
@@ -6112,7 +6287,8 @@ TEST(SketchStrokeDecor, AlignAndArrowsSurviveSavingAndOpening) {
     arrows.arrowEnd = ArrowStyle::Simple;
     arrows.arrowScale = 150.0;
     b.setStrokeOptions(arrows);
-    SketchDocument viaSvg, viaBin;
+    auto& viaSvg = *owner.make<SketchDocument>();
+    auto& viaBin = *owner.make<SketchDocument>();
     ASSERT_TRUE(documentFromSvg(svgFromDocument(doc), viaSvg));
     ASSERT_TRUE(documentFromBinary(binaryFromDocument(doc), viaBin));
     for (const SketchDocument* loaded : {&viaSvg, &viaBin}) {

@@ -360,11 +360,15 @@ namespace sketch {
             return;
         }
         newui::MenuItem* parent = it->second;
+        for (newui::MenuItem* parked : parkedMenuItems_) {
+            parked->free();
+        }
         parkedMenuItems_.clear();
         while (!parent->children().empty()) {
             newui::MenuItem* old = parent->children().back();
             parent->removeChild(old);
-            parkedMenuItems_.emplace_back(old);
+            addComponent(old);
+            parkedMenuItems_.push_back(old);
         }
         const std::vector<std::string>& recent = files_->recentFiles();
         if (recent.empty()) {

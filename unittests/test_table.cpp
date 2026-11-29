@@ -9,6 +9,8 @@
 
 #include <gtest/gtest.h>
 
+#include "testowner.h"
+
 // Covers TableModel/TableController geometry, StatusBar/StatusPane, and the headless surface of
 // TableView (selection, keyboard navigation, header clicks, column resize) - same simulated-event
 // pattern as test_controls.cpp. Painting needs a live HWND for themed styles, so it isn't run here.
@@ -52,20 +54,23 @@ void keyDown(TableView& view, std::uint32_t vk, std::uint32_t mods = 0) {
 }
 
 TEST(TableModel, SizeIsTheRowCountAndValueAtBoxesTheKey) {
-    GridModel model(10, 3);
+    TestOwner owner;
+    auto& model = *owner.make<GridModel>(10, 3);
     EXPECT_EQ(model.size(), 10u);
     EXPECT_EQ(std::any_cast<std::string>(model.valueAt(4, 2)), "4,2");
 }
 
 TEST(TableController, ModelMustBeATableModel) {
-    TableController controller;
+    TestOwner owner;
+    auto& controller = *owner.make<TableController>();
     EXPECT_EQ(controller.model(), nullptr);
     controller.Controller::setModel(new StringListModel());
     EXPECT_THROW(controller.model(), std::runtime_error);
 }
 
 TEST(TableController, RowGeometryIsConstantTime) {
-    TableController controller;
+    TestOwner owner;
+    auto& controller = *owner.make<TableController>();
     controller.setModel(new GridModel(1000000, 5));
     controller.setRowHeight(20.0f);
 
@@ -79,7 +84,8 @@ TEST(TableController, RowGeometryIsConstantTime) {
 }
 
 TEST(TableController, ColumnWidthsDefaultAndOverride) {
-    TableController controller;
+    TestOwner owner;
+    auto& controller = *owner.make<TableController>();
     controller.setModel(new GridModel(5, 4));
     controller.setDefaultColumnWidth(100.0f);
     controller.setColumnWidth(1, 50.0f);
@@ -95,7 +101,8 @@ TEST(TableController, ColumnWidthsDefaultAndOverride) {
 }
 
 TEST(TableController, ChangingAColumnWidthFiresOnDataChanged) {
-    TableController controller;
+    TestOwner owner;
+    auto& controller = *owner.make<TableController>();
     controller.setModel(new GridModel(5, 4));
     int fired = 0;
     controller.onDataChanged.add([&fired](TableController&) {

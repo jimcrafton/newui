@@ -703,7 +703,7 @@ class CollectionAccessor:
         self.add_name = add_name  # real C++ method name, or None (enumerate-only, no add)
         self.remove_name = remove_name  # real C++ method name, or None (enumerate-only, no remove)
         # Member-pointer expressions for add/remove - selectOverload<>()-wrapped when the name is
-        # overloaded (e.g. MenuItem::addChild(MenuItem*) beside addChild(unique_ptr<MenuItem>)).
+        # overloaded (e.g. View::addChild(SubView*) beside a same-name overload).
         self.add_expr = add_expr
         self.remove_expr = remove_expr
 
@@ -1308,9 +1308,10 @@ def collect_property_accessors(method_cursors_by_name, fields, consumed, class_n
     return accessors
 
 
-# A member that takes exactly one argument and returns nothing - the shape
-# both an add() and a remove() need (see ClassBuilder::propertyCollection()'s
-# AddFnT/RemoveFnT in reflection.h). Deliberately not checking the argument's
+# A member that takes exactly one argument - the shape both an add() and a
+# remove() need (see ClassBuilder::propertyCollection()'s AddFnT/RemoveFnT in
+# reflection.h, which drop whatever it returns: MenuItem::addChild() returns
+# the item it added). Deliberately not checking the argument's
 # type against the collection's own element type - reflectgen has no cheap
 # way to compute that from a bare accessor's return type (`const
 # std::vector<SubView*>&` needs real template-argument extraction, not just
@@ -1319,8 +1320,6 @@ def collect_property_accessors(method_cursors_by_name, fields, consumed, class_n
 # error in the generated .cpp, same as a hand-written registration mistake
 # would.
 def is_add_remove_shaped(cursor):
-    if cursor.result_type.spelling != "void":
-        return False
     return sum(1 for _ in cursor.get_arguments()) == 1
 
 
@@ -1375,8 +1374,9 @@ def collect_collection_accessors(method_cursors_by_name, consumed, class_name):
             if len(method_cursors_by_name.get(cursor.spelling, [])) <= 1:
                 return target
             arg_type = qualify_type_spelling(next(cursor.get_arguments()).type)
+            result_type = qualify_type_spelling(cursor.result_type)
             const_suffix = " const" if cursor.is_const_method() else ""
-            return f"selectOverload<void ({class_name}::*)({arg_type}){const_suffix}>({target})"
+            return f"selectOverload<{result_type} ({class_name}::*)({arg_type}){const_suffix}>({target})"
 
         accessors.append(CollectionAccessor(
             key=key,

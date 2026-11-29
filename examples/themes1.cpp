@@ -245,43 +245,41 @@ HBITMAP CreateSwatchBitmap(int size, COLORREF color) {
 // native-HMENU version) - it can run any time before or after other
 // addChild() calls, exactly like every other panel in this demo.
 void AddDemoMenuBar(newui::RootView& root, HBITMAP fancyItemBitmap) {
-    std::vector<std::unique_ptr<newui::MenuItem>> menuItems;
+    std::vector<newui::MenuItem*> menuItems;
 
-    auto fileMenu = std::make_unique<newui::MenuItem>("File");
-    fileMenu->addChild(std::make_unique<newui::MenuItem>("New"))->onClick.add(&MenuItemClicked);
-    fileMenu->addChild(std::make_unique<newui::MenuItem>("Open"))->onClick.add(&MenuItemClicked);
-    newui::MenuItem* saveItem = fileMenu->addChild(std::make_unique<newui::MenuItem>("Save"));
+    auto* fileMenu = new newui::MenuItem("File");
+    fileMenu->addChild(new newui::MenuItem("New"))->onClick.add(&MenuItemClicked);
+    fileMenu->addChild(new newui::MenuItem("Open"))->onClick.add(&MenuItemClicked);
+    newui::MenuItem* saveItem = fileMenu->addChild(new newui::MenuItem("Save"));
     saveItem->setShortcutText("Ctrl+S");
     saveItem->onClick.add(&MenuItemClicked);
     fileMenu->addChild(newui::MenuItem::Separator());
-    fileMenu->addChild(std::make_unique<newui::MenuItem>("Exit"))->onClick.add(&ExitClicked);
-    menuItems.push_back(std::move(fileMenu));
+    fileMenu->addChild(new newui::MenuItem("Exit"))->onClick.add(&ExitClicked);
+    menuItems.push_back(fileMenu);
 
-    auto editMenu = std::make_unique<newui::MenuItem>("Edit");
-    editMenu->addChild(std::make_unique<newui::MenuItem>("Word Wrap"))->onClick.add(&WordWrapToggled);
-    menuItems.push_back(std::move(editMenu));
+    auto* editMenu = new newui::MenuItem("Edit");
+    editMenu->addChild(new newui::MenuItem("Word Wrap"))->onClick.add(&WordWrapToggled);
+    menuItems.push_back(editMenu);
 
     // A 3-item radio group - ContextMenu::dispatchCommand() handles the
     // mutual-exclusion (unchecking siblings) automatically, see menus.h.
-    auto viewMenu = std::make_unique<newui::MenuItem>("View");
+    auto* viewMenu = new newui::MenuItem("View");
     for (const char* label : { "Small", "Medium", "Large" }) {
-        auto sizeItem = std::make_unique<newui::MenuItem>(label);
+        auto* sizeItem = viewMenu->addChild(new newui::MenuItem(label));
         sizeItem->setRadioGroup(0);
         sizeItem->setChecked(std::string(label) == "Medium");
         sizeItem->onClick.add(&MenuItemClicked);
-        viewMenu->addChild(std::move(sizeItem));
     }
-    menuItems.push_back(std::move(viewMenu));
+    menuItems.push_back(viewMenu);
 
-    auto helpMenu = std::make_unique<newui::MenuItem>("Help");
-    auto fancyItem = std::make_unique<newui::MenuItem>("Fancy (Native Icon)");
+    auto* helpMenu = new newui::MenuItem("Help");
+    auto* fancyItem = helpMenu->addChild(new newui::MenuItem("Fancy (Native Icon)"));
     fancyItem->setBitmap(fancyItemBitmap);
     fancyItem->onClick.add(&MenuItemClicked);
-    helpMenu->addChild(std::move(fancyItem));
-    menuItems.push_back(std::move(helpMenu));
+    menuItems.push_back(helpMenu);
 
     auto* menuBar = new newui::MenuBar();
-    menuBar->setMenuItems(std::move(menuItems));
+    menuBar->setMenuItems(menuItems);
     menuBar->setLayoutParams(std::make_unique<newui::FlexLayoutParams>(0.0f));
     root.addChild(menuBar);
 }

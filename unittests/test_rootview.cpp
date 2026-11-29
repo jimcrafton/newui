@@ -7,6 +7,8 @@
 
 #include <gtest/gtest.h>
 
+#include "testowner.h"
+
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
@@ -927,7 +929,8 @@ TEST(RootViewFocusScope, WantsTabKeyPreventsTabInterceptionEntirely) {
 // ---------------------------------------------------------------------------
 
 TEST(RootViewFocusGuide, ForcesZeroSizeRegardlessOfWhatSetBoundsIsGiven) {
-    newui::FocusGuide guide;
+    TestOwner owner;
+    auto& guide = *owner.make<newui::FocusGuide>();
 
     guide.setBounds(newui::Rect(10.0f, 20.0f, 100.0f, 50.0f));
 
@@ -1354,10 +1357,9 @@ TEST(RootViewArrowKeySpatialJump, DownArrowOnAListViewAtItsLastRowJumpsToTheCont
     auto* list = new newui::ListView();
     list->setBounds(newui::Rect(0, 0, 200, 60));
     list->setVisible(true);
-    auto modelOwner = std::make_unique<StubListRowModel>();
-    StubListRowModel& model = *modelOwner;
+    auto& model = *new StubListRowModel();
     model.rowCount = 3;
-    list->setModel(modelOwner.release());
+    list->setModel(&model);
     root->addChild(list);
 
     auto* below = new newui::SubView();
@@ -1387,10 +1389,9 @@ TEST(RootViewArrowKeySpatialJump, DownArrowOnAListViewNotYetAtItsLastRowStillMov
     auto* list = new newui::ListView();
     list->setBounds(newui::Rect(0, 0, 200, 60));
     list->setVisible(true);
-    auto modelOwner = std::make_unique<StubListRowModel>();
-    StubListRowModel& model = *modelOwner;
+    auto& model = *new StubListRowModel();
     model.rowCount = 3;
-    list->setModel(modelOwner.release());
+    list->setModel(&model);
     root->addChild(list);
 
     auto* below = new newui::SubView();
@@ -2324,7 +2325,8 @@ TEST(RootViewStandaloneConstruction, InitializeSucceedsAgainstAnExternalParentHw
         0, 0, 0, 0, nullptr, nullptr, moduleHandle, nullptr);
     ASSERT_NE(externalParent, nullptr);
 
-    newui::RootView root(externalParent, moduleHandle, newui::Rect(0, 0, 100, 100), "standaloneRoot");
+    TestOwner owner;
+    auto& root = *owner.make<newui::RootView>(externalParent, moduleHandle, newui::Rect(0, 0, 100, 100), "standaloneRoot");
 
     // No Frame - getFrame() must stay null (the already-safe, tested case
     // MenuBar's own popup code and Bundle's Frame-based loadRootView()
@@ -2335,19 +2337,21 @@ TEST(RootViewStandaloneConstruction, InitializeSucceedsAgainstAnExternalParentHw
     EXPECT_NE(root.windowHandle(), nullptr);
     EXPECT_EQ(::GetParent(root.windowHandle()), externalParent);
 
-    root.destroy();
+    root.free();   // before its parent window goes
     ::DestroyWindow(externalParent);
 }
 
 TEST(RootViewStandaloneConstruction, InitializeFailsWithNoParentAtAll) {
-    newui::RootView root(nullptr, nullptr, newui::Rect(0, 0, 100, 100), "standaloneRootNoParent");
+    TestOwner owner;
+    auto& root = *owner.make<newui::RootView>(nullptr, nullptr, newui::Rect(0, 0, 100, 100), "standaloneRootNoParent");
 
     EXPECT_FALSE(root.initialize());
     EXPECT_EQ(root.windowHandle(), nullptr);
 }
 
 TEST(DesignTimeFlagsTest, DefaultToNoneAndCombineIndependently) {
-    newui::SubView view;
+    TestOwner owner;
+    auto& view = *owner.make<newui::SubView>();
     EXPECT_EQ(view.designTimeFlags(), newui::DesignTimeFlags::None);
     EXPECT_FALSE(view.isDesignTime());
     EXPECT_FALSE(view.isInternal());
@@ -2371,7 +2375,8 @@ TEST(DesignTimeFlagsTest, DefaultToNoneAndCombineIndependently) {
 }
 
 TEST(DesignTimeFlagsTest, NotSelectableIsIndependentOfInternal) {
-    newui::SubView view;
+    TestOwner owner;
+    auto& view = *owner.make<newui::SubView>();
     EXPECT_TRUE(view.isSelectableAtDesignTime());
 
     view.setDesignTimeFlag(newui::DesignTimeFlags::Internal);
@@ -2386,7 +2391,8 @@ TEST(DesignTimeFlagsTest, NotSelectableIsIndependentOfInternal) {
 }
 
 TEST(DesignTimeFlagsTest, ExplicitGetSetPairsEachTouchOnlyTheirOwnBit) {
-    newui::SubView view;
+    TestOwner owner;
+    auto& view = *owner.make<newui::SubView>();
     EXPECT_FALSE(view.isInternal());
     EXPECT_FALSE(view.isNotSelectable());
     EXPECT_FALSE(view.isReadOnly());

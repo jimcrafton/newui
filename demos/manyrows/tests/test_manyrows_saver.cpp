@@ -1,5 +1,6 @@
 #include "manyrowsdocument.h"
 #include "manyrowssaver.h"
+#include "testowner.h"
 
 #include <gtest/gtest.h>
 
@@ -45,8 +46,9 @@ TEST(ManyRowsSaver, TempPathKeepsTheExtensionSoTheFormatIsTheSame) {
 TEST(ManyRowsSaver, WritesATempFileThenTheDocumentMovesItIntoPlace) {
     std::string target = tempName("out.csv");
     removeAll(target);
-    ManyRowsModel model(30000);   // the generated table: header + rows
-    ManyRowsDocument document(model);
+    TestOwner owner;
+    auto& model = *owner.make<ManyRowsModel>(30000);   // the generated table: header + rows
+    auto& document = *owner.make<ManyRowsDocument>(model);
     {
         ManyRowsSaver saver(model, target);
         ASSERT_TRUE(waitFinished(saver));
@@ -72,10 +74,11 @@ TEST(ManyRowsSaver, AnExistingTargetIsBackedUpAndReplaced) {
     std::string target = tempName("replace.csv");
     removeAll(target);
     { std::ofstream(target, std::ios::binary) << "old\n"; }
-    ManyRowsModel model;
+    TestOwner owner;
+    auto& model = *owner.make<ManyRowsModel>();
     model.makeBlank(2, 2);
     model.setValueAt(0, 0, std::string("new"));
-    ManyRowsDocument document(model);
+    auto& document = *owner.make<ManyRowsDocument>(model);
     ManyRowsSaver saver(model, target);
     ASSERT_TRUE(waitFinished(saver));
     ASSERT_TRUE(document.saveStaged(saver.tempPath(), target));
@@ -89,7 +92,8 @@ TEST(ManyRowsSaver, CancelLeavesTheTargetAloneAndTheTempFileGoesAway) {
     std::string target = tempName("cancel.csv");
     removeAll(target);
     { std::ofstream(target, std::ios::binary) << "keep\n"; }
-    ManyRowsModel model(2000000);
+    TestOwner owner;
+    auto& model = *owner.make<ManyRowsModel>(2000000);
     {
         ManyRowsSaver saver(model, target);
         saver.cancel();
@@ -103,7 +107,8 @@ TEST(ManyRowsSaver, CancelLeavesTheTargetAloneAndTheTempFileGoesAway) {
 
 TEST(ManyRowsSaver, AFailedSaveReportsWhy) {
     std::string target = (std::filesystem::temp_directory_path() / "manyrows_no_such_folder" / "x.csv").string();
-    ManyRowsModel model(10);
+    TestOwner owner;
+    auto& model = *owner.make<ManyRowsModel>(10);
     ManyRowsSaver saver(model, target);
     ASSERT_TRUE(waitFinished(saver));
     EXPECT_EQ(saver.state(), ManyRowsSaver::State::Failed);

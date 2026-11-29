@@ -1,5 +1,6 @@
 #include "manyrowsdocument.h"
 #include "manyrowsloader.h"
+#include "testowner.h"
 
 #include <gtest/gtest.h>
 
@@ -49,14 +50,15 @@ namespace {
 TEST(ManyRowsLoader, ReadsAFileOnAWorkerAndHandsOverTheTable) {
     TempFile file("ok.csv");
     file.write(bigCsv(50000));   // several 256 KB chunks
-    ManyRowsModel staging(0);
+    TestOwner owner;
+    auto& staging = *owner.make<ManyRowsModel>(0);
     ManyRowsLoader loader(file.path(), staging);
     ASSERT_TRUE(waitFinished(loader));
     ASSERT_EQ(loader.state(), ManyRowsLoader::State::Done);
     EXPECT_EQ(loader.rowsRead(), 50000u);
     EXPECT_FLOAT_EQ(loader.fraction(), 1.0f);
 
-    ManyRowsModel model;
+    auto& model = *owner.make<ManyRowsModel>();
     model.adoptLoaded(loader.table());
     EXPECT_FALSE(model.isGenerated());
     EXPECT_EQ(model.rowCount(), 50000u);
@@ -68,14 +70,15 @@ TEST(ManyRowsLoader, ReadsAFileOnAWorkerAndHandsOverTheTable) {
 
 TEST(ManyRowsLoader, ReportsAFailureWithItsReason) {
     TempFile missing("missing.csv");
-    ManyRowsModel staging(0);
+    TestOwner owner;
+    auto& staging = *owner.make<ManyRowsModel>(0);
     ManyRowsLoader loader(missing.path(), staging);
     ASSERT_TRUE(waitFinished(loader));
     EXPECT_EQ(loader.state(), ManyRowsLoader::State::Failed);
     EXPECT_FALSE(loader.error().empty());
 
     TempFile unknown("data.xyz");
-    ManyRowsModel otherStaging(0);
+    auto& otherStaging = *owner.make<ManyRowsModel>(0);
     ManyRowsLoader other(unknown.path(), otherStaging);
     ASSERT_TRUE(waitFinished(other));
     EXPECT_EQ(other.state(), ManyRowsLoader::State::Failed);
@@ -84,7 +87,8 @@ TEST(ManyRowsLoader, ReportsAFailureWithItsReason) {
 TEST(ManyRowsLoader, CancelStopsEarlyAndDestroyingARunningLoaderIsSafe) {
     TempFile file("big.csv");
     file.write(bigCsv(400000));
-    ManyRowsModel staging(0);
+    TestOwner owner;
+    auto& staging = *owner.make<ManyRowsModel>(0);
     {
         ManyRowsLoader loader(file.path(), staging);
         loader.cancel();
@@ -96,7 +100,7 @@ TEST(ManyRowsLoader, CancelStopsEarlyAndDestroyingARunningLoaderIsSafe) {
         }
     }
     {
-        ManyRowsModel abandonedStaging(0);
+        auto& abandonedStaging = *owner.make<ManyRowsModel>(0);
         ManyRowsLoader abandoned(file.path(), abandonedStaging);   // destructor cancels and joins without hanging
     }
 }
@@ -104,13 +108,14 @@ TEST(ManyRowsLoader, CancelStopsEarlyAndDestroyingARunningLoaderIsSafe) {
 TEST(ManyRowsLoader, DocumentAdoptsTheStagedTableAndTheFilePath) {
     TempFile file("doc.csv");
     file.write("a,b\n1,2\n3,4\n");
-    ManyRowsModel staging(0);
+    TestOwner owner;
+    auto& staging = *owner.make<ManyRowsModel>(0);
     ManyRowsLoader loader(file.path(), staging);
     ASSERT_TRUE(waitFinished(loader));
     ASSERT_EQ(loader.state(), ManyRowsLoader::State::Done);
 
-    ManyRowsModel model;
-    ManyRowsDocument document(model);
+    auto& model = *owner.make<ManyRowsModel>();
+    auto& document = *owner.make<ManyRowsDocument>(model);
     document.markModified();
     ASSERT_TRUE(document.loadStaged(loader.table(), file.path()));
     EXPECT_EQ(document.filePath(), file.path());
@@ -121,7 +126,8 @@ TEST(ManyRowsLoader, DocumentAdoptsTheStagedTableAndTheFilePath) {
 }
 
 TEST(ManyRowsLoader, AdoptingAGeneratedTableThrows) {
-    ManyRowsModel model;
-    ManyRowsModel generated(10);
+    TestOwner owner;
+    auto& model = *owner.make<ManyRowsModel>();
+    auto& generated = *owner.make<ManyRowsModel>(10);
     EXPECT_THROW(model.adoptLoaded(generated), std::runtime_error);
 }

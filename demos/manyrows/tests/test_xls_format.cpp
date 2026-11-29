@@ -1,6 +1,7 @@
 #include "io/formatregistry.h"
 #include "io/xlsformat.h"
 #include "manyrowsloader.h"
+#include "testowner.h"
 
 #include <gtest/gtest.h>
 
@@ -505,7 +506,8 @@ TEST(XlsFormat, RegistryAndLoaderHandleXlsFilesButCannotWriteThem) {
     EXPECT_EQ(std::find(writable.begin(), writable.end(), ".xls"), writable.end());
 
     TempXls file("loader.xls", compound(workbook({"Item", "Qty", "Day", "later"}, {ordersSheet()})));
-    ManyRowsModel model(0);
+    TestOwner owner;
+    auto& model = *owner.make<ManyRowsModel>(0);
     ASSERT_TRUE(ManyRowsLoader::readInto(file.path(), model));
     EXPECT_EQ(model.rowCount(), 2u);   // the header became titles
     EXPECT_EQ(model.columnTitle(0), "Item");
@@ -538,7 +540,8 @@ namespace {
 
 TEST(ManyRowsLoaderSheets, PausesForTheSheetChoiceThenReadsThatSheet) {
     TempXls file("pick.xls", twoSheetBook());
-    ManyRowsModel staging(0);
+    TestOwner owner;
+    auto& staging = *owner.make<ManyRowsModel>(0);
     ManyRowsLoader loader(file.path(), staging);
     ASSERT_TRUE(waitFor(loader, ManyRowsLoader::State::AwaitingSheet));
     EXPECT_FALSE(loader.finished());
@@ -553,7 +556,8 @@ TEST(ManyRowsLoaderSheets, PausesForTheSheetChoiceThenReadsThatSheet) {
 
 TEST(ManyRowsLoaderSheets, CancellingTheChoiceCancelsTheLoad) {
     TempXls file("pickcancel.xls", twoSheetBook());
-    ManyRowsModel staging(0);
+    TestOwner owner;
+    auto& staging = *owner.make<ManyRowsModel>(0);
     ManyRowsLoader loader(file.path(), staging);
     ASSERT_TRUE(waitFor(loader, ManyRowsLoader::State::AwaitingSheet));
     loader.cancel();
@@ -563,7 +567,8 @@ TEST(ManyRowsLoaderSheets, CancellingTheChoiceCancelsTheLoad) {
 
 TEST(ManyRowsLoaderSheets, DestroyingALoaderThatWaitsForTheChoiceDoesNotHang) {
     TempXls file("pickdrop.xls", twoSheetBook());
-    ManyRowsModel staging(0);
+    TestOwner owner;
+    auto& staging = *owner.make<ManyRowsModel>(0);
     {
         ManyRowsLoader loader(file.path(), staging);
         ASSERT_TRUE(waitFor(loader, ManyRowsLoader::State::AwaitingSheet));
@@ -577,7 +582,8 @@ TEST(ManyRowsLoaderSheets, ASingleSheetFileNeverAsks) {
     append(only.body, dimensions(1, 1));
     append(only.body, numberCell(0, 0, 7));
     TempXls file("single.xls", compound(workbook({}, {only})));
-    ManyRowsModel staging(0);
+    TestOwner owner;
+    auto& staging = *owner.make<ManyRowsModel>(0);
     ManyRowsLoader loader(file.path(), staging);
     ASSERT_TRUE(waitFor(loader, ManyRowsLoader::State::Done));
     EXPECT_EQ(loader.table().cellText(0, 0), "7");
@@ -585,7 +591,8 @@ TEST(ManyRowsLoaderSheets, ASingleSheetFileNeverAsks) {
 
 TEST(ManyRowsLoaderSheets, TheSynchronousReadTakesTheFirstSheet) {
     TempXls file("sync.xls", twoSheetBook());
-    ManyRowsModel model(0);
+    TestOwner owner;
+    auto& model = *owner.make<ManyRowsModel>(0);
     ASSERT_TRUE(ManyRowsLoader::readInto(file.path(), model));
     EXPECT_EQ(model.rowCount(), 1u);
 }
