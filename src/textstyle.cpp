@@ -44,7 +44,7 @@ namespace newui {
     }
 
     TextStyle* TextStyleSheet::addStyle(TextStyle* style) {
-        if (style == nullptr || isDestroying() || isBeingFreed() || style->isDestroying() || style->isBeingFreed()) {
+        if (style == nullptr) {
             return nullptr;
         }
         if (std::find(styles_.begin(), styles_.end(), style) == styles_.end()) {
