@@ -39,7 +39,7 @@ namespace newui {
         //returns bool, takes key, value, and outResult
         //using ValidatorFuncPtr = bool(*)(const std::any&, const std::any&, std::any& );
 
-        virtual ~Model();
+        virtual ~Model() = default;
 
         ModelDelegate onChanged;
         ModelDelegate onCleared;
@@ -71,17 +71,11 @@ namespace newui {
 
         virtual void setValue(const std::any& newValue, const std::any& key = std::any());
 
-        // Registers view to receive updateAllViews() and be dropped
-        // automatically (see removeView()) once it's destroyed - so a
-        // caller doesn't have to remember to unregister a view it's about
-        // to delete. Adding the same view twice is a no-op (checked by
-        // pointer identity); this doesn't take ownership - see views_'s
-        // own comment.
+        // Registers view to receive updateAllViews(). Not owned: whoever registers a view removes it
+        // (removeView()) before the view goes; the model may go first. Adding the same view twice is a no-op.
         void addView(View* view);
 
         // Unregisters view (already-removed or unknown views are a no-op).
-        // A view that is destroyed drops out by itself, from the moment its
-        // teardown starts.
         void removeView(View* view);
 
         std::size_t viewCount() const;
@@ -97,12 +91,7 @@ namespace newui {
         void updateAllViews();
 
     private:
-        // Views are not owned by Model; one that goes takes itself out (going, its onFreeing()).
-        struct RegisteredView {
-            View* view = nullptr;
-            Connection going;
-        };
-        std::vector<RegisteredView> views_;
+        std::vector<View*> views_;   // not owned
         std::uint32_t updateFlags_ = UpdateFlags::NoFlags;
     };
 

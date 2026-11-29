@@ -538,7 +538,8 @@ namespace {
 
 TEST(ManyRowsLoaderSheets, PausesForTheSheetChoiceThenReadsThatSheet) {
     TempXls file("pick.xls", twoSheetBook());
-    ManyRowsLoader loader(file.path());
+    ManyRowsModel staging(0);
+    ManyRowsLoader loader(file.path(), staging);
     ASSERT_TRUE(waitFor(loader, ManyRowsLoader::State::AwaitingSheet));
     EXPECT_FALSE(loader.finished());
     ASSERT_EQ(loader.sheetNames().size(), 2u);
@@ -552,7 +553,8 @@ TEST(ManyRowsLoaderSheets, PausesForTheSheetChoiceThenReadsThatSheet) {
 
 TEST(ManyRowsLoaderSheets, CancellingTheChoiceCancelsTheLoad) {
     TempXls file("pickcancel.xls", twoSheetBook());
-    ManyRowsLoader loader(file.path());
+    ManyRowsModel staging(0);
+    ManyRowsLoader loader(file.path(), staging);
     ASSERT_TRUE(waitFor(loader, ManyRowsLoader::State::AwaitingSheet));
     loader.cancel();
     ASSERT_TRUE(waitFor(loader, ManyRowsLoader::State::Cancelled));
@@ -561,8 +563,9 @@ TEST(ManyRowsLoaderSheets, CancellingTheChoiceCancelsTheLoad) {
 
 TEST(ManyRowsLoaderSheets, DestroyingALoaderThatWaitsForTheChoiceDoesNotHang) {
     TempXls file("pickdrop.xls", twoSheetBook());
+    ManyRowsModel staging(0);
     {
-        ManyRowsLoader loader(file.path());
+        ManyRowsLoader loader(file.path(), staging);
         ASSERT_TRUE(waitFor(loader, ManyRowsLoader::State::AwaitingSheet));
     }
     SUCCEED();
@@ -574,7 +577,8 @@ TEST(ManyRowsLoaderSheets, ASingleSheetFileNeverAsks) {
     append(only.body, dimensions(1, 1));
     append(only.body, numberCell(0, 0, 7));
     TempXls file("single.xls", compound(workbook({}, {only})));
-    ManyRowsLoader loader(file.path());
+    ManyRowsModel staging(0);
+    ManyRowsLoader loader(file.path(), staging);
     ASSERT_TRUE(waitFor(loader, ManyRowsLoader::State::Done));
     EXPECT_EQ(loader.table().cellText(0, 0), "7");
 }

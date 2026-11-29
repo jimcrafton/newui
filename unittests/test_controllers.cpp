@@ -242,17 +242,23 @@ TEST(Model, RemoveViewDecreasesCount) {
     delete view;
 }
 
-TEST(Model, ViewDestroyedAutoRemovesFromModel) {
+TEST(Model, RemovingAViewThatIsNotThereIsANoOp) {
     Model model;
     auto* view = new SubView();
+    auto* other = new SubView();
 
     model.addView(view);
-    ASSERT_EQ(model.viewCount(), 1u);
+    model.removeView(other);
+    model.removeView(nullptr);
+    EXPECT_EQ(model.viewCount(), 1u);
+    model.addView(nullptr);
+    EXPECT_EQ(model.viewCount(), 1u);
 
+    model.removeView(view);
     view->destroy();
     delete view;
-
-    EXPECT_EQ(model.viewCount(), 0u);
+    other->destroy();
+    delete other;
 }
 
 TEST(Model, UpdateAllViewsDoesNotCrashWithRegisteredViews) {

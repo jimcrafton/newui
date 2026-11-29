@@ -2593,7 +2593,14 @@ namespace newui {
     // An owned model is still alive here when the controller is deleted (Component frees it later); when the controller
     // is freed it has already gone and Controller has cleared model().
     TextController::~TextController() {
+        if (!hasComponentState(ComponentState::TornDown)) {
+            detachModel();
+        }
+    }
+
+    void TextController::beforeDestruction() {
         detachModel();
+        Controller::beforeDestruction();
     }
 
     void TextController::detachModel() {

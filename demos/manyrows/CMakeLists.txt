@@ -78,5 +78,6 @@ add_executable(manyrows_tests
     tests/test_manyrows_document.cpp
     tests/test_manyrows_loader.cpp
     tests/test_manyrows_saver.cpp
+    tests/test_manyrows_controller.cpp
 )
 target_link_libraries(manyrows_tests PRIVATE manyrows_files GTest::gtest_main)

@@ -49,7 +49,8 @@ namespace {
 TEST(ManyRowsLoader, ReadsAFileOnAWorkerAndHandsOverTheTable) {
     TempFile file("ok.csv");
     file.write(bigCsv(50000));   // several 256 KB chunks
-    ManyRowsLoader loader(file.path());
+    ManyRowsModel staging(0);
+    ManyRowsLoader loader(file.path(), staging);
     ASSERT_TRUE(waitFinished(loader));
     ASSERT_EQ(loader.state(), ManyRowsLoader::State::Done);
     EXPECT_EQ(loader.rowsRead(), 50000u);
@@ -61,18 +62,21 @@ TEST(ManyRowsLoader, ReadsAFileOnAWorkerAndHandsOverTheTable) {
     EXPECT_EQ(model.rowCount(), 50000u);
     EXPECT_EQ(model.columnTitle(1), "name");
     EXPECT_EQ(model.cellText(49999, 1), "row 49999");
-    EXPECT_EQ(loader.table().rowCount(), 0u);   // the staging table was emptied by the swap
+    EXPECT_EQ(&loader.table(), &staging);
+    EXPECT_EQ(staging.rowCount(), 0u);   // the staging table was emptied by the swap
 }
 
 TEST(ManyRowsLoader, ReportsAFailureWithItsReason) {
     TempFile missing("missing.csv");
-    ManyRowsLoader loader(missing.path());
+    ManyRowsModel staging(0);
+    ManyRowsLoader loader(missing.path(), staging);
     ASSERT_TRUE(waitFinished(loader));
     EXPECT_EQ(loader.state(), ManyRowsLoader::State::Failed);
     EXPECT_FALSE(loader.error().empty());
 
     TempFile unknown("data.xyz");
-    ManyRowsLoader other(unknown.path());
+    ManyRowsModel otherStaging(0);
+    ManyRowsLoader other(unknown.path(), otherStaging);
     ASSERT_TRUE(waitFinished(other));
     EXPECT_EQ(other.state(), ManyRowsLoader::State::Failed);
 }
@@ -80,8 +84,9 @@ TEST(ManyRowsLoader, ReportsAFailureWithItsReason) {
 TEST(ManyRowsLoader, CancelStopsEarlyAndDestroyingARunningLoaderIsSafe) {
     TempFile file("big.csv");
     file.write(bigCsv(400000));
+    ManyRowsModel staging(0);
     {
-        ManyRowsLoader loader(file.path());
+        ManyRowsLoader loader(file.path(), staging);
         loader.cancel();
         ASSERT_TRUE(waitFinished(loader));
         // Cancelled normally; Done only if the worker beat the cancel to the end of a small file.
@@ -91,14 +96,16 @@ TEST(ManyRowsLoader, CancelStopsEarlyAndDestroyingARunningLoaderIsSafe) {
         }
     }
     {
-        ManyRowsLoader abandoned(file.path());   // destructor cancels and joins without hanging
+        ManyRowsModel abandonedStaging(0);
+        ManyRowsLoader abandoned(file.path(), abandonedStaging);   // destructor cancels and joins without hanging
     }
 }
 
 TEST(ManyRowsLoader, DocumentAdoptsTheStagedTableAndTheFilePath) {
     TempFile file("doc.csv");
     file.write("a,b\n1,2\n3,4\n");
-    ManyRowsLoader loader(file.path());
+    ManyRowsModel staging(0);
+    ManyRowsLoader loader(file.path(), staging);
     ASSERT_TRUE(waitFinished(loader));
     ASSERT_EQ(loader.state(), ManyRowsLoader::State::Done);
 

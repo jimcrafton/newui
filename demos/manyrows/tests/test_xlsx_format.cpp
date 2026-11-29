@@ -364,7 +364,8 @@ TEST(XlsxFormat, RegistryAndLoader) {
     EXPECT_EQ(model.cellText(3999, 0), "4000");
 
     // through the worker thread, picking the first sheet
-    ManyRowsLoader loader(file.path());
+    ManyRowsModel staging(0);
+    ManyRowsLoader loader(file.path(), staging);
     for (int i = 0; i < 2000 && loader.state() != ManyRowsLoader::State::AwaitingSheet; ++i) {
         std::this_thread::sleep_for(std::chrono::milliseconds(5));
     }

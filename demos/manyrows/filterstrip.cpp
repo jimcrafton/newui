@@ -47,18 +47,18 @@ namespace manyrows {
         }
         op_->setModel(items);
         op_->setSelectedIndex(std::size_t(0));
-        op_->onSelectionChanged += [this](newui::DropDownList&) {
+        connections_.add(op_->onSelectionChanged, [this](newui::DropDownList&) {
             updateValueField();
             return newui::SyncReturn::Handled;
-        };
+        });
         fillColumns();
 
-        auto button = [&frame](const char* name, std::function<void()> action) {
+        auto button = [this, &frame](const char* name, std::function<void()> action) {
             if (auto* b = find<newui::Button>(frame, name)) {
-                b->onClick += [action](newui::Control&) {
+                connections_.add(b->onClick, [action](newui::Control&) {
                     action();
                     return newui::SyncReturn::Handled;
-                };
+                });
             }
         };
         button("filterAdd", [this]() { add(); });
@@ -66,16 +66,16 @@ namespace manyrows {
         button("filterClear", [this]() { sheet_.clearFilters(); });
         button("filterClose", [this]() { hide(); });
         if (value_ != nullptr) {
-            value_->onReturnPressed += [this](newui::TextField&) {
+            connections_.add(value_->onReturnPressed, [this](newui::TextField&) {
                 add();
                 return newui::SyncReturn::Handled;
-            };
+            });
         }
         // However the filter changed (this strip, Ctrl+Shift+F, Clear Filters, a new document) the summary follows.
-        sheet_.onViewChanged += [this](SpreadsheetController&) {
+        connections_.add(sheet_.onViewChanged, [this](SpreadsheetController&) {
             updateSummary();
             return newui::SyncReturn::Handled;
-        };
+        });
         updateSummary();
     }
 

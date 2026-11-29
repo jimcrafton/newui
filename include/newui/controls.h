@@ -1560,9 +1560,16 @@ namespace newui {
     public:
         explicit TextController(Control& control);
 
-        // Unregisters control_ from the model (Model::removeView()) while both are still alive - the
-        // model itself is destroyed later, by ~Controller().
+        // Unregisters control_ from the model (Model::removeView()) when beforeDestruction() did not (a plain delete,
+        // where the model this owns is destroyed later, by ~Component()).
         ~TextController();
+
+    protected:
+        // Unregisters control_ from the model while the model still exists: free() frees an owned model before the
+        // destructor runs.
+        void beforeDestruction() override;
+
+    public:
 
         // Narrows Controller's own model()/setModel() (controllers.h) to the concrete text::TextModel every
         // caller here actually wants - hides (doesn't override; a

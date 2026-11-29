@@ -92,6 +92,8 @@ namespace manyrows {
         void setErrorReporter(std::function<void(const std::string&)> reporter) { errorReporter_ = std::move(reporter); }
 
     protected:
+        // Stops the progress timer and cancels and waits for a running load or save.
+        void beforeDestruction() override;
         newui::UnsavedChangesChoice askUnsavedChanges(newui::Document& document) override;
         std::string chooseSavePath(newui::Document& document) override;
         std::string chooseOpenPath() override;
@@ -102,6 +104,8 @@ namespace manyrows {
         bool pollBusy();
         void finishLoad();
         void finishSave();
+        // Ends the load (cancelling and joining its worker) and frees its staging table.
+        void dropLoader();
         void startTimer();
         // Writes the document to `path` on a worker thread.
         bool startSave(const std::string& path);
@@ -111,6 +115,7 @@ namespace manyrows {
 
         ManyRowsDocument& document_;
         std::unique_ptr<ManyRowsLoader> loader_;
+        ManyRowsModel* staging_ = nullptr;   // owned by this while loader_ fills it
         std::unique_ptr<ManyRowsSaver> saver_;
         bool sheetAsked_ = false;   // onSheetNeeded fired for the running load
         newui::RunLoop::TimerHandle busyTimer_ = newui::RunLoop::kInvalidTimerHandle;

@@ -76,40 +76,38 @@ HWND popupOwnedBy(HWND owner) {
 
 }  // namespace
 
-TEST(BackPointers, AModelForgetsAViewThatIsDeletedWithoutBeingDestroyed) {
-    newui::Model model;
+TEST(BackPointers, AModelMayBeFreedBeforeItsViews) {
     SubView* view = makeView("view");
-    model.addView(view);
-
-    delete view;
-
-    EXPECT_EQ(model.viewCount(), 0u);
-    model.updateAllViews();
-
-    SubView* next = makeView("next");
-    model.addView(next);
-    EXPECT_EQ(model.viewCount(), 1u);
-    dispose(next);
-}
-
-TEST(BackPointers, AModelMayBeDestroyedBeforeItsViews) {
-    SubView* view = makeView("view");
-    {
-        newui::Model model;
-        model.addView(view);
-    }
+    auto* model = new newui::Model();
+    model->addView(view);
+    model->free();
     dispose(view);
 }
 
-TEST(BackPointers, AModelDoesNotTakeAViewThatIsAlreadyDestroyed) {
-    newui::Model model;
+TEST(BackPointers, AModelKeepsAViewUntilItIsRemoved) {
+    auto* model = new newui::Model();
     SubView* view = makeView("view");
-    view->destroy();
+    model->addView(view);
+    view->setVisible(false);   // nothing about the view itself unregisters it
+    EXPECT_EQ(model->viewCount(), 1u);
+    model->removeView(view);
+    EXPECT_EQ(model->viewCount(), 0u);
+    dispose(view);
+    model->free();
+}
 
-    model.addView(view);
-
-    EXPECT_EQ(model.viewCount(), 0u);
-    delete view;
+TEST(BackPointers, AFreedTextFieldLeavesItsOwnModelBeforeTheModelIsFreed) {
+    auto* field = new newui::TextField();
+    newui::text::TextModel& model = field->controller().model();
+    EXPECT_EQ(model.viewCount(), 1u);
+    std::size_t viewsAsTheModelWent = 99;
+    model.onFreeing() += [&viewsAsTheModelWent, &model](Component&) {
+        viewsAsTheModelWent = model.viewCount();
+        return SyncReturn::Handled;
+    };
+    field->destroy();
+    delete field;
+    EXPECT_EQ(viewsAsTheModelWent, 0u);
 }
 
 TEST(BackPointers, AutomationForgetsARootDeletedWithoutBeingDestroyed) {

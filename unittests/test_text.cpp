@@ -901,7 +901,7 @@ TEST(TextModel, SetValueWithWrongTypeIsANoOp) {
     EXPECT_EQ(model.text(), L"hello");
 }
 
-TEST(TextModel, AddViewThenMutatingDoesNotCrashAndViewIsAutoRemovedOnDestruction) {
+TEST(TextModel, AddViewThenMutatingDoesNotCrashAndARemovedViewIsLeftAlone) {
     TextModel model(L"hello");
     auto* view = new newui::SubView();
     model.addView(view);
@@ -910,16 +910,11 @@ TEST(TextModel, AddViewThenMutatingDoesNotCrashAndViewIsAutoRemovedOnDestruction
     // Exercises updateAllViews() against a real registered View.
     model.setText(L"goodbye");
 
-    // onDestroyed (what Model's auto-unregister subscribes to) fires from
-    // View::destroy(), not from ~View() itself - a bare delete skips it,
-    // same reasoning ViewDestroy's own tests (test_view.cpp) already
-    // establish the destroy()-then-delete convention for.
+    model.removeView(view);   // whoever registered it removes it before it goes
     view->destroy();
     delete view;
     EXPECT_EQ(model.viewCount(), 0u);
 
-    // Mutating again after the view is gone must not crash or touch freed
-    // memory.
     model.setText(L"final");
     EXPECT_EQ(model.text(), L"final");
 }

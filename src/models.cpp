@@ -126,41 +126,15 @@ namespace newui {
         Model::setValue(newValue, key);
     }
 
-    Model::~Model() {
-        for (RegisteredView& registered : views_) {
-            registered.going.disconnect();
-        }
-    }
-
     void Model::addView(View* view) {
-        if (view == nullptr) {
+        if (view == nullptr || std::find(views_.begin(), views_.end(), view) != views_.end()) {
             return;
         }
-        const auto found = std::find_if(views_.begin(), views_.end(),
-            [view](const RegisteredView& registered) { return registered.view == view; });
-        if (found != views_.end()) {
-            return;
-        }
-        // A view already being torn down is not registered: its onFreeing() has fired.
-        if (view->hasComponentState(ComponentState::TornDown)) {
-            return;
-        }
-        Connection going = view->onFreeing().add([this, view](Component&) {
-            views_.erase(std::remove_if(views_.begin(), views_.end(),
-                [view](const RegisteredView& registered) { return registered.view == view; }), views_.end());
-            return SyncReturn::Handled;
-        });
-        views_.push_back(RegisteredView{ view, going });
+        views_.push_back(view);
     }
 
     void Model::removeView(View* view) {
-        const auto found = std::find_if(views_.begin(), views_.end(),
-            [view](const RegisteredView& registered) { return registered.view == view; });
-        if (found == views_.end()) {
-            return;
-        }
-        found->going.disconnect();
-        views_.erase(found);
+        views_.erase(std::remove(views_.begin(), views_.end(), view), views_.end());
     }
 
     std::size_t Model::viewCount() const {
@@ -168,8 +142,8 @@ namespace newui {
     }
 
     void Model::updateAllViews() {
-        for (RegisteredView& registered : views_) {
-            registered.view->style().markDirty();
+        for (View* view : views_) {
+            view->style().markDirty();
         }
     }
 
