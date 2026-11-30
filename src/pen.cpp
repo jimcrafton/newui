@@ -1,5 +1,7 @@
 #include <newui/pen.h>
-
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
 #include <windows.h>
 
 namespace newui {

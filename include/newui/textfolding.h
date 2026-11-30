@@ -34,7 +34,7 @@ namespace newui {
         const std::vector<GutterMark>& gutterMarks() const { return marks_; }
         // Replaces the marks. Not moved by edits - the host re-sets them when its lines change.
         //@reflect ignore=true
-        void setGutterMarks(std::vector<GutterMark> marks);
+        //void setGutterMarks(std::vector<GutterMark> marks);
         // Fires with the 0-based text line when the mark column is clicked.
         typedef Delegate<TextFoldingController, std::size_t> MarginClickedDelegate;
         MarginClickedDelegate onMarginClicked;
@@ -129,7 +129,7 @@ namespace newui {
         //@reflect ignore=true
         const std::vector<GutterMark>& gutterMarks() const;
         //@reflect ignore=true
-        void setGutterMarks(std::vector<GutterMark> marks);
+        //void setGutterMarks(std::vector<GutterMark> marks);
         // (The click event is foldingController()->onMarginClicked.)
 
         // TextControl's, then the placeholders' boxes and the gutter.

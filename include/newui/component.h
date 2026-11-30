@@ -10,7 +10,7 @@
 #include <utility>
 
 #include "newui/componentsettings.h"
-#include "newui/delegate.h"
+
 
 namespace newui {
 
