@@ -27,12 +27,6 @@ namespace newui {
     // real data rather than just its own visual state.
     class Model : public Component {
     public:
-        enum UpdateFlags {
-            NoFlags = 0x00,
-            RequiresValidation = 0x001,
-            DisplayErrorIfInvalid = 0x002,
-        };
-
         typedef Delegate<Model> ModelDelegate;
         typedef Delegate<Model, const std::any&, const std::any&> ModelKeyValueDelegate;
 
