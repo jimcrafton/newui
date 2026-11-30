@@ -527,9 +527,84 @@ TEST(Connection, DisconnectAfterTheDelegateIsGoneDoesNothing) {
         newui::Delegate<int> delegate;
         connection = delegate.add(countInto(count));
     }
-    EXPECT_TRUE(connection.connected()) << "it still names a listener";
+    EXPECT_FALSE(connection.connected()) << "the delegate cleared it as it went";
     connection.disconnect();
     EXPECT_FALSE(connection.connected());
+}
+
+TEST(Connection, ADelegateThatGoesClearsEveryHandleMadeFromIt) {
+    int count = 0;
+    newui::Connection first;
+    newui::Connection second;
+    newui::Connection other;
+    newui::Delegate<int> stays;
+    other = stays.add(countInto(count));
+    {
+        newui::Delegate<int> delegate;
+        first = delegate.add(countInto(count));
+        second = delegate.add(countInto(count));
+    }
+    EXPECT_FALSE(first.connected());
+    EXPECT_FALSE(second.connected());
+    EXPECT_TRUE(other.connected()) << "a handle of another delegate is left alone";
+}
+
+TEST(Connection, AMovedHandleIsStillClearedByItsDelegate) {
+    int count = 0;
+    newui::Connection moved;
+    {
+        newui::Delegate<int> delegate;
+        newui::Connection made = delegate.add(countInto(count));
+        moved = std::move(made);
+        EXPECT_FALSE(made.connected());
+        EXPECT_TRUE(moved.connected());
+    }
+    EXPECT_FALSE(moved.connected());
+}
+
+TEST(Connection, HandlesMovedByAGrowingVectorStayRegistered) {
+    int count = 0;
+    std::vector<newui::Connection> handles;
+    {
+        newui::Delegate<int> delegate;
+        for (int i = 0; i < 50; ++i) {
+            handles.push_back(delegate.add(countInto(count)));
+        }
+        handles[10].disconnect();
+        int sender = 0;
+        delegate.syncCall(sender);
+        EXPECT_EQ(count, 49);
+    }
+    for (const newui::Connection& handle : handles) {
+        EXPECT_FALSE(handle.connected());
+    }
+}
+
+TEST(Connection, AHandleDestroyedBeforeItsDelegateLeavesTheListenerInPlace) {
+    int count = 0;
+    newui::Delegate<int> delegate;
+    {
+        newui::Connection handle = delegate.add(countInto(count));
+    }
+    int sender = 0;
+    delegate.syncCall(sender);
+    EXPECT_EQ(count, 1) << "only disconnect() or remove() takes a listener out";
+}
+
+TEST(Connection, AMovedDelegateKeepsItsHandlesAndAReplacedOneClearsThem) {
+    int count = 0;
+    newui::Delegate<int> source;
+    newui::Connection handle = source.add(countInto(count));
+    newui::Delegate<int> target(std::move(source));
+    EXPECT_TRUE(handle.connected()) << "the listener moved with its delegate";
+    handle.disconnect();
+    int sender = 0;
+    target.syncCall(sender);
+    EXPECT_EQ(count, 0);
+
+    newui::Connection replaced = target.add(countInto(count));
+    target = newui::Delegate<int>();
+    EXPECT_FALSE(replaced.connected()) << "assigning over a delegate drops its listeners and clears their handles";
 }
 
 TEST(Connection, DisconnectOnADefaultConnectionDoesNothing) {
@@ -681,21 +756,20 @@ TEST(Delegate, CopiesHaveIndependentListenerLists) {
     original.add(countInto(onlyOriginal));
     copy.add(countInto(onlyCopy));
 
-    const newui::Connection handle = connection;
-    connection.disconnect();
     int sender = 0;
-    original.syncCall(sender);
-    EXPECT_EQ(shared, 0);
-    EXPECT_EQ(onlyOriginal, 1);
-    EXPECT_EQ(onlyCopy, 0);
-
+    copy.remove(connection);
     copy.syncCall(sender);
-    EXPECT_EQ(shared, 1) << "disconnect() acts on the delegate the listener was added to, not on copies";
+    EXPECT_EQ(shared, 0) << "remove() on the copy takes it out of the copy";
     EXPECT_EQ(onlyCopy, 1);
 
-    copy.remove(handle);
-    copy.syncCall(sender);
-    EXPECT_EQ(shared, 1) << "remove() on the copy takes it out of the copy";
+    original.syncCall(sender);
+    EXPECT_EQ(shared, 1) << "and leaves the original calling it";
+    EXPECT_EQ(onlyOriginal, 1);
+
+    connection.disconnect();
+    original.syncCall(sender);
+    EXPECT_EQ(shared, 1) << "disconnect() acts on the delegate the listener was added to";
+    EXPECT_EQ(onlyOriginal, 2);
 }
 
 TEST(Delegate, CopyAssignmentKeepsTheTargetsConnectionsUsable) {

@@ -116,27 +116,51 @@ private:
     std::shared_ptr<State> state_;
 };
 
+class Connection;
+
 namespace detail {
-// What a Connection needs from the delegate it came from, without knowing the delegate's type.
+// What a Connection needs from the delegate it came from, without knowing the delegate's type. It keeps the handles made
+// from it and clears them when it goes, so a handle never refers to a delegate that is gone.
 struct DelegateStateBase {
     virtual void remove(std::uint64_t id) = 0;
 
+    void track(Connection* handle);
+    void untrack(Connection* handle);
+    void retrack(Connection* from, Connection* to);
+
 protected:
-    ~DelegateStateBase() = default;
+    ~DelegateStateBase();
+
+private:
+    std::mutex handlesMutex_;
+    std::vector<Connection*> handles_;
 };
 }  // namespace detail
 
-// Handle returned by Delegate::add for that specific listener: pass it to
-// the delegate's remove(), or call disconnect() on it. It holds the
-// delegate's state only weakly, so disconnect() is safe after the delegate
-// has been destroyed (it then does nothing). A default-constructed
-// Connection is never connected (remove() and disconnect() on it are
-// no-ops) - useful as a "not subscribed yet" sentinel. Copies refer to the
-// same listener. connected() says the handle names a listener, not that the
-// listener is still there.
+// Handle returned by Delegate::add for that specific listener: pass it to the delegate's remove(), or call disconnect()
+// on it. A delegate that goes clears its handles (they are then not connected), so disconnect() after the delegate is
+// destroyed does nothing. Move-only: one handle per listener, and moving it keeps it registered. Destroying a handle does
+// not remove the listener (ScopedConnection does). A default-constructed Connection is never connected. connected() says
+// the handle names a listener of a live delegate.
+// Handles and their delegate are used from one thread at a time: a delegate destroyed on one thread while a handle is
+// moved or disconnected on another is a race.
 class Connection {
 public:
     Connection() = default;
+    ~Connection() { forget(); }
+
+    Connection(const Connection&) = delete;
+    Connection& operator=(const Connection&) = delete;
+
+    Connection(Connection&& other) noexcept { take(other); }
+
+    Connection& operator=(Connection&& other) noexcept {
+        if (this != &other) {
+            forget();
+            take(other);
+        }
+        return *this;
+    }
 
     bool connected() const {
         return id_ != 0;
@@ -149,10 +173,10 @@ public:
     // Removes the listener from the delegate it was added to (or the one that delegate was moved into), and forgets it.
     void disconnect() {
         const std::uint64_t id = std::exchange(id_, 0);
-        std::weak_ptr<detail::DelegateStateBase> weak;
-        weak.swap(state_);
-        if (id != 0) {
-            if (std::shared_ptr<detail::DelegateStateBase> state = weak.lock()) {
+        detail::DelegateStateBase* const state = std::exchange(state_, nullptr);
+        if (state != nullptr) {
+            state->untrack(this);
+            if (id != 0) {
                 state->remove(id);
             }
         }
@@ -160,12 +184,56 @@ public:
 
 private:
     template<typename, typename...> friend class Delegate;
+    friend struct detail::DelegateStateBase;
 
-    Connection(std::uint64_t id, std::weak_ptr<detail::DelegateStateBase> state) : id_(id), state_(std::move(state)) {}
+    Connection(std::uint64_t id, detail::DelegateStateBase* state) : id_(id), state_(state) {
+        state_->track(this);
+    }
+
+    void forget() {
+        id_ = 0;
+        if (detail::DelegateStateBase* const state = std::exchange(state_, nullptr)) {
+            state->untrack(this);
+        }
+    }
+
+    void take(Connection& other) {
+        id_ = std::exchange(other.id_, 0);
+        state_ = std::exchange(other.state_, nullptr);
+        if (state_ != nullptr) {
+            state_->retrack(&other, this);
+        }
+    }
 
     std::uint64_t id_ = 0;
-    std::weak_ptr<detail::DelegateStateBase> state_;
+    detail::DelegateStateBase* state_ = nullptr;
 };
+
+namespace detail {
+inline void DelegateStateBase::track(Connection* handle) {
+    std::lock_guard<std::mutex> lock(handlesMutex_);
+    handles_.push_back(handle);
+}
+
+inline void DelegateStateBase::untrack(Connection* handle) {
+    std::lock_guard<std::mutex> lock(handlesMutex_);
+    handles_.erase(std::remove(handles_.begin(), handles_.end(), handle), handles_.end());
+}
+
+inline void DelegateStateBase::retrack(Connection* from, Connection* to) {
+    std::lock_guard<std::mutex> lock(handlesMutex_);
+    std::replace(handles_.begin(), handles_.end(), from, to);
+}
+
+inline DelegateStateBase::~DelegateStateBase() {
+    std::lock_guard<std::mutex> lock(handlesMutex_);
+    for (Connection* handle : handles_) {
+        handle->id_ = 0;
+        handle->state_ = nullptr;
+    }
+    handles_.clear();
+}
+}  // namespace detail
 
 // A Connection that disconnects itself when it is destroyed or assigned over.
 class ScopedConnection {
@@ -231,9 +299,10 @@ inline std::uint64_t nextConnectionId() {
 // goes through the Connection token instead of by value.
 //
 // A removed listener is not called again, even by a syncCall already under
-// way or a postCall already queued; a queued postCall calls nothing if the
-// delegate has been destroyed, or if its sender is a Component that has been
-// freed or is Destroying. A copy gets its own listener list, starting
+// way or a postCall already queued; a queued postCall calls nothing if its
+// sender is a Component that is Destroying. The sender and the delegate must
+// outlive a queued postCall: the sender withdraws it with
+// RunLoop::cancelPosts(sender) before either goes. A copy gets its own listener list, starting
 // with the same listeners: adding or removing on one leaves the other alone,
 // and a Connection's disconnect() acts on the delegate it was added to. A
 // move takes the listeners and their Connections with it and leaves the
@@ -304,7 +373,7 @@ public:
         }
         std::uint64_t id = detail::nextConnectionId();
         state_->append(Slot{id, std::make_shared<std::atomic<bool>>(true), std::move(fn), std::move(descriptor)});
-        return Connection(id, state_);
+        return Connection(id, state_.get());
     }
 
     // Overload kept distinct from add(Callback) so &SomeTemplateFn resolves
@@ -377,7 +446,8 @@ public:
 		return *this;
 	}
 
-    void remove(Connection connection) {
+    // Removes the listener `connection` names, if it was added here; the handle itself is left alone (disconnect() does both).
+    void remove(const Connection& connection) {
         if (!connection) {
             return;
         }
@@ -431,21 +501,17 @@ public:
     // semantics would produce (last SyncReturn, or the one that errored).
     AsyncReturn postCall(RunLoop& runLoop, SenderPtrT sender, Args... args) const {
         std::shared_ptr<const SlotList> snapshot = std::atomic_load(&state_->slots);
-        std::weak_ptr<State> delegate = state_;
         AsyncReturn asyncReturn;
-        // Queued under the sender (its Component part, for a component): a sender that goes first withdraws it with
-        // runLoop.cancelPosts(sender).
+        // Queued under the sender (its Component part, for a component). The sender and the delegate must outlive the
+        // call: a sender that goes first, or that holds this delegate, withdraws it with runLoop.cancelPosts(sender).
         const void* queuedFor = sender;
         if constexpr (std::is_base_of<Component, SenderT>::value) {
             const std::conditional_t<true, Component, SenderT>* component = sender;
             queuedFor = component;
         }
-        runLoop.post(queuedFor, [snapshot, delegate, asyncReturn, sender, args...]() {
+        runLoop.post(queuedFor, [snapshot, asyncReturn, sender, args...]() {
             SyncReturn result(SyncReturn::Ignored);
             for (const Slot& slot : *snapshot) {
-                if (delegate.expired()) {
-                    break;
-                }
                 if constexpr (std::is_base_of<Component, SenderT>::value) {
                     // Named through a dependent type, as Component is only declared here.
                     const std::conditional_t<true, Component, SenderT>* component = sender;
@@ -520,8 +586,8 @@ private:
         return empty;
     }
 
-    // The listener list lives apart from the Delegate so that a Connection
-    // can refer to it weakly and outlive the delegate.
+    // The listener list lives apart from the Delegate so that a move can hand it, with its Connections, to another
+    // delegate.
     //
     // slots is a plain (non-atomic) shared_ptr, so ordinary assignment
     // from multiple threads would be a data race - atomic_load/
@@ -593,7 +659,7 @@ private:
 };
 
 // Holds the connections an owner made to delegates it does not own, and removes them all when it goes away (or on clear()), newest first.
-// The delegates may be destroyed before or after the Connections.
+// The delegates may be destroyed before or after the Connections (a delegate that goes clears its handles).
 class Connections {
 public:
     Connections() = default;
