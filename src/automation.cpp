@@ -644,7 +644,7 @@ void Automation::expose(RootView& root) {
         forget(target, true);
         return SyncReturn(SyncReturn::Ignored);
     });
-    exposed.push_back(ExposedRoot{ target, going });
+    exposed.push_back(ExposedRoot{ target, std::move(going) });
 }
 
 void Automation::unexpose(RootView& root) {

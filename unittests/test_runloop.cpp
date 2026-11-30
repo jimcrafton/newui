@@ -132,24 +132,33 @@ TEST(RunLoopPostCall, AListenerRemovedWhileTheCallIsQueuedIsNotCalled) {
     loopThread.join();
 }
 
-TEST(RunLoopPostCall, ACallQueuedOnADelegateThatIsThenDestroyedCallsNothing) {
+TEST(RunLoopPostCall, ASenderThatHoldsItsDelegateWithdrawsTheCallsQueuedOnItBeforeItGoes) {
     auto [runLoopPtr, loopThread] = newui::RunLoop::runThreaded();
     newui::RunLoop& runLoop = *runLoopPtr;
     runLoop.waitForStart();
 
+    struct Sender {
+        explicit Sender(newui::RunLoop& loop) : loop_(loop) {}
+        ~Sender() { loop_.cancelPosts(this); }
+        newui::RunLoop& loop_;
+        newui::Delegate<Sender> onDone;
+    };
     std::atomic<int> count{0};
-    auto delegate = std::make_unique<newui::Delegate<int>>();
-    delegate->add(countCalls(count));
-
-    int sender = 0;
-    newui::AsyncReturn asyncReturn;
-    withLoopHeld(runLoop, [&]() {
-        asyncReturn = delegate->postCall(runLoop, &sender);
-        delegate.reset();
+    auto sender = std::make_unique<Sender>(runLoop);
+    sender->onDone.add([&count](Sender&) {
+        ++count;
+        return newui::SyncReturn::Handled;
     });
 
-    ASSERT_TRUE(asyncReturn.waitFor(std::chrono::seconds(5))) << "the AsyncReturn still completes";
-    EXPECT_TRUE(asyncReturn.result().ignored());
+    newui::AsyncReturn withdrawn;
+    std::promise<void> drained;
+    withLoopHeld(runLoop, [&]() {
+        runLoop.post([&]() { sender.reset(); });
+        withdrawn = sender->onDone.postCall(runLoop, sender.get());
+        runLoop.post([&]() { drained.set_value(); });
+    });
+    ASSERT_EQ(drained.get_future().wait_for(std::chrono::seconds(5)), std::future_status::ready);
+    EXPECT_FALSE(withdrawn.isDone()) << "withdrawn, never run";
     EXPECT_EQ(count, 0);
 
     runLoop.quit();
