@@ -199,6 +199,13 @@ namespace newui {
         // it's called - through a View& included.
         virtual void updateLayout();
 
+        // The system or the application changed the theme (UIColorManager::onThemeChanged): RootView walks its tree and
+        // calls this on every view, so the view recalibrates whatever it derived from the theme. The default tells the
+        // view's style (ViewStyle::themeChanged()); a control that took a UIColorManager color when it was built
+        // overrides it to read the color again and calls this first. A view that asks UIColorManager while it paints
+        // needs nothing more.
+        virtual void themeChanged();
+
         // True while this View's updateLayout() is running. A child's setVisible() re-runs its parent's
         // layout (a hidden child is left out of it), but not from inside a pass that is already
         // positioning it - Layout::arrange() implementations (CardLayout) and ScrollView toggle child
@@ -318,7 +325,7 @@ namespace newui {
         // that being circular (Layout is what sets bounds in the first
         // place). Returns the explicit override set via setDesiredSize(),
         // if any; otherwise falls back to computeDesiredSize() below.
-        Size desiredSize() const {
+        virtual Size desiredSize() const {
             return desiredSizeOverride_.has_value() ? *desiredSizeOverride_ : computeDesiredSize();
         }
 
@@ -682,9 +689,15 @@ namespace newui {
         void setDropTarget(std::unique_ptr<DropTarget> dropTarget) { dropTarget_ = std::move(dropTarget); }
 
         virtual bool initialize();
+        // Tears this view down: frees the components it owns, then destroys and deletes the child views nothing owns
+        // (an owned one is only detached), then fires onDestroyed. free() calls this for an owned view.
         virtual void destroy();
 
     protected:
+        // Component's lifetime hooks, for a view: the child views going with it are marked too, and free() runs destroy().
+        void markDestroyingTree() override;
+        void tearDownForFree() override;
+
         // Cascades the Component::initialize() dispatch this override chains into (see
         // view.cpp) onto every existing child, so a subtree several levels deep - not just this
         // View itself - gets initialize()'d in one call. Covers RootView's own directly-attached
@@ -856,6 +869,12 @@ namespace newui {
         View* parent_ = nullptr;
 
         RootView* rootView_ = nullptr;
+
+        // destroy() has run to the end.
+        bool destroyed_ = false;
+
+        // Takes an owned child (or one being freed) out of this view without destroying or deleting it.
+        void detachSurvivingChild(SubView* child);
 
         // The one place parent_ is ever written outside of setParent() itself -
         // SubView::addChild()/removeChild() and RootView::addChild()/removeChild() (their own

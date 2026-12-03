@@ -1,11 +1,18 @@
 #include "newui/controls.h"
 #include "newui/items.h"
 #include "newui/keyboard_constants.h"
+#include "newui/segmentedcontrol.h"
+#include "newui/popupframe.h"
+#include "testowner.h"
+#include "watched.h"
 
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <cmath>
+#include <cstdint>
 #include <typeinfo>
+#include <utility>
 #include <vector>
 
 // ScrollBar/ScrollView's pure logic (range/value/pageSize clamping,
@@ -444,6 +451,59 @@ TEST(GroupBox, SetEnabledSyncsTheThemedStylesOwnEnabledFlag) {
     delete box;
 }
 
+namespace {
+    // A button's text painted with the context translated by (dx, dy), on transparent pixels.
+    BLImage paintButtonText(Button& button, double dx, double dy) {
+        BLImage image(160, 60, BL_FORMAT_PRGB32);
+        BLContext ctx(image);
+        ctx.clear_all();
+        ctx.translate(10.0 + dx, 10.0 + dy);
+        button.paint(ctx);
+        ctx.end();
+        return image;
+    }
+
+    // Whether `moved` is `still` shifted by whole pixels (sx, sy), pixel for pixel.
+    bool isShiftedBy(const BLImage& still, const BLImage& moved, int sx, int sy) {
+        BLImageData a, b;
+        still.get_data(&a);
+        moved.get_data(&b);
+        for (int y = 0; y < a.size.h; ++y) {
+            for (int x = 0; x < a.size.w; ++x) {
+                const int fx = x - sx, fy = y - sy;
+                const std::uint32_t expected = fx >= 0 && fy >= 0 && fx < a.size.w && fy < a.size.h
+                    ? static_cast<const std::uint32_t*>(a.pixel_data)[fy * (a.stride / 4) + fx] : 0u;
+                if (static_cast<const std::uint32_t*>(b.pixel_data)[y * (b.stride / 4) + x] != expected) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+}
+
+TEST(Button, TextLandsOnWholePixelsWhereverTheButtonIs) {
+    TestOwner owner;
+    Button& button = *owner.make<Button>();
+    button.setText("Hamburg 0123");
+    button.setTextColor(BLRgba32(0xFF000000u));
+    button.style().setFont(Font("Segoe UI", 12.0f));
+    ASSERT_NE(nullptr, button.style().font().blFont());
+    button.setBounds(Rect(0, 0, 120, 30));
+    const BLImage still = paintButtonText(button, 0.0, 0.0);
+    ASSERT_FALSE(isShiftedBy(still, still, 0, 1)) << "the text was not drawn";
+    for (const auto& [dx, dy] : {std::pair{0.3, 0.3}, std::pair{0.45, 0.7}, std::pair{0.7, 0.2}, std::pair{1.6, 2.4}}) {
+        const BLImage moved = paintButtonText(button, dx, dy);
+        bool whole = false;
+        for (int sx = int(std::floor(dx)) - 1; sx <= int(std::ceil(dx)) + 1 && !whole; ++sx) {
+            for (int sy = int(std::floor(dy)) - 1; sy <= int(std::ceil(dy)) + 1 && !whole; ++sy) {
+                whole = isShiftedBy(still, moved, sx, sy);
+            }
+        }
+        EXPECT_TRUE(whole) << "at an offset of " << dx << ", " << dy << " the text is not the same pixels moved by whole pixels";
+    }
+}
+
 TEST(GroupBox, PaintDoesNotCrashWithOrWithoutACaption) {
     auto* box = new GroupBox();
     box->setBounds(Rect(0, 0, 200, 100));
@@ -755,11 +815,11 @@ TEST(ScrollView, AWheelNotchScrollsThreeRowsOfAListView) {
     view->setBounds(Rect(0, 0, 200, 100));
     auto* list = new ListView();
     list->setVisible(true);
-    auto model = std::make_unique<StringListModel>();
+    auto* model = new StringListModel();
     for (int i = 0; i < 50; ++i) {
         model->addItem("row " + std::to_string(i));
     }
-    list->setModel(std::move(model));
+    list->setModel(model);
     list->setRowHeight(30.0f);
     view->addChild(list);
     view->updateLayout();
@@ -1407,17 +1467,20 @@ TEST(ToolbarButton, DisabledButtonRendersVisiblyDifferentPixelsThanEnabled) {
 }
 
 TEST(ToolbarButton, IconDefaultsToEmpty) {
-    ToolbarButton button;
+    TestOwner owner;
+    auto& button = *owner.make<ToolbarButton>();
     EXPECT_TRUE(button.icon().empty());
 }
 
 TEST(ToolbarButton, AcceptsFocusByDefault) {
-    ToolbarButton button;
+    TestOwner owner;
+    auto& button = *owner.make<ToolbarButton>();
     EXPECT_TRUE(button.acceptsFocus());
 }
 
 TEST(ToolbarButton, SetIconChangesTheStoredValue) {
-    ToolbarButton button;
+    TestOwner owner;
+    auto& button = *owner.make<ToolbarButton>();
     button.setIcon("Images/icons/toolbar/new.svg");
     EXPECT_EQ(button.icon(), "Images/icons/toolbar/new.svg");
 }
@@ -1720,9 +1783,10 @@ TEST(TextField, SetControllerReplacesTheControllerAndReachesASubclassOverride) {
     auto* field = new TextField();
     auto* custom = new RecordingTextController(*field);
 
-    field->setController(std::unique_ptr<TextController>(custom));
+    field->setController(custom);
 
     EXPECT_EQ(&field->controller(), custom);
+    EXPECT_EQ(custom->owner(), field);
     EXPECT_EQ(custom->gotFocusCallCount, 0);
 
     field->onGotFocus(*field);
@@ -1743,6 +1807,47 @@ TEST(TextField, SetControllerWithNullptrDoesNotCrashOrReplaceTheExistingOne) {
 
     field->destroy();
     delete field;
+}
+
+TEST(TextField, OwnsItsDefaultControllerAndFreesItWhenReplaced) {
+    auto* field = new TextField();
+    Watched<TextController> original(&field->controller());
+    EXPECT_EQ(original->owner(), field);
+
+    field->setController(new TextController(*field));
+
+    EXPECT_FALSE(original) << "the replaced controller the field owned must be freed";
+    EXPECT_EQ(field->controller().owner(), field);
+    field->free();
+}
+
+TEST(TextField, FreeingTheFieldFreesItsController) {
+    auto* field = new TextField();
+    Watched<TextController> controller(&field->controller());
+
+    field->free();
+
+    EXPECT_FALSE(controller);
+}
+
+TEST(TextControl, ASwappedInControllerIsOwnedMultiLineAndReportsModelChanges) {
+    auto* control = new TextControl();
+    Watched<TextController> original(&control->controller());
+    auto* replacement = new TextController(*control);
+
+    control->setController(replacement);
+
+    EXPECT_FALSE(original);
+    EXPECT_EQ(replacement->owner(), control);
+    EXPECT_TRUE(replacement->isMultiline());
+    int contentSizeChanges = 0;
+    control->onContentSizeChanged.add([&contentSizeChanges](View&) {
+        ++contentSizeChanges;
+        return SyncReturn(SyncReturn::Handled);
+    });
+    control->setText(L"two\nlines");
+    EXPECT_GT(contentSizeChanges, 0) << "the control must hear the new controller's model";
+    control->free();
 }
 
 // ---------------------------------------------------------------------------
@@ -1901,14 +2006,52 @@ TEST(TextField, SetModelReplacesTheModelAndReflectsItsContent) {
     auto* field = new TextField();
     field->setText(L"original");
 
-    auto newModel = std::make_unique<text::TextModel>();
-    newModel->setText(L"replacement");
-    text::TextModel* newModelPtr = newModel.get();
+    auto* newModelPtr = new text::TextModel();
+    newModelPtr->setText(L"replacement");
 
-    field->setModel(std::move(newModel));
+    field->setModel(newModelPtr);
 
     EXPECT_EQ(&field->model(), newModelPtr);
+    EXPECT_EQ(newModelPtr->owner(), &field->controller());
     EXPECT_EQ(field->text(), L"replacement");
+
+    field->destroy();
+    delete field;
+}
+
+TEST(TextField, TwoFieldsCanShareAModelOwnedElsewhere) {
+    TestOwner owner;
+    text::TextModel* shared = owner.make<text::TextModel>();
+    auto* first = new TextField();
+    auto* second = new TextField();
+    first->setModel(shared);
+    second->setModel(shared);
+    EXPECT_EQ(shared->owner(), &owner.component());
+    EXPECT_EQ(shared->viewCount(), 2u);
+
+    first->destroy();
+    delete first;
+    EXPECT_EQ(shared->viewCount(), 1u);
+    shared->setText(L"after the first field went");   // reaches no freed controller
+    EXPECT_EQ(second->text(), L"after the first field went");
+
+    second->destroy();
+    delete second;
+    EXPECT_EQ(shared->viewCount(), 0u);
+}
+
+TEST(TextField, ReplacingASharedModelDetachesTheFieldFromIt) {
+    TestOwner owner;
+    text::TextModel* shared = owner.make<text::TextModel>();
+    auto* field = new TextField();
+    field->setModel(shared);
+
+    field->setModel(new text::TextModel());
+
+    EXPECT_EQ(shared->owner(), &owner.component());
+    EXPECT_EQ(shared->viewCount(), 0u);
+    shared->setText(L"not the field's any more");
+    EXPECT_EQ(field->text(), L"");
 
     field->destroy();
     delete field;
@@ -1934,9 +2077,15 @@ TEST(TextControl, SetModelRewiresContentSizeChangeNotificationToTheNewModel) {
         return SyncReturn::Handled;
         });
 
-    auto newModel = std::make_unique<text::TextModel>();
-    textControl->setModel(std::move(newModel));
+    TestOwner owner;
+    text::TextModel* oldModel = owner.make<text::TextModel>();
+    textControl->setModel(oldModel);
+    textControl->setModel(new text::TextModel());
     EXPECT_GE(contentSizeChangedCount, 1) << "setModel() itself should notify";
+
+    int countBeforeOldModelChange = contentSizeChangedCount;
+    oldModel->setText(L"typed into the replaced model");
+    EXPECT_EQ(contentSizeChangedCount, countBeforeOldModelChange) << "the replaced model no longer reaches the control";
 
     int countAfterSwap = contentSizeChangedCount;
     textControl->model().setText(L"typed after swap");
@@ -2145,21 +2294,21 @@ public:
 
 }  // namespace
 
-TEST(ListView, SetModelHandsOwnershipToTheControllerSoItOutlivesTheCallersPointer) {
+TEST(ListView, SetModelHandsAModelNobodyOwnsToTheController) {
     auto* listView = new ListView();
-    auto model = std::make_unique<StringListModel>();
-    model->items() = { "a", "b", "c" };
-    StringListModel* raw = model.get();
+    auto* raw = new StringListModel();
+    raw->items() = { "a", "b", "c" };
 
-    listView->setModel(std::move(model));
+    listView->setModel(raw);
 
     EXPECT_EQ(listView->model(), raw);
+    EXPECT_EQ(raw->owner(), &listView->controller());
     EXPECT_EQ(listView->controller().itemCount(), 3u);
 
     raw->addItem("d");   // a change through the model reaches the view's controller
     EXPECT_EQ(listView->controller().itemCount(), 4u);
 
-    listView->setModel(nullptr);   // detaches and destroys it
+    listView->setModel(nullptr);   // detaches and frees it
     EXPECT_EQ(listView->model(), nullptr);
     EXPECT_EQ(listView->controller().itemCount(), 0u);
 
@@ -2178,7 +2327,8 @@ TEST(ListView, DefaultConstructedHasZeroItemCountAndNoSelection) {
 }
 
 TEST(StringListModelTest, ItemsChangeThroughTheModelAndFireOnChanged) {
-    StringListModel model;
+    TestOwner owner;
+    auto& model = *owner.make<StringListModel>();
     int changes = 0;
     model.onChanged.add([&changes](Model&) { ++changes; return SyncReturn::Handled; });
 
@@ -2201,7 +2351,8 @@ TEST(StringListModelTest, ItemsChangeThroughTheModelAndFireOnChanged) {
 }
 
 TEST(StringTreeModelTest, FlatDepthListResolvesIntoARealTreeByPath) {
-    StringTreeModel model;
+    TestOwner owner;
+    auto& model = *owner.make<StringTreeModel>();
     model.rows() = {
         { 0, "Fruits" }, { 1, "Apple" }, { 1, "Banana" },
         { 0, "Vegetables" }, { 1, "Carrot" },
@@ -2228,7 +2379,8 @@ TEST(StringTreeModelTest, FlatDepthListResolvesIntoARealTreeByPath) {
 TEST(StringTreeModelTest, ADeeperRowThanItsParentPlusOneIsAGrandchildNotSkippedEntirely) {
     // Depth jumps by more than one (2 right after a depth-0 row) - Banana is still Apple's child,
     // not Fruits', even though nothing at depth 1 separates them.
-    StringTreeModel model;
+    TestOwner owner;
+    auto& model = *owner.make<StringTreeModel>();
     model.rows() = { { 0, "Fruits" }, { 1, "Apple" }, { 2, "Gala" }, { 2, "Fuji" } };
 
     EXPECT_EQ(model.childCount({}), 1u);
@@ -2239,7 +2391,8 @@ TEST(StringTreeModelTest, ADeeperRowThanItsParentPlusOneIsAGrandchildNotSkippedE
 }
 
 TEST(StringTreeModelTest, AddItemAppendsARootRowRemoveLastItemDropsTheLastRowRegardlessOfDepthAndFiresOnChanged) {
-    StringTreeModel model;
+    TestOwner owner;
+    auto& model = *owner.make<StringTreeModel>();
     int changes = 0;
     model.onChanged.add([&changes](Model&) { ++changes; return SyncReturn::Handled; });
 
@@ -2259,7 +2412,8 @@ TEST(StringTreeModelTest, AddItemAppendsARootRowRemoveLastItemDropsTheLastRowReg
 }
 
 TEST(StringTreeModelTest, SetValueWritesTheTextAtAPathAndFiresOnChanged) {
-    StringTreeModel model;
+    TestOwner owner;
+    auto& model = *owner.make<StringTreeModel>();
     model.rows() = { { 0, "Fruits" }, { 1, "Apple" } };
     int changes = 0;
     model.onChanged.add([&changes](Model&) { ++changes; return SyncReturn::Handled; });
@@ -2273,18 +2427,17 @@ TEST(StringTreeModelTest, SetValueWritesTheTextAtAPathAndFiresOnChanged) {
     EXPECT_EQ(changes, 2);   // still fires - same "notify regardless" contract as the base Model::setValue()
 }
 
-TEST(TreeView, SetModelHandsOwnershipToTheControllerSoItOutlivesTheCallersPointer) {
+TEST(TreeView, SetModelHandsAModelNobodyOwnsToTheController) {
     auto* treeView = new TreeView();
-    auto model = std::make_unique<StringTreeModel>();
-    model->rows() = { { 0, "a" }, { 1, "b" } };
-    StringTreeModel* raw = model.get();
+    auto* raw = new StringTreeModel();
+    raw->rows() = { { 0, "a" }, { 1, "b" } };
 
-    treeView->setModel(std::move(model));
+    treeView->setModel(raw);
 
     EXPECT_EQ(treeView->model(), raw);
     EXPECT_EQ(treeView->controller().visibleCount(), 1u);   // "a" only - "b" starts collapsed
 
-    treeView->setModel(nullptr);   // detaches and destroys it
+    treeView->setModel(nullptr);   // detaches and frees it
     EXPECT_EQ(treeView->model(), nullptr);
 
     treeView->destroy();
@@ -2295,10 +2448,9 @@ TEST(ListView, ContentSizeIsItemCountTimesRowHeight) {
     auto* listView = new ListView();
     listView->setBounds(Rect(0, 0, 100, 60));
 
-    auto modelOwner = std::make_unique<StubRowModel>();
-    StubRowModel& model = *modelOwner;
+    auto& model = *new StubRowModel();
     model.rows = { "a", "b", "c", "d", "e" };
-    listView->setModel(std::move(modelOwner));
+    listView->setModel(&model);
 
     Size reported = listView->contentSize();
 
@@ -2326,12 +2478,11 @@ public:
 TEST(ListView, RespectsACustomizedControllersPerRowItemHeight) {
     auto* listView = new ListView();
     listView->setBounds(Rect(0, 0, 100, 200));
-    listView->setController(std::make_unique<VariableHeightController>());
+    listView->setController(new VariableHeightController());
 
-    auto modelOwner = std::make_unique<StubRowModel>();
-    StubRowModel& model = *modelOwner;
+    auto& model = *new StubRowModel();
     model.rows = { "short", "tall", "short again" };
-    listView->setModel(std::move(modelOwner));
+    listView->setModel(&model);
 
     // 20 (row 0) + 50 (row 1) + 20 (row 2) = 90, not 3 * rowHeight().
     Size reported = listView->contentSize();
@@ -2380,10 +2531,9 @@ TEST(ListView, MouseDownSelectsTheRowUnderThePoint) {
     auto* listView = new ListView();
     listView->setBounds(Rect(0, 0, 100, 60));
 
-    auto modelOwner = std::make_unique<StubRowModel>();
-    StubRowModel& model = *modelOwner;
+    auto& model = *new StubRowModel();
     model.rows = { "a", "b", "c" };
-    listView->setModel(std::move(modelOwner));
+    listView->setModel(&model);
 
     int selectionChangedCount = 0;
     listView->onSelectionChanged.add([&](ListView&) {
@@ -2409,10 +2559,9 @@ TEST(ListView, MouseDownPastTheLastRowDoesNotSelectAnything) {
     auto* listView = new ListView();
     listView->setBounds(Rect(0, 0, 100, 60));
 
-    auto modelOwner = std::make_unique<StubRowModel>();
-    StubRowModel& model = *modelOwner;
+    auto& model = *new StubRowModel();
     model.rows = { "a", "b" };
-    listView->setModel(std::move(modelOwner));
+    listView->setModel(&model);
 
     float clickY = listView->getClientBounds().top() + 10.0f * listView->rowHeight();
     listView->onMouseDown(*listView, Point(10.0f, clickY), 0, 0);
@@ -2442,10 +2591,9 @@ void ClickRow(ListView* listView, std::size_t index, std::uint32_t keyMask) {
 TEST(ListView, PlainClickReplacesTheWholeSelection) {
     auto* listView = new ListView();
     listView->setBounds(Rect(0, 0, 100, 200));
-    auto modelOwner = std::make_unique<StubRowModel>();
-    StubRowModel& model = *modelOwner;
+    auto& model = *new StubRowModel();
     model.rows = { "a", "b", "c", "d", "e" };
-    listView->setModel(std::move(modelOwner));
+    listView->setModel(&model);
 
     ClickRow(listView, 1, 0);
     ClickRow(listView, 3, 0);
@@ -2460,10 +2608,9 @@ TEST(ListView, PlainClickReplacesTheWholeSelection) {
 TEST(ListView, CtrlClickTogglesARowWithoutDisturbingTheRest) {
     auto* listView = new ListView();
     listView->setBounds(Rect(0, 0, 100, 200));
-    auto modelOwner = std::make_unique<StubRowModel>();
-    StubRowModel& model = *modelOwner;
+    auto& model = *new StubRowModel();
     model.rows = { "a", "b", "c", "d", "e" };
-    listView->setModel(std::move(modelOwner));
+    listView->setModel(&model);
 
     ClickRow(listView, 1, 0);
     ClickRow(listView, 3, kmCtrl);
@@ -2481,10 +2628,9 @@ TEST(ListView, CtrlClickTogglesARowWithoutDisturbingTheRest) {
 TEST(ListView, ShiftClickSelectsARangeFromTheLastPlainClick) {
     auto* listView = new ListView();
     listView->setBounds(Rect(0, 0, 100, 200));
-    auto modelOwner = std::make_unique<StubRowModel>();
-    StubRowModel& model = *modelOwner;
+    auto& model = *new StubRowModel();
     model.rows = { "a", "b", "c", "d", "e" };
-    listView->setModel(std::move(modelOwner));
+    listView->setModel(&model);
 
     ClickRow(listView, 1, 0);
     ClickRow(listView, 3, kmShift);
@@ -2503,10 +2649,9 @@ TEST(ListView, ShiftClickSelectsARangeFromTheLastPlainClick) {
 TEST(ListView, SelectRangeAddToSelectionAndClearSelectionWorkDirectly) {
     auto* listView = new ListView();
     listView->setBounds(Rect(0, 0, 100, 200));
-    auto modelOwner = std::make_unique<StubRowModel>();
-    StubRowModel& model = *modelOwner;
+    auto& model = *new StubRowModel();
     model.rows = { "a", "b", "c", "d", "e" };
-    listView->setModel(std::move(modelOwner));
+    listView->setModel(&model);
 
     listView->selectRange(1u, 3u);
     EXPECT_EQ(listView->selectedIndices(), (std::set<std::size_t>{ 1u, 2u, 3u }));
@@ -2528,10 +2673,9 @@ TEST(ListView, SelectRangeAddToSelectionAndClearSelectionWorkDirectly) {
 TEST(ListView, MultiSelectionPaintsAllSelectedRowsWithoutCrashing) {
     auto* listView = new ListView();
     listView->setBounds(Rect(0, 0, 100, 200));
-    auto modelOwner = std::make_unique<StubRowModel>();
-    StubRowModel& model = *modelOwner;
+    auto& model = *new StubRowModel();
     model.rows = { "a", "b", "c", "d", "e" };
-    listView->setModel(std::move(modelOwner));
+    listView->setModel(&model);
     listView->selectRange(1u, 3u);
 
     BLImage image(100, 200, BL_FORMAT_PRGB32);
@@ -2556,10 +2700,9 @@ TEST(ListView, HoverHighlightIsEnabledByDefault) {
 TEST(ListView, MouseMoveTracksTheHoveredRowAndMouseLeftClearsIt) {
     auto* listView = new ListView();
     listView->setBounds(Rect(0, 0, 100, 200));
-    auto modelOwner = std::make_unique<StubRowModel>();
-    StubRowModel& model = *modelOwner;
+    auto& model = *new StubRowModel();
     model.rows = { "a", "b", "c", "d", "e" };
-    listView->setModel(std::move(modelOwner));
+    listView->setModel(&model);
 
     float row2Y = listView->getClientBounds().top() + 2.5f * listView->rowHeight();
     listView->onMouseMove(*listView, Point(10.0f, row2Y), 0, 0);
@@ -2578,10 +2721,9 @@ TEST(ListView, MouseMoveTracksTheHoveredRowAndMouseLeftClearsIt) {
 TEST(ListView, DisablingHoverHighlightClearsAnyCurrentlyHoveredRow) {
     auto* listView = new ListView();
     listView->setBounds(Rect(0, 0, 100, 200));
-    auto modelOwner = std::make_unique<StubRowModel>();
-    StubRowModel& model = *modelOwner;
+    auto& model = *new StubRowModel();
     model.rows = { "a", "b", "c", "d", "e" };
-    listView->setModel(std::move(modelOwner));
+    listView->setModel(&model);
 
     float row2Y = listView->getClientBounds().top() + 2.5f * listView->rowHeight();
     listView->onMouseMove(*listView, Point(10.0f, row2Y), 0, 0);
@@ -2603,10 +2745,9 @@ TEST(ListView, DisablingHoverHighlightClearsAnyCurrentlyHoveredRow) {
 TEST(ListView, SetKeyboardHighlightedIndexClampsAndIsIndependentOfHover) {
     auto* listView = new ListView();
     listView->setBounds(Rect(0, 0, 100, 200));
-    auto modelOwner = std::make_unique<StubRowModel>();
-    StubRowModel& model = *modelOwner;
+    auto& model = *new StubRowModel();
     model.rows = { "a", "b", "c", "d", "e" };
-    listView->setModel(std::move(modelOwner));
+    listView->setModel(&model);
 
     listView->setKeyboardHighlightedIndex(2u);
     ASSERT_TRUE(listView->keyboardHighlightedIndex().has_value());
@@ -2652,10 +2793,9 @@ void PressKey(ListView* listView, std::uint32_t VKeyCode, std::uint32_t keyMask)
 TEST(ListView, PlainArrowMovesAndReplacesSelection) {
     auto* listView = new ListView();
     listView->setBounds(Rect(0, 0, 100, 200));
-    auto modelOwner = std::make_unique<StubRowModel>();
-    StubRowModel& model = *modelOwner;
+    auto& model = *new StubRowModel();
     model.rows = { "a", "b", "c", "d", "e" };
-    listView->setModel(std::move(modelOwner));
+    listView->setModel(&model);
 
     listView->setSelectedIndex(1u);
     PressKey(listView, vkDownArrow, 0);
@@ -2673,10 +2813,9 @@ TEST(ListView, PlainArrowMovesAndReplacesSelection) {
 TEST(ListView, DownArrowClampsAtTheLastRow) {
     auto* listView = new ListView();
     listView->setBounds(Rect(0, 0, 100, 200));
-    auto modelOwner = std::make_unique<StubRowModel>();
-    StubRowModel& model = *modelOwner;
+    auto& model = *new StubRowModel();
     model.rows = { "a", "b", "c" };
-    listView->setModel(std::move(modelOwner));
+    listView->setModel(&model);
 
     listView->setSelectedIndex(2u);
     PressKey(listView, vkDownArrow, 0);
@@ -2689,10 +2828,9 @@ TEST(ListView, DownArrowClampsAtTheLastRow) {
 TEST(ListView, HomeAndEndJumpToTheFirstAndLastRow) {
     auto* listView = new ListView();
     listView->setBounds(Rect(0, 0, 100, 200));
-    auto modelOwner = std::make_unique<StubRowModel>();
-    StubRowModel& model = *modelOwner;
+    auto& model = *new StubRowModel();
     model.rows = { "a", "b", "c", "d", "e" };
-    listView->setModel(std::move(modelOwner));
+    listView->setModel(&model);
 
     listView->setSelectedIndex(2u);
     PressKey(listView, vkEnd, 0);
@@ -2708,10 +2846,9 @@ TEST(ListView, HomeAndEndJumpToTheFirstAndLastRow) {
 TEST(ListView, ShiftArrowExtendsFromTheAnchorAndKeepsExtending) {
     auto* listView = new ListView();
     listView->setBounds(Rect(0, 0, 100, 200));
-    auto modelOwner = std::make_unique<StubRowModel>();
-    StubRowModel& model = *modelOwner;
+    auto& model = *new StubRowModel();
     model.rows = { "a", "b", "c", "d", "e" };
-    listView->setModel(std::move(modelOwner));
+    listView->setModel(&model);
 
     ClickRow(listView, 1, 0);  // sets selectionAnchor_ to row 1, like a plain click
 
@@ -2730,10 +2867,9 @@ TEST(ListView, ShiftArrowExtendsFromTheAnchorAndKeepsExtending) {
 TEST(ListView, CtrlArrowMovesTheHighlightWithoutChangingSelection) {
     auto* listView = new ListView();
     listView->setBounds(Rect(0, 0, 100, 200));
-    auto modelOwner = std::make_unique<StubRowModel>();
-    StubRowModel& model = *modelOwner;
+    auto& model = *new StubRowModel();
     model.rows = { "a", "b", "c", "d", "e" };
-    listView->setModel(std::move(modelOwner));
+    listView->setModel(&model);
 
     listView->setSelectedIndex(1u);
     PressKey(listView, vkDownArrow, kmCtrl);
@@ -2750,10 +2886,9 @@ TEST(ListView, CtrlArrowMovesTheHighlightWithoutChangingSelection) {
 TEST(ListView, CtrlSpaceTogglesSelectionAtTheHighlightedRow) {
     auto* listView = new ListView();
     listView->setBounds(Rect(0, 0, 100, 200));
-    auto modelOwner = std::make_unique<StubRowModel>();
-    StubRowModel& model = *modelOwner;
+    auto& model = *new StubRowModel();
     model.rows = { "a", "b", "c", "d", "e" };
-    listView->setModel(std::move(modelOwner));
+    listView->setModel(&model);
 
     listView->setSelectedIndex(1u);
     PressKey(listView, vkDownArrow, kmCtrl);  // highlight -> row 2, selection still just {1}
@@ -2785,10 +2920,9 @@ TEST(ListView, PaintDoesNotCrashAndReusesASinglePooledItemAcrossRowsAndCalls) {
     auto* listView = new ListView();
     listView->setBounds(Rect(0, 0, 100, 60));
 
-    auto modelOwner = std::make_unique<StubRowModel>();
-    StubRowModel& model = *modelOwner;
+    auto& model = *new StubRowModel();
     model.rows = { "a", "b", "c", "d", "e" };
-    listView->setModel(std::move(modelOwner));
+    listView->setModel(&model);
     listView->setSelectedIndex(1u);
 
     ListItem* before = listView->controller().createItem(0);
@@ -2811,12 +2945,11 @@ TEST(ListView, WorksInsideAScrollViewSharingItsScrollbarInstead) {
     scrollView->setBounds(Rect(0, 0, 100, 60));
 
     auto* listView = new ListView();
-    auto modelOwner = std::make_unique<StubRowModel>();
-    StubRowModel& model = *modelOwner;
+    auto& model = *new StubRowModel();
     for (int i = 0; i < 50; ++i) {
         model.rows.push_back("row " + std::to_string(i));
     }
-    listView->setModel(std::move(modelOwner));
+    listView->setModel(&model);
     scrollView->addChild(listView);
 
     // No scrollbar of its own, and pinned to the (much smaller) viewport
@@ -2848,17 +2981,47 @@ TEST(ListView, WorksInsideAScrollViewSharingItsScrollbarInstead) {
 // scrolled the newly-selected row into view once it left the viewport.
 // ---------------------------------------------------------------------
 
+TEST(Controls, buttonHeightAndListRowHeightFollowTheFont) {
+    const Font font = FontManager::getSystemFont(SystemUIFont::Message);
+    EXPECT_FLOAT_EQ(font.lineHeight() + 2.0f * Font::kControlPadding, font.controlHeight());
+    EXPECT_GT(font.lineHeight(), 0.0f);
+
+    TestOwner owner;
+    auto& button = *owner.make<Button>();
+    auto& list = *owner.make<ListView>();
+    EXPECT_FLOAT_EQ(font.controlHeight(), button.desiredSize().height);
+    EXPECT_FLOAT_EQ(font.controlHeight(), list.rowHeight()) << "a button and a list row of one font are the same height";
+
+    auto& field = *owner.make<TextField>();
+    auto& dropDown = *owner.make<DropDownList>();
+    field.setDesiredSize(Size(170.0f, 28.0f));
+    EXPECT_FLOAT_EQ(font.controlHeight(), field.desiredSize().height) << "a text field is as tall as a button";
+    EXPECT_FLOAT_EQ(170.0f, field.desiredSize().width);
+    EXPECT_FLOAT_EQ(font.controlHeight(), dropDown.desiredSize().height) << "and so is a drop-down list";
+    auto& slider = *owner.make<Slider>();
+    auto& segments = *owner.make<SegmentedControl>();
+    EXPECT_FLOAT_EQ(font.controlHeight(), slider.desiredSize().height) << "a horizontal slider";
+    EXPECT_FLOAT_EQ(font.controlHeight(), segments.desiredSize().height) << "and a segmented control";
+
+    button.setDesiredSize(Size(90.0f, 31.0f));
+    EXPECT_FLOAT_EQ(90.0f, button.desiredSize().width) << "the width can be set";
+    EXPECT_FLOAT_EQ(font.controlHeight(), button.desiredSize().height) << "the height cannot: it is the font's";
+
+    Font larger = font;
+    larger.setSize(font.size() * 2.0f);
+    EXPECT_GT(larger.controlHeight(), font.controlHeight());
+}
+
 TEST(ListView, SelectingARowBelowTheViewportScrollsDownToRevealIt) {
     auto* scrollView = new ScrollView();
     scrollView->setBounds(Rect(0, 0, 100, 60));
 
     auto* listView = new ListView();
-    auto modelOwner = std::make_unique<StubRowModel>();
-    StubRowModel& model = *modelOwner;
+    auto& model = *new StubRowModel();
     for (int i = 0; i < 50; ++i) {
         model.rows.push_back("row " + std::to_string(i));
     }
-    listView->setModel(std::move(modelOwner));
+    listView->setModel(&model);
     scrollView->addChild(listView);
 
     BLImage image(100, 60, BL_FORMAT_PRGB32);
@@ -2884,9 +3047,9 @@ TEST(ListView, SelectingARowBelowTheViewportScrollsDownToRevealIt) {
     EXPECT_LE(rowBottom, value + pageSize + 0.01f);
     // Pinned exact value, not just the tolerant bounds above: with the
     // full 60px viewport height (no phantom horizontal bar stealing 16px
-    // for a fallback thickness), row 40 (top=800, bottom=820) must land
-    // scrolled so its bottom is flush with the viewport bottom.
-    EXPECT_FLOAT_EQ(value, 760.0f);
+    // for a fallback thickness), row 40 must land scrolled so its bottom
+    // is flush with the viewport bottom.
+    EXPECT_FLOAT_EQ(value, 41.0f * listView->rowHeight() - 60.0f);
 
     scrollView->destroy();
     delete scrollView;
@@ -2905,12 +3068,11 @@ TEST(ListView, ManuallyScrollingAwayFromASelectedRowIsNotForciblyUndoneByTheNext
     scrollView->setBounds(Rect(0, 0, 100, 60));
 
     auto* listView = new ListView();
-    auto modelOwner = std::make_unique<StubRowModel>();
-    StubRowModel& model = *modelOwner;
+    auto& model = *new StubRowModel();
     for (int i = 0; i < 50; ++i) {
         model.rows.push_back("row " + std::to_string(i));
     }
-    listView->setModel(std::move(modelOwner));
+    listView->setModel(&model);
     scrollView->addChild(listView);
 
     BLImage image(100, 60, BL_FORMAT_PRGB32);
@@ -2919,7 +3081,7 @@ TEST(ListView, ManuallyScrollingAwayFromASelectedRowIsNotForciblyUndoneByTheNext
 
     listView->setSelectedIndex(40u);
     listView->paint(ctx);
-    ASSERT_FLOAT_EQ(scrollView->vBar()->value(), 760.0f) << "test assumption: paint() scrolled to reveal row 40, same as the sibling test above";
+    ASSERT_FLOAT_EQ(scrollView->vBar()->value(), 41.0f * listView->rowHeight() - 60.0f) << "test assumption: paint() scrolled to reveal row 40, same as the sibling test above";
 
     // Simulates the user dragging the scrollbar thumb back to the top,
     // away from the still-selected row 40 - same handleVBarValueChanged()
@@ -2946,13 +3108,12 @@ TEST(ListView, SelectingARowBelowTheViewportRepaintsItInTheSamePaintCall) {
 
     auto* listView = new ListView();
     auto* spyController = new SpyListController();
-    listView->setController(std::unique_ptr<ListController>(spyController));
-    auto modelOwner = std::make_unique<StubRowModel>();
-    StubRowModel& model = *modelOwner;
+    listView->setController(spyController);
+    auto& model = *new StubRowModel();
     for (int i = 0; i < 50; ++i) {
         model.rows.push_back("row " + std::to_string(i));
     }
-    listView->setModel(std::move(modelOwner));
+    listView->setModel(&model);
     scrollView->addChild(listView);
 
     BLImage image(100, 60, BL_FORMAT_PRGB32);
@@ -2983,12 +3144,11 @@ TEST(ListView, SelectingARowAboveTheViewportScrollsUpToRevealIt) {
     scrollView->setBounds(Rect(0, 0, 100, 60));
 
     auto* listView = new ListView();
-    auto modelOwner = std::make_unique<StubRowModel>();
-    StubRowModel& model = *modelOwner;
+    auto& model = *new StubRowModel();
     for (int i = 0; i < 50; ++i) {
         model.rows.push_back("row " + std::to_string(i));
     }
-    listView->setModel(std::move(modelOwner));
+    listView->setModel(&model);
     scrollView->addChild(listView);
 
     BLImage image(100, 60, BL_FORMAT_PRGB32);
@@ -3022,12 +3182,11 @@ TEST(ListView, HomeAndEndKeysScrollTheHostingScrollViewToo) {
     scrollView->setBounds(Rect(0, 0, 100, 60));
 
     auto* listView = new ListView();
-    auto modelOwner = std::make_unique<StubRowModel>();
-    StubRowModel& model = *modelOwner;
+    auto& model = *new StubRowModel();
     for (int i = 0; i < 50; ++i) {
         model.rows.push_back("row " + std::to_string(i));
     }
-    listView->setModel(std::move(modelOwner));
+    listView->setModel(&model);
     scrollView->addChild(listView);
 
     BLImage image(100, 60, BL_FORMAT_PRGB32);
@@ -3067,12 +3226,11 @@ TEST(ListView, HomeAfterRepeatedDownArrowsScrollsAllTheWayBackToTheTop) {
     scrollView->setBounds(Rect(0, 0, 100, 60));
 
     auto* listView = new ListView();
-    auto modelOwner = std::make_unique<StubRowModel>();
-    StubRowModel& model = *modelOwner;
+    auto& model = *new StubRowModel();
     for (int i = 0; i < 50; ++i) {
         model.rows.push_back("row " + std::to_string(i));
     }
-    listView->setModel(std::move(modelOwner));
+    listView->setModel(&model);
     scrollView->addChild(listView);
 
     BLImage image(100, 60, BL_FORMAT_PRGB32);
@@ -3155,9 +3313,8 @@ TEST(TreeView, DefaultConstructedHasZeroVisibleRowsAndNoSelection) {
 TEST(TreeView, ContentSizeReflectsOnlyCurrentlyVisibleRows) {
     auto* treeView = new TreeView();
     treeView->setBounds(Rect(0, 0, 100, 200));
-    auto modelOwner = std::make_unique<StubTreeRowModel>();
-    StubTreeRowModel& model = *modelOwner;
-    treeView->setModel(std::move(modelOwner));
+    auto& model = *new StubTreeRowModel();
+    treeView->setModel(&model);
 
     // Collapsed: just the 2 root children.
     Size collapsedSize = treeView->contentSize();
@@ -3174,9 +3331,8 @@ TEST(TreeView, ContentSizeReflectsOnlyCurrentlyVisibleRows) {
 TEST(TreeView, ClickingTheGlyphTogglesExpandWithoutSelecting) {
     auto* treeView = new TreeView();
     treeView->setBounds(Rect(0, 0, 100, 200));
-    auto modelOwner = std::make_unique<StubTreeRowModel>();
-    StubTreeRowModel& model = *modelOwner;
-    treeView->setModel(std::move(modelOwner));
+    auto& model = *new StubTreeRowModel();
+    treeView->setModel(&model);
 
     EXPECT_FALSE(treeView->controller().isExpanded({ 0u }));
 
@@ -3194,9 +3350,8 @@ TEST(TreeView, ClickingTheGlyphTogglesExpandWithoutSelecting) {
 TEST(TreeView, ClickingTheLabelSelectsWithoutTogglingExpand) {
     auto* treeView = new TreeView();
     treeView->setBounds(Rect(0, 0, 100, 200));
-    auto modelOwner = std::make_unique<StubTreeRowModel>();
-    StubTreeRowModel& model = *modelOwner;
-    treeView->setModel(std::move(modelOwner));
+    auto& model = *new StubTreeRowModel();
+    treeView->setModel(&model);
 
     // Well to the right of the glyph - the row's own label text.
     ClickTreeRow(treeView, 0, 50.0f, 0);
@@ -3212,9 +3367,8 @@ TEST(TreeView, ClickingTheLabelSelectsWithoutTogglingExpand) {
 TEST(TreeView, CtrlClickTogglesSelectionAcrossRows) {
     auto* treeView = new TreeView();
     treeView->setBounds(Rect(0, 0, 100, 200));
-    auto modelOwner = std::make_unique<StubTreeRowModel>();
-    StubTreeRowModel& model = *modelOwner;
-    treeView->setModel(std::move(modelOwner));
+    auto& model = *new StubTreeRowModel();
+    treeView->setModel(&model);
 
     ClickTreeRow(treeView, 0, 50.0f, 0);        // select {0}
     ClickTreeRow(treeView, 1, 50.0f, kmCtrl);   // add {1}
@@ -3228,9 +3382,8 @@ TEST(TreeView, CtrlClickTogglesSelectionAcrossRows) {
 TEST(TreeView, ShiftClickSelectsARangeAcrossExpandedRows) {
     auto* treeView = new TreeView();
     treeView->setBounds(Rect(0, 0, 100, 200));
-    auto modelOwner = std::make_unique<StubTreeRowModel>();
-    StubTreeRowModel& model = *modelOwner;
-    treeView->setModel(std::move(modelOwner));
+    auto& model = *new StubTreeRowModel();
+    treeView->setModel(&model);
     treeView->controller().setExpanded({ 0u }, true);  // visible: {0}, {0,0}, {0,1}, {1}
 
     ClickTreeRow(treeView, 0, 50.0f, 0);         // anchor at visible row 0 ({0})
@@ -3262,9 +3415,8 @@ void PressTreeKey(TreeView* treeView, std::uint32_t VKeyCode, std::uint32_t keyM
 TEST(TreeView, PlainArrowMovesAndReplacesSelectionAcrossVisibleRows) {
     auto* treeView = new TreeView();
     treeView->setBounds(Rect(0, 0, 100, 200));
-    auto modelOwner = std::make_unique<StubTreeRowModel>();
-    StubTreeRowModel& model = *modelOwner;
-    treeView->setModel(std::move(modelOwner));  // collapsed: visible {0}, {1}
+    auto& model = *new StubTreeRowModel();
+    treeView->setModel(&model);  // collapsed: visible {0}, {1}
 
     treeView->setSelectedPath(std::vector<std::size_t>{ 0u });
     PressTreeKey(treeView, vkDownArrow, 0);
@@ -3282,9 +3434,8 @@ TEST(TreeView, PlainArrowMovesAndReplacesSelectionAcrossVisibleRows) {
 TEST(TreeView, RightArrowExpandsFirstThenMovesToTheFirstChildOnASecondPress) {
     auto* treeView = new TreeView();
     treeView->setBounds(Rect(0, 0, 100, 200));
-    auto modelOwner = std::make_unique<StubTreeRowModel>();
-    StubTreeRowModel& model = *modelOwner;
-    treeView->setModel(std::move(modelOwner));
+    auto& model = *new StubTreeRowModel();
+    treeView->setModel(&model);
 
     treeView->setSelectedPath(std::vector<std::size_t>{ 0u });
 
@@ -3303,9 +3454,8 @@ TEST(TreeView, RightArrowExpandsFirstThenMovesToTheFirstChildOnASecondPress) {
 TEST(TreeView, LeftArrowCollapsesFirstThenMovesToTheParentOnASecondPress) {
     auto* treeView = new TreeView();
     treeView->setBounds(Rect(0, 0, 100, 200));
-    auto modelOwner = std::make_unique<StubTreeRowModel>();
-    StubTreeRowModel& model = *modelOwner;
-    treeView->setModel(std::move(modelOwner));
+    auto& model = *new StubTreeRowModel();
+    treeView->setModel(&model);
     treeView->controller().setExpanded({ 0u }, true);
 
     // A leaf (path {0,0} has no children of its own) - Left goes straight
@@ -3332,9 +3482,8 @@ TEST(TreeView, LeftArrowCollapsesFirstThenMovesToTheParentOnASecondPress) {
 TEST(TreeView, ShiftArrowExtendsSelectionAcrossVisibleRows) {
     auto* treeView = new TreeView();
     treeView->setBounds(Rect(0, 0, 100, 200));
-    auto modelOwner = std::make_unique<StubTreeRowModel>();
-    StubTreeRowModel& model = *modelOwner;
-    treeView->setModel(std::move(modelOwner));
+    auto& model = *new StubTreeRowModel();
+    treeView->setModel(&model);
     treeView->controller().setExpanded({ 0u }, true);  // visible: {0}, {0,0}, {0,1}, {1}
 
     ClickTreeRow(treeView, 0, 50.0f, 0);  // anchor at visible row 0 ({0})
@@ -3352,9 +3501,8 @@ TEST(TreeView, ShiftArrowExtendsSelectionAcrossVisibleRows) {
 TEST(TreeView, CtrlArrowMovesTheHighlightWithoutChangingSelection) {
     auto* treeView = new TreeView();
     treeView->setBounds(Rect(0, 0, 100, 200));
-    auto modelOwner = std::make_unique<StubTreeRowModel>();
-    StubTreeRowModel& model = *modelOwner;
-    treeView->setModel(std::move(modelOwner));  // collapsed: visible {0}, {1}
+    auto& model = *new StubTreeRowModel();
+    treeView->setModel(&model);  // collapsed: visible {0}, {1}
 
     treeView->setSelectedPath(std::vector<std::size_t>{ 0u });
     PressTreeKey(treeView, vkDownArrow, kmCtrl);
@@ -3371,9 +3519,8 @@ TEST(TreeView, CtrlArrowMovesTheHighlightWithoutChangingSelection) {
 TEST(TreeView, CtrlSpaceTogglesSelectionAtTheHighlightedRow) {
     auto* treeView = new TreeView();
     treeView->setBounds(Rect(0, 0, 100, 200));
-    auto modelOwner = std::make_unique<StubTreeRowModel>();
-    StubTreeRowModel& model = *modelOwner;
-    treeView->setModel(std::move(modelOwner));
+    auto& model = *new StubTreeRowModel();
+    treeView->setModel(&model);
 
     treeView->setSelectedPath(std::vector<std::size_t>{ 0u });
     PressTreeKey(treeView, vkDownArrow, kmCtrl);  // highlight -> {1}, selection still just {0}
@@ -3402,9 +3549,8 @@ TEST(TreeView, HoverHighlightIsEnabledByDefaultAndTracksMouseMove) {
     treeView->setBounds(Rect(0, 0, 100, 200));
     EXPECT_TRUE(treeView->hoverHighlightEnabled());
 
-    auto modelOwner = std::make_unique<StubTreeRowModel>();
-    StubTreeRowModel& model = *modelOwner;
-    treeView->setModel(std::move(modelOwner));
+    auto& model = *new StubTreeRowModel();
+    treeView->setModel(&model);
 
     float row1Y = treeView->getClientBounds().top() + 1.5f * treeView->rowHeight();
     treeView->onMouseMove(*treeView, Point(50.0f, row1Y), 0, 0);
@@ -3423,9 +3569,8 @@ TEST(TreeView, HoverHighlightIsEnabledByDefaultAndTracksMouseMove) {
 TEST(TreeView, PaintDoesNotCrashAndReusesASinglePooledItem) {
     auto* treeView = new TreeView();
     treeView->setBounds(Rect(0, 0, 100, 200));
-    auto modelOwner = std::make_unique<StubTreeRowModel>();
-    StubTreeRowModel& model = *modelOwner;
-    treeView->setModel(std::move(modelOwner));
+    auto& model = *new StubTreeRowModel();
+    treeView->setModel(&model);
     treeView->controller().setExpanded({ 0u }, true);
     treeView->setSelectedPath(std::vector<std::size_t>{ 0u, 1u });
 
@@ -3447,9 +3592,8 @@ TEST(TreeView, PaintDoesNotCrashAndReusesASinglePooledItem) {
 TEST(TreeView, RectForPathIsNulloptWhenNotCurrentlyVisible) {
     auto* treeView = new TreeView();
     treeView->setBounds(Rect(0, 0, 100, 200));
-    auto modelOwner = std::make_unique<StubTreeRowModel>();
-    StubTreeRowModel& model = *modelOwner;
-    treeView->setModel(std::move(modelOwner));
+    auto& model = *new StubTreeRowModel();
+    treeView->setModel(&model);
 
     // {0}'s own children are collapsed away by default.
     EXPECT_FALSE(treeView->rectForPath({ 0u, 0u }).has_value());
@@ -3463,9 +3607,8 @@ TEST(TreeView, RectForPathIsNulloptWhenNotCurrentlyVisible) {
 TEST(TreeView, RectForPathMatchesTheOnScreenRowWithNoScroll) {
     auto* treeView = new TreeView();
     treeView->setBounds(Rect(0, 0, 100, 200));
-    auto modelOwner = std::make_unique<StubTreeRowModel>();
-    StubTreeRowModel& model = *modelOwner;
-    treeView->setModel(std::move(modelOwner));
+    auto& model = *new StubTreeRowModel();
+    treeView->setModel(&model);
 
     std::optional<Rect> rect = treeView->rectForPath({ 1u });
     ASSERT_TRUE(rect.has_value());
@@ -3482,9 +3625,8 @@ TEST(TreeView, RectForPathMatchesTheOnScreenRowWithNoScroll) {
 TEST(TreeView, RectForPathAccountsForTheCurrentScrollOffset) {
     auto* treeView = new TreeView();
     treeView->setBounds(Rect(0, 0, 100, 200));
-    auto modelOwner = std::make_unique<StubTreeRowModel>();
-    StubTreeRowModel& model = *modelOwner;
-    treeView->setModel(std::move(modelOwner));
+    auto& model = *new StubTreeRowModel();
+    treeView->setModel(&model);
     treeView->controller().setExpanded({ 0u }, true);  // visible: {0}, {0,0}, {0,1}, {1}
 
     treeView->onScrollOffsetChanged(*treeView, Point(0.0f, treeView->rowHeight()));
@@ -3504,9 +3646,8 @@ TEST(TreeView, WorksInsideAScrollViewSharingItsScrollbarInstead) {
     scrollView->setBounds(Rect(0, 0, 100, 60));
 
     auto* treeView = new TreeView();
-    auto modelOwner = std::make_unique<StubTreeRowModel>();
-    StubTreeRowModel& model = *modelOwner;
-    treeView->setModel(std::move(modelOwner));
+    auto& model = *new StubTreeRowModel();
+    treeView->setModel(&model);
     treeView->controller().setExpanded({ 0u }, true);
     scrollView->addChild(treeView);
 
@@ -3554,10 +3695,9 @@ TEST(DropDownList, DefaultConstructedHasNoSelectionAndIsNotOpen) {
 TEST(DropDownList, SetModelWiresTheControllerAndClearsAnOutOfRangeSelection) {
     auto* dropDown = new DropDownList();
 
-    auto modelOwner = std::make_unique<StubRowModel>();
-    StubRowModel& model = *modelOwner;
+    auto& model = *new StubRowModel();
     model.rows = { "a", "b", "c" };
-    dropDown->setModel(std::move(modelOwner));
+    dropDown->setModel(&model);
     EXPECT_EQ(dropDown->model(), &model);
 
     dropDown->setSelectedIndex(2u);
@@ -3567,10 +3707,9 @@ TEST(DropDownList, SetModelWiresTheControllerAndClearsAnOutOfRangeSelection) {
     // clears the now-invalid selection - same reasoning
     // TreeController::setModel() already has for expandedPaths_ referring
     // to a path that no longer exists.
-    auto smallerModelOwner = std::make_unique<StubRowModel>();
-    StubRowModel& smallerModel = *smallerModelOwner;
+    auto& smallerModel = *new StubRowModel();
     smallerModel.rows = { "only one" };
-    dropDown->setModel(std::move(smallerModelOwner));
+    dropDown->setModel(&smallerModel);
     EXPECT_FALSE(dropDown->selectedIndex().has_value());
 
     dropDown->destroy();
@@ -3621,10 +3760,9 @@ TEST(DropDownList, ClickingTheButtonWithNoLiveWindowIsASafeNoOp) {
     auto* dropDown = new TestableDropDownList();
     dropDown->setBounds(Rect(0, 0, 200, 24));
 
-    auto modelOwner = std::make_unique<StubRowModel>();
-    StubRowModel& model = *modelOwner;
+    auto& model = *new StubRowModel();
     model.rows = { "a", "b", "c" };
-    dropDown->setModel(std::move(modelOwner));
+    dropDown->setModel(&model);
 
     Point insideButton(dropDown->buttonRect().left() + 2.0f, 12.0f);
     dropDown->onMouseDown(*dropDown, insideButton, 0, 0);
@@ -3641,10 +3779,9 @@ TEST(DropDownList, ClickingOutsideTheButtonDoesNotOpenIt) {
     auto* dropDown = new DropDownList();
     dropDown->setBounds(Rect(0, 0, 200, 24));
 
-    auto modelOwner = std::make_unique<StubRowModel>();
-    StubRowModel& model = *modelOwner;
+    auto& model = *new StubRowModel();
     model.rows = { "a", "b", "c" };
-    dropDown->setModel(std::move(modelOwner));
+    dropDown->setModel(&model);
 
     Point outsideButton(4.0f, 12.0f);
     dropDown->onMouseDown(*dropDown, outsideButton, 0, 0);
@@ -3660,10 +3797,9 @@ TEST(DropDownList, DisabledDropDownIgnoresButtonClicks) {
     dropDown->setBounds(Rect(0, 0, 200, 24));
     dropDown->setEnabled(false);
 
-    auto modelOwner = std::make_unique<StubRowModel>();
-    StubRowModel& model = *modelOwner;
+    auto& model = *new StubRowModel();
     model.rows = { "a", "b", "c" };
-    dropDown->setModel(std::move(modelOwner));
+    dropDown->setModel(&model);
 
     Point insideButton(dropDown->buttonRect().left() + 2.0f, 12.0f);
     dropDown->onMouseDown(*dropDown, insideButton, 0, 0);
@@ -3685,10 +3821,9 @@ TEST(DropDownList, PaintDoesNotCrashWithOrWithoutASelection) {
     // glyph without crashing.
     dropDown->paint(ctx);
 
-    auto modelOwner = std::make_unique<StubRowModel>();
-    StubRowModel& model = *modelOwner;
+    auto& model = *new StubRowModel();
     model.rows = { "a", "b", "c" };
-    dropDown->setModel(std::move(modelOwner));
+    dropDown->setModel(&model);
     dropDown->setSelectedIndex(1u);
     dropDown->paint(ctx);
 
@@ -3703,10 +3838,9 @@ TEST(DropDownList, PaintDoesNotCrashWithOrWithoutASelection) {
 
 TEST(DropDownList, DownArrowWithNoSelectionSelectsTheFirstItem) {
     auto* dropDown = new DropDownList();
-    auto modelOwner = std::make_unique<StubRowModel>();
-    StubRowModel& model = *modelOwner;
+    auto& model = *new StubRowModel();
     model.rows = { "a", "b", "c" };
-    dropDown->setModel(std::move(modelOwner));
+    dropDown->setModel(&model);
 
     dropDown->onKeyDown(*dropDown, 0, 0, 0, vkDownArrow);
 
@@ -3719,10 +3853,9 @@ TEST(DropDownList, DownArrowWithNoSelectionSelectsTheFirstItem) {
 
 TEST(DropDownList, DownArrowAdvancesAndClampsAtTheLastItem) {
     auto* dropDown = new DropDownList();
-    auto modelOwner = std::make_unique<StubRowModel>();
-    StubRowModel& model = *modelOwner;
+    auto& model = *new StubRowModel();
     model.rows = { "a", "b", "c" };
-    dropDown->setModel(std::move(modelOwner));
+    dropDown->setModel(&model);
     dropDown->setSelectedIndex(1u);
 
     dropDown->onKeyDown(*dropDown, 0, 0, 0, vkDownArrow);
@@ -3740,10 +3873,9 @@ TEST(DropDownList, DownArrowAdvancesAndClampsAtTheLastItem) {
 
 TEST(DropDownList, UpArrowRetreatsAndClampsAtTheFirstItem) {
     auto* dropDown = new DropDownList();
-    auto modelOwner = std::make_unique<StubRowModel>();
-    StubRowModel& model = *modelOwner;
+    auto& model = *new StubRowModel();
     model.rows = { "a", "b", "c" };
-    dropDown->setModel(std::move(modelOwner));
+    dropDown->setModel(&model);
     dropDown->setSelectedIndex(1u);
 
     dropDown->onKeyDown(*dropDown, 0, 0, 0, vkUpArrow);
@@ -3771,10 +3903,9 @@ TEST(DropDownList, ArrowKeysAreIgnoredWithNoModel) {
 
 TEST(DropDownList, ArrowKeysAreIgnoredWhileDisabled) {
     auto* dropDown = new DropDownList();
-    auto modelOwner = std::make_unique<StubRowModel>();
-    StubRowModel& model = *modelOwner;
+    auto& model = *new StubRowModel();
     model.rows = { "a", "b", "c" };
-    dropDown->setModel(std::move(modelOwner));
+    dropDown->setModel(&model);
     dropDown->setEnabled(false);
 
     dropDown->onKeyDown(*dropDown, 0, 0, 0, vkDownArrow);
@@ -3848,89 +3979,152 @@ TEST(Label, ExplicitSetTextColorAlwaysWinsOverAnOverride) {
     delete label;
 }
 
-// ---- Shared controllers (ListView / TreeView / DropDownList) ----
-// One controller can back several views over the same data; a view that dies must not leave the
-// controller holding a dangling onDataChanged subscriber.
+// ---- Controller ownership (ListView / TreeView / TableView / DropDownList) ----
+// A view owns the controller it is given unless something already owns it; an owned controller can back several views
+// over the same data, and a view that dies must not leave it holding a dangling onDataChanged subscriber.
 
-TEST(ListView, ASharedControllerOutlivingAViewLeavesNoDanglingSubscriber) {
-    auto modelOwner = std::make_unique<StubRowModel>();
-    StubRowModel& model = *modelOwner;
+TEST(ListView, OwnsItsDefaultControllerAndFreesItWhenReplaced) {
+    auto* view = new ListView();
+    Watched<ListController> original(&view->controller());
+    EXPECT_EQ(original->owner(), view);
+    auto* replacement = new ListController();
+
+    view->setController(replacement);
+
+    EXPECT_FALSE(original);
+    EXPECT_EQ(replacement->owner(), view);
+    Watched<ListController> adopted(replacement);
+    view->free();
+    EXPECT_FALSE(adopted) << "freeing the view frees the controller it adopted";
+}
+
+TEST(ListView, AControllerOwnedElsewhereIsSharedAndOutlivesTheViews) {
+    auto* holder = new Component();
+    auto* controller = holder->createOwned<ListController>();
+    auto& model = *new StubRowModel();
     model.rows = { "a", "b" };
-    auto controller = std::make_shared<ListController>();
-    controller->setModel(std::move(modelOwner));
+    controller->setModel(&model);
+    Watched<ListController> watched(controller);
 
     auto* first = new ListView();
     first->setController(controller);
     auto* second = new ListView();
     second->setController(controller);
-    EXPECT_EQ(first->sharedController(), second->sharedController());
+    EXPECT_EQ(&first->controller(), &second->controller());
+    EXPECT_EQ(controller->owner(), holder);
 
-    first->destroy();
-    delete first;
-    model.onChanged(model);  // controller fires onDataChanged; only `second` may still hear it
+    first->free();
+    ASSERT_TRUE(watched);
+    model.onChanged(model);  // the controller fires onDataChanged; only `second` may still hear it
 
-    second->destroy();
-    delete second;
+    second->free();
+    ASSERT_TRUE(watched);
     model.onChanged(model);  // and nobody at all now
-    SUCCEED();
+    holder->free();
+    EXPECT_FALSE(watched);
 }
 
-TEST(ListView, SwappingControllersUnsubscribesFromTheOldOne) {
-    auto modelOwner = std::make_unique<StubRowModel>();
-    StubRowModel& model = *modelOwner;
+TEST(ListView, SwappingAwayFromAControllerOwnedElsewhereLeavesItAndUnsubscribes) {
+    auto* holder = new Component();
+    auto* oldController = holder->createOwned<ListController>();
+    auto& model = *new StubRowModel();
     model.rows = { "a" };
-    auto oldController = std::make_shared<ListController>();
-    oldController->setModel(std::move(modelOwner));
+    oldController->setModel(&model);
+    Watched<ListController> watched(oldController);
 
     auto* view = new ListView();
     view->setController(oldController);
-    view->setController(std::make_shared<ListController>());
+    view->setController(new ListController());
+
+    ASSERT_TRUE(watched) << "a view frees only a controller it owned";
+    view->free();
+    model.onChanged(model);  // oldController must not call into the freed view
+    holder->free();
+}
+
+TEST(ListView, ADeletedViewWithAnAdoptedControllerLeavesNothingBehind) {
+    auto* view = new ListView();
+    auto* controller = new ListController();
+    view->setController(controller);
+    Watched<ListController> watched(controller);
 
     view->destroy();
     delete view;
-    model.onChanged(model);  // oldController must not call into the deleted view
-    SUCCEED();
+
+    EXPECT_FALSE(watched);
 }
 
-TEST(TreeView, ASharedControllerOutlivingAViewLeavesNoDanglingSubscriber) {
-    auto modelOwner = std::make_unique<StubTreeRowModel>();
-    StubTreeRowModel& model = *modelOwner;
-    auto controller = std::make_shared<TreeController>();
-    controller->setModel(std::move(modelOwner));
+TEST(TreeView, AControllerOwnedElsewhereOutlivingAViewLeavesNoDanglingSubscriber) {
+    auto* holder = new Component();
+    auto* controller = holder->createOwned<TreeController>();
+    auto& model = *new StubTreeRowModel();
+    controller->setModel(&model);
 
     auto* view = new TreeView();
+    Watched<TreeController> original(&view->controller());
     view->setController(controller);
-    EXPECT_EQ(view->sharedController(), controller);
+    EXPECT_EQ(&view->controller(), controller);
+    EXPECT_FALSE(original);
+    EXPECT_EQ(controller->owner(), holder);
 
-    view->destroy();
-    delete view;
+    view->free();
     model.onChanged(model);
-    SUCCEED();
+    holder->free();
 }
 
-TEST(DropDownList, SetControllerSharesItAndClampsAnOutOfRangeSelection) {
-    auto threeRowsOwner = std::make_unique<StubRowModel>();
-    StubRowModel& threeRows = *threeRowsOwner;
+TEST(TableView, OwnsAnAdoptedControllerAndFreesTheOneItReplaces) {
+    auto* view = new TableView();
+    Watched<TableController> original(&view->controller());
+    auto* replacement = new TableController();
+
+    view->setController(replacement);
+
+    EXPECT_FALSE(original);
+    EXPECT_EQ(replacement->owner(), view);
+    EXPECT_THROW(view->setController(nullptr), std::runtime_error);
+    Watched<TableController> adopted(replacement);
+    view->free();
+    EXPECT_FALSE(adopted);
+}
+
+TEST(DropDownList, SetControllerAdoptsItAndClampsAnOutOfRangeSelection) {
+    auto& threeRows = *new StubRowModel();
     threeRows.rows = { "a", "b", "c" };
-    auto oneRowOwner = std::make_unique<StubRowModel>();
-    StubRowModel& oneRow = *oneRowOwner;
+    auto& oneRow = *new StubRowModel();
     oneRow.rows = { "only" };
 
     auto* dropDown = new DropDownList();
-    dropDown->setModel(std::move(threeRowsOwner));
+    dropDown->setModel(&threeRows);
     dropDown->setSelectedIndex(2);
+    Watched<ListController> original(&dropDown->controller());
 
-    auto controller = std::make_shared<ListController>();
-    controller->setModel(std::move(oneRowOwner));
+    auto* controller = new ListController();
+    controller->setModel(&oneRow);
     dropDown->setController(controller);
 
-    EXPECT_EQ(dropDown->sharedController(), controller);
-    EXPECT_EQ(&dropDown->controller(), controller.get());
+    EXPECT_FALSE(original);
+    EXPECT_EQ(controller->owner(), dropDown);
+    EXPECT_EQ(&dropDown->controller(), controller);
     EXPECT_EQ(dropDown->model(), &oneRow);
     EXPECT_FALSE(dropDown->selectedIndex().has_value());  // index 2 no longer exists
 
-    dropDown->destroy();
-    delete dropDown;
+    Watched<ListController> adopted(controller);
+    dropDown->free();
+    EXPECT_FALSE(adopted);
+}
+
+TEST(DropDownList, AControllerOwnedElsewhereIsOnlyUsed) {
+    auto* holder = new Component();
+    auto* controller = holder->createOwned<ListController>();
+    Watched<ListController> watched(controller);
+
+    auto* dropDown = new DropDownList();
+    dropDown->setController(controller);
+    EXPECT_EQ(controller->owner(), holder);
+    dropDown->free();
+
+    EXPECT_TRUE(watched);
+    holder->free();
 }
 
 TEST(Slider, ItsThumbIsAnInternalNonSelectablePart) {
@@ -4003,7 +4197,8 @@ namespace {
 
 // Color runs (e.g. syntax highlighting) recolor ranges of the text; plain black text has no red.
 TEST(TextControl, ColorRunsRecolorTheirRangeOfTheText) {
-    TextControl textControl;
+    TestOwner owner;
+    auto& textControl = *owner.make<TextControl>();
     textControl.setBounds(Rect(0, 0, 300, 40));
     textControl.setText(L"WWWWWW plain");
     textControl.setTextColor(Color(0.0f, 0.0f, 0.0f, 1.0f));
@@ -4036,7 +4231,8 @@ namespace {
 // control width, not just the text's own extent (see highlightsCurrentLine()'s own comment on why
 // that distinction is the whole point of this being a dedicated draw call).
 TEST(TextControl, HighlightsCurrentLineTintsTheFullLineWidthPastTheTextItself) {
-    TextControl textControl;
+    TestOwner owner;
+    auto& textControl = *owner.make<TextControl>();
     textControl.setBounds(Rect(0, 0, 300, 40));
     textControl.setText(L"ab");
     textControl.caret().setPosition(text::TextPosition(0));
@@ -4045,25 +4241,23 @@ TEST(TextControl, HighlightsCurrentLineTintsTheFullLineWidthPastTheTextItself) {
     textControl.setHighlightsCurrentLine(true);
     const std::uint32_t after = pixelAt(textControl, 300, 40, 250, 10);
     EXPECT_NE(before, after);
-
-    textControl.destroy();
 }
 
 TEST(TextControl, HighlightsCurrentLineIsOffByDefault) {
-    TextControl textControl;
+    TestOwner owner;
+    auto& textControl = *owner.make<TextControl>();
     textControl.setBounds(Rect(0, 0, 300, 40));
     textControl.setText(L"ab");
     textControl.caret().setPosition(text::TextPosition(0));
     EXPECT_FALSE(textControl.highlightsCurrentLine());
-
-    textControl.destroy();
 }
 
 // A double-click word-select (a common real case) is still, deliberately, "on this line" - an
 // earlier version of this suppressed the tint for any active selection at all, on an assumption
 // about matching VS/VS Code that turned out to be wrong in practice; keep it through a selection.
 TEST(TextControl, HighlightsCurrentLineStaysThroughAnActiveSelection) {
-    TextControl textControl;
+    TestOwner owner;
+    auto& textControl = *owner.make<TextControl>();
     textControl.setBounds(Rect(0, 0, 300, 40));
     textControl.setText(L"ab");
     textControl.caret().setPosition(text::TextPosition(0));
@@ -4073,12 +4267,11 @@ TEST(TextControl, HighlightsCurrentLineStaysThroughAnActiveSelection) {
     textControl.selection().setRange(text::TextRange(0, 1));
     const std::uint32_t withSelectionOn = pixelAt(textControl, 300, 40, 250, 10);
     EXPECT_NE(before, withSelectionOn) << "still tinted with an active selection, not suppressed";
-
-    textControl.destroy();
 }
 
 TEST(TextControl, ColorRunsPastTheEndOfTheTextAreIgnored) {
-    TextControl textControl;
+    TestOwner owner;
+    auto& textControl = *owner.make<TextControl>();
     textControl.setBounds(Rect(0, 0, 300, 40));
     textControl.setText(L"abc");
     textControl.setColorRuns({ text::TextColorRun{ 2, 50, Color(1.0f, 0.0f, 0.0f, 1.0f) },
@@ -4125,7 +4318,8 @@ namespace {
 }
 
 TEST(TextControlDecorations, NoneMeansNothingColoredIsDrawn) {
-    TextControl textControl;
+    TestOwner owner;
+    auto& textControl = *owner.make<TextControl>();
     decoratedText(textControl);
     for (int channel = 0; channel < 3; ++channel) {
         EXPECT_EQ(colorPixels(textControl, channel), 0u) << channel;
@@ -4138,7 +4332,8 @@ TEST(TextControlDecorations, EachKindDrawsInItsColor) {
         { Kind::Squiggle, 0 }, { Kind::Underline, 0 }, { Kind::Box, 2 }, { Kind::RoundBox, 2 }, { Kind::Background, 1 },
     };
     for (const auto& testCase : cases) {
-        TextControl textControl;
+        TestOwner owner;
+        auto& textControl = *owner.make<TextControl>();
         decoratedText(textControl);
         text::TextDecoration decoration;
         decoration.start = 6;   // "beta"
@@ -4152,7 +4347,8 @@ TEST(TextControlDecorations, EachKindDrawsInItsColor) {
 }
 
 TEST(TextControlDecorations, ARangePastTheEndIsClampedNotDropped) {
-    TextControl textControl;
+    TestOwner owner;
+    auto& textControl = *owner.make<TextControl>();
     decoratedText(textControl);
     text::TextDecoration decoration;
     decoration.start = 11;   // "gamma" and far beyond
@@ -4164,7 +4360,8 @@ TEST(TextControlDecorations, ARangePastTheEndIsClampedNotDropped) {
 }
 
 TEST(TextControlLineAnnotations, AMessageIsDrawnAfterItsLineInItsColor) {
-    TextControl textControl;
+    TestOwner owner;
+    auto& textControl = *owner.make<TextControl>();
     decoratedText(textControl);
     text::LineAnnotation annotation;
     annotation.offset = 3;   // anywhere on the line
@@ -4175,7 +4372,8 @@ TEST(TextControlLineAnnotations, AMessageIsDrawnAfterItsLineInItsColor) {
 }
 
 TEST(TextControlLineAnnotations, AnnotationAtFindsTheMessageNotTheCodeBesideIt) {
-    TextControl textControl;
+    TestOwner owner;
+    auto& textControl = *owner.make<TextControl>();
     decoratedText(textControl);
     text::LineAnnotation annotation;
     annotation.offset = 3;
@@ -4195,7 +4393,8 @@ TEST(TextControlLineAnnotations, AnnotationAtFindsTheMessageNotTheCodeBesideIt) 
 }
 
 TEST(TextControlLineAnnotations, WithNoMessageAndNoTintNothingColoredIsDrawn) {
-    TextControl textControl;
+    TestOwner owner;
+    auto& textControl = *owner.make<TextControl>();
     decoratedText(textControl);
     text::LineAnnotation annotation;
     annotation.offset = 3;
@@ -4207,7 +4406,8 @@ TEST(TextControlLineAnnotations, WithNoMessageAndNoTintNothingColoredIsDrawn) {
 }
 
 TEST(TextControlLineAnnotations, ATintFillsTheWholeLineNotJustItsText) {
-    TextControl textControl;
+    TestOwner owner;
+    auto& textControl = *owner.make<TextControl>();
     decoratedText(textControl);   // "alpha beta gamma" in a 300px-wide control
     text::LineAnnotation annotation;
     annotation.offset = 3;
@@ -4218,7 +4418,8 @@ TEST(TextControlLineAnnotations, ATintFillsTheWholeLineNotJustItsText) {
 }
 
 TEST(TextControlLineAnnotations, TwoOnOneLineDrawOneTint) {
-    TextControl textControl;
+    TestOwner owner;
+    auto& textControl = *owner.make<TextControl>();
     decoratedText(textControl);
     text::LineAnnotation first;
     first.offset = 3;
@@ -4233,7 +4434,8 @@ TEST(TextControlLineAnnotations, TwoOnOneLineDrawOneTint) {
 }
 
 TEST(TextControlLineAnnotations, AnnotationsMoveWithEditsBeforeThem) {
-    TextControl textControl;
+    TestOwner owner;
+    auto& textControl = *owner.make<TextControl>();
     decoratedText(textControl);
     text::LineAnnotation annotation;
     annotation.offset = 6;
@@ -4291,7 +4493,8 @@ namespace {
 }
 
 TEST(TextControlWordWrap, WrappingIsTheDefaultAndTheContentIsNeverWiderThanTheView) {
-    TextControl textControl;
+    TestOwner owner;
+    auto& textControl = *owner.make<TextControl>();
     textControl.setBounds(Rect(0, 0, 100, 40));
     textControl.setText(kLongLine);
 
@@ -4301,7 +4504,8 @@ TEST(TextControlWordWrap, WrappingIsTheDefaultAndTheContentIsNeverWiderThanTheVi
 }
 
 TEST(TextControlWordWrap, WithWrappingOffTheContentIsAsWideAsTheLongestLine) {
-    TextControl textControl;
+    TestOwner owner;
+    auto& textControl = *owner.make<TextControl>();
     textControl.setBounds(Rect(0, 0, 100, 40));
     textControl.setText(kLongLine);
     textControl.setWordWrap(false);
@@ -4312,7 +4516,8 @@ TEST(TextControlWordWrap, WithWrappingOffTheContentIsAsWideAsTheLongestLine) {
 }
 
 TEST(TextControlWordWrap, ShortTextWithWrappingOffIsNeverNarrowerThanTheView) {
-    TextControl textControl;
+    TestOwner owner;
+    auto& textControl = *owner.make<TextControl>();
     textControl.setBounds(Rect(0, 0, 300, 40));
     textControl.setText(L"abc");
     textControl.setWordWrap(false);
@@ -4321,7 +4526,8 @@ TEST(TextControlWordWrap, ShortTextWithWrappingOffIsNeverNarrowerThanTheView) {
 }
 
 TEST(TextControlWordWrap, TheTextIsDrawnShiftedBySidewaysScrolling) {
-    TextControl textControl;
+    TestOwner owner;
+    auto& textControl = *owner.make<TextControl>();
     textControl.setBounds(Rect(0, 0, 300, 40));
     textControl.setText(kLongLine);
     textControl.setTextColor(Color(0.0f, 0.0f, 0.0f, 1.0f));
@@ -4353,7 +4559,8 @@ TEST(TextControlWordWrap, TheTextIsDrawnShiftedBySidewaysScrolling) {
 }
 
 TEST(TextControlWordWrap, WrappedTextIgnoresASidewaysOffset) {
-    TextControl textControl;
+    TestOwner owner;
+    auto& textControl = *owner.make<TextControl>();
     textControl.setBounds(Rect(0, 0, 300, 40));
     textControl.setText(kLongLine);
     textControl.onScrollOffsetChanged(textControl, Point(60.0f, 0.0f));
@@ -4362,7 +4569,8 @@ TEST(TextControlWordWrap, WrappedTextIgnoresASidewaysOffset) {
 }
 
 TEST(TextControlWordWrap, TurningWrappingBackOnClearsTheSidewaysScroll) {
-    TextControl textControl;
+    TestOwner owner;
+    auto& textControl = *owner.make<TextControl>();
     textControl.setBounds(Rect(0, 0, 300, 40));
     textControl.setText(kLongLine);
     textControl.setWordWrap(false);
@@ -4415,14 +4623,15 @@ namespace {
 }
 
 TEST(TextControlFontRuns, BoldWidensTheTextAndMovesTheCaretPositionsAfterIt) {
-    TextControl plain;
+    TestOwner owner;
+    auto& plain = *owner.make<TextControl>();
     styledText(plain, L"mmmmmm x");
     plain.controller().ensureLayoutUpToDate();
     Point plainX;
     float height = 0.0f;
     plain.controller().layoutEngine().hitTestPosition(text::TextPosition(7), plainX, height);
 
-    TextControl bold;
+    auto& bold = *owner.make<TextControl>();
     styledText(bold, L"mmmmmm x");
     text::TextFontRun run;
     run.start = 0;
@@ -4438,7 +4647,8 @@ TEST(TextControlFontRuns, BoldWidensTheTextAndMovesTheCaretPositionsAfterIt) {
 
 // The point of one shared layout: what's drawn is what's hit-tested.
 TEST(TextControlFontRuns, TheDrawnBoldTextEndsWhereItsHitTestRectEnds) {
-    TextControl textControl;
+    TestOwner owner;
+    auto& textControl = *owner.make<TextControl>();
     styledText(textControl, L"mmmmmmmm");
     text::TextFontRun run;
     run.start = 0;
@@ -4455,9 +4665,10 @@ TEST(TextControlFontRuns, TheDrawnBoldTextEndsWhereItsHitTestRectEnds) {
 }
 
 TEST(TextControlFontRuns, UnderlineAddsInkBelowTheText) {
-    TextControl plain;
+    TestOwner owner;
+    auto& plain = *owner.make<TextControl>();
     styledText(plain, L"abc abc abc");
-    TextControl underlined;
+    auto& underlined = *owner.make<TextControl>();
     styledText(underlined, L"abc abc abc");
     text::TextFontRun run;
     run.start = 0;
@@ -4470,9 +4681,10 @@ TEST(TextControlFontRuns, UnderlineAddsInkBelowTheText) {
 }
 
 TEST(TextControlFontRuns, ItalicChangesTheDrawnGlyphs) {
-    TextControl plain;
+    TestOwner owner;
+    auto& plain = *owner.make<TextControl>();
     styledText(plain, L"lllllll");
-    TextControl italic;
+    auto& italic = *owner.make<TextControl>();
     styledText(italic, L"lllllll");
     text::TextFontRun run;
     run.start = 0;
@@ -4487,8 +4699,9 @@ TEST(TextControlFontRuns, ItalicChangesTheDrawnGlyphs) {
 #include "newui/textstyle.h"
 
 namespace {
-    std::shared_ptr<TextStyleSheet> sampleSheet(const Color& keywordColor) {
-        auto sheet = std::make_shared<TextStyleSheet>();
+    // Made unowned when owner is null.
+    TextStyleSheet* sampleSheet(const Color& keywordColor, TestOwner* owner = nullptr) {
+        auto* sheet = owner != nullptr ? owner->make<TextStyleSheet>() : new TextStyleSheet();
         auto* keyword = new TextStyle("keyword");
         keyword->setBold(true);
         keyword->setColor(keywordColor);
@@ -4506,7 +4719,8 @@ namespace {
 }
 
 TEST(TextStyles, ExpandTurnsEachStyleIntoRunsAndDecorations) {
-    auto sheet = sampleSheet(Color(0.0f, 0.0f, 1.0f, 1.0f));
+    TestOwner owner;
+    auto* sheet = sampleSheet(Color(0.0f, 0.0f, 1.0f, 1.0f), &owner);
     text::ExpandedTextStyles out = text::expandTextStyles(*sheet, {
         { 0, 4, "keyword" }, { 5, 6, "comment" }, { 12, 3, "error" }, { 16, 2, "noSuchStyle" } });
 
@@ -4526,7 +4740,8 @@ TEST(TextStyles, ExpandTurnsEachStyleIntoRunsAndDecorations) {
 }
 
 TEST(TextStyles, ARangesAnnotationBecomesALineAnnotationInTheStylesColor) {
-    auto sheet = sampleSheet(Color(0.0f, 0.0f, 1.0f, 1.0f));
+    TestOwner owner;
+    auto* sheet = sampleSheet(Color(0.0f, 0.0f, 1.0f, 1.0f), &owner);
     text::TextStyleRange range;
     range.start = 12;
     range.length = 3;
@@ -4542,7 +4757,8 @@ TEST(TextStyles, ARangesAnnotationBecomesALineAnnotationInTheStylesColor) {
 }
 
 TEST(TextStyles, AStyleWithALineBackgroundTintsItsLineEvenWithoutAMessage) {
-    auto sheet = sampleSheet(Color(0.0f, 0.0f, 1.0f, 1.0f));
+    TestOwner owner;
+    auto* sheet = sampleSheet(Color(0.0f, 0.0f, 1.0f, 1.0f), &owner);
     sheet->style("error")->setLineBackgroundColor(Color(1.0f, 0.0f, 0.0f, 0.2f));
     text::ExpandedTextStyles out = text::expandTextStyles(*sheet, { { 12, 3, "error" }, { 0, 4, "keyword" } });
 
@@ -4552,7 +4768,8 @@ TEST(TextStyles, AStyleWithALineBackgroundTintsItsLineEvenWithoutAMessage) {
 }
 
 TEST(TextStyles, ATextControlStylesItsRangesAndRestylesWhenTheSheetChanges) {
-    TextControl textControl;
+    TestOwner owner;
+    auto& textControl = *owner.make<TextControl>();
     textControl.setBounds(Rect(0, 0, 300, 40));
     textControl.setText(L"auto x = 1; // note");
     textControl.setStyledRanges({ { 0, 4, "keyword" }, { 12, 7, "comment" } });
@@ -4569,18 +4786,18 @@ TEST(TextStyles, ATextControlStylesItsRangesAndRestylesWhenTheSheetChanges) {
 }
 
 TEST(TextStyles, AStyleFontSizeChangesTheLayout) {
-    auto sheet = std::make_shared<TextStyleSheet>();
-    auto* big = new TextStyle("big");
+    TestOwner owner;
+    auto* sheet = owner.make<TextStyleSheet>();
+    auto* big = sheet->addStyle(new TextStyle("big"));
     big->setFontSize(36.0f);
-    sheet->addStyle(big);
 
-    TextControl plain;
+    auto& plain = *owner.make<TextControl>();
     plain.setBounds(Rect(0, 0, 400, 80));
     plain.setText(L"small BIG");
     plain.controller().ensureLayoutUpToDate();
     const std::vector<Rect> plainRects = plain.controller().layoutEngine().hitTestRange(text::TextRange(6, 3));
 
-    TextControl styled;
+    auto& styled = *owner.make<TextControl>();
     styled.setBounds(Rect(0, 0, 400, 80));
     styled.setText(L"small BIG");
     styled.setStyleSheet(sheet);
@@ -4594,15 +4811,20 @@ TEST(TextStyles, AStyleFontSizeChangesTheLayout) {
 }
 
 TEST(TextStyles, AStyleSheetSurvivesSaveAndLoad) {
-    auto sheet = sampleSheet(Color(0.0f, 0.0f, 1.0f, 1.0f));
+    TestOwner owner;
+    auto* sheet = sampleSheet(Color(0.0f, 0.0f, 1.0f, 1.0f), &owner);
     sheet->setName("lightTheme");
     reflection::ObjectWriter writer;
-    writer.write(sheet.get());
+    writer.write(sheet);
 
     reflection::ObjectReader reader;
     ASSERT_FALSE(json5::from_string(json5::to_string(writer.doc), reader.doc));
-    std::unique_ptr<TextStyleSheet> loaded(reader.readNew<TextStyleSheet>());
+    TextStyleSheet* loaded = reader.readNew<TextStyleSheet>();
     ASSERT_NE(loaded, nullptr);
+    owner.component().addComponent(loaded);
+    for (TextStyle* style : loaded->styles()) {
+        EXPECT_EQ(style->owner(), loaded);
+    }
     EXPECT_EQ(loaded->name(), "lightTheme");
     ASSERT_EQ(loaded->styles().size(), 3u);
     TextStyle* keyword = loaded->style("keyword");
@@ -4613,6 +4835,94 @@ TEST(TextStyles, AStyleSheetSurvivesSaveAndLoad) {
     ASSERT_NE(error, nullptr);
     EXPECT_EQ(error->decoration(), text::TextDecorationKind::Squiggle);
     EXPECT_TRUE(loaded->style("comment")->isItalic());
+}
+
+TEST(TextStyles, ASheetOwnsItsStyles) {
+    TestOwner owner;
+    auto* sheet = owner.make<TextStyleSheet>();
+    auto* style = new TextStyle("keyword");
+
+    EXPECT_EQ(sheet->addStyle(style), style);
+    EXPECT_EQ(style->owner(), sheet);
+    EXPECT_EQ(sheet->addStyle(style), style) << "adding it again changes nothing";
+    EXPECT_EQ(sheet->styles().size(), 1u);
+}
+
+TEST(TextStyles, RemovingAStyleGivesItUp) {
+    TestOwner owner;
+    auto* sheet = owner.make<TextStyleSheet>();
+    auto* style = sheet->addStyle(new TextStyle("keyword"));
+
+    sheet->removeStyle(style);
+
+    EXPECT_TRUE(sheet->styles().empty());
+    EXPECT_EQ(style->owner(), nullptr);
+    owner.component().addComponent(style);
+}
+
+TEST(TextStyles, AFreedStyleLeavesItsSheet) {
+    TestOwner owner;
+    auto* sheet = owner.make<TextStyleSheet>();
+    auto* style = sheet->addStyle(new TextStyle("keyword"));
+    sheet->addStyle(new TextStyle("comment"));
+
+    style->free();
+
+    ASSERT_EQ(sheet->styles().size(), 1u);
+    EXPECT_EQ(sheet->style("keyword"), nullptr);
+    EXPECT_NE(sheet->style("comment"), nullptr);
+}
+
+TEST(TextStyles, FreeingASheetFreesItsStyles) {
+    Watched<TextStyle> style;
+    {
+        TestOwner owner;
+        auto* sheet = owner.make<TextStyleSheet>();
+        style = sheet->addStyle(new TextStyle("keyword"));
+    }
+    EXPECT_FALSE(style);
+}
+
+TEST(TextStyles, ATextControlAdoptsAnUnownedSheetAndFreesItWhenReplaced) {
+    TestOwner owner;
+    auto& textControl = *owner.make<TextControl>();
+    Watched<TextStyleSheet> first(sampleSheet(Color(0.0f, 0.0f, 1.0f, 1.0f)));
+
+    textControl.setStyleSheet(first.get());
+    EXPECT_EQ(first->owner(), &textControl);
+
+    textControl.setStyleSheet(sampleSheet(Color(0.0f, 0.5f, 0.0f, 1.0f)));
+    EXPECT_FALSE(first);
+}
+
+TEST(TextStyles, ATextControlOnlyUsesASheetOwnedElsewhere) {
+    TestOwner owner;
+    auto* shared = sampleSheet(Color(0.0f, 0.0f, 1.0f, 1.0f), &owner);
+    Watched<TextStyleSheet> watched(shared);
+    {
+        TestOwner controls;
+        auto& one = *controls.make<TextControl>();
+        auto& two = *controls.make<TextControl>();
+        one.setStyleSheet(shared);
+        two.setStyleSheet(shared);
+        EXPECT_EQ(shared->owner(), &owner.component());
+
+        one.setStyleSheet(nullptr);
+        EXPECT_TRUE(watched) << "a sheet the control does not own is not freed when replaced";
+        EXPECT_EQ(two.styleSheet(), shared);
+    }
+    EXPECT_TRUE(watched) << "nor when the controls go";
+}
+
+TEST(TextStyles, ATextControlForgetsItsSheetWhenItIsTakenAway) {
+    TestOwner owner;
+    auto& textControl = *owner.make<TextControl>();
+    auto* sheet = sampleSheet(Color(0.0f, 0.0f, 1.0f, 1.0f));
+    textControl.setStyleSheet(sheet);
+
+    owner.component().addComponent(sheet);
+
+    EXPECT_EQ(textControl.styleSheet(), nullptr);
 }
 
 namespace {
@@ -4644,7 +4954,8 @@ namespace {
 }
 
 TEST(TextFieldPlaceholder, ShowsWhileEmptyAndIsNeverPartOfTheText) {
-    TextField field;
+    TestOwner owner;
+    auto& field = *owner.make<TextField>();
     field.setBounds(Rect(0, 0, 200, 30));
     field.controller().caret().stop();
     const std::size_t blank = inkIn(renderField(field));
@@ -4657,7 +4968,8 @@ TEST(TextFieldPlaceholder, ShowsWhileEmptyAndIsNeverPartOfTheText) {
 }
 
 TEST(TextFieldPlaceholder, TextReplacesItAndClearingBringsItBack) {
-    TextField field;
+    TestOwner owner;
+    auto& field = *owner.make<TextField>();
     field.setBounds(Rect(0, 0, 200, 30));
     field.setPlaceholder("Search");
     const std::vector<std::uint32_t> empty = renderField(field);
@@ -4684,7 +4996,8 @@ TEST(TextFieldPlaceholder, IsAReflectedProperty) {
 
 // What a status bar listens to: the caret moving, the selection changing, overwrite mode flipping.
 TEST(TextController, EditStateChangesAreReported) {
-    TextControl control;
+    TestOwner owner;
+    auto& control = *owner.make<TextControl>();
     control.setText(L"hello\nworld");
     int changes = 0;
     control.controller().onEditStateChanged.add([&changes](TextController&) {

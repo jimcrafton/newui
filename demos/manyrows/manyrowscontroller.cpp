@@ -35,10 +35,26 @@ namespace manyrows {
 
     ManyRowsController::ManyRowsController(ManyRowsDocument& document, newui::Frame& frame)
         : document_(document), frame_(frame) {
-        document_.onModifiedChanged += [this](newui::Document&) {
+        connect(document_.onModifiedChanged, [this](newui::Document&) {
             onStateChanged(*this);
             return newui::SyncReturn::Handled;
-        };
+        });
+    }
+
+    void ManyRowsController::beforeDestruction() {
+        newui::RunLoop::current().cancelPosts(this);
+        busyTimer_ = newui::RunLoop::kInvalidTimerHandle;
+        dropLoader();   // the staging table is owned by this and goes next, so the worker must be done with it
+        saver_.reset();
+        newui::DocumentController::beforeDestruction();
+    }
+
+    void ManyRowsController::dropLoader() {
+        loader_.reset();   // cancels and joins the worker (quick: it checks every 256 KB / 1,024 rows)
+        if (staging_ != nullptr) {
+            staging_->free();
+            staging_ = nullptr;
+        }
     }
 
     bool ManyRowsController::refuseWhileLoading() {
@@ -97,7 +113,8 @@ namespace manyrows {
             return false;
         }
         sheetAsked_ = false;
-        loader_ = std::make_unique<ManyRowsLoader>(chosen);
+        staging_ = createOwned<ManyRowsModel>(0);
+        loader_ = std::make_unique<ManyRowsLoader>(chosen, *staging_);
         onStatus(*this, "Loading " + busyFileName() + "...");
         onBusyStarted(*this);
         startTimer();
@@ -105,7 +122,7 @@ namespace manyrows {
     }
 
     void ManyRowsController::startTimer() {
-        busyTimer_ = newui::RunLoop::current().postDelayed(std::chrono::milliseconds(50), [this]() { return pollBusy(); });
+        busyTimer_ = newui::RunLoop::current().postDelayed(this, std::chrono::milliseconds(50), [this]() { return pollBusy(); });
     }
 
     bool ManyRowsController::pollBusy() {
@@ -164,6 +181,8 @@ namespace manyrows {
                 onStatus(*this, "Load of " + name + " cancelled");
                 break;
         }
+        loader.reset();
+        dropLoader();
         onBusyFinished(*this);
         onStateChanged(*this);
     }
@@ -212,8 +231,8 @@ namespace manyrows {
             busyTimer_ = newui::RunLoop::kInvalidTimerHandle;
         }
         const bool saving = isSaving();
-        loader_.reset();   // cancels and joins the worker (quick: it checks every 256 KB / 1,024 rows)
-        saver_.reset();    // ... and deletes its temporary file
+        dropLoader();
+        saver_.reset();    // cancels, joins and deletes its temporary file
         onStatus(*this, saving ? "Save cancelled" : "Load cancelled");
         onBusyFinished(*this);
         onStateChanged(*this);

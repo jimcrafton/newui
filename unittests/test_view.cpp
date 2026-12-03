@@ -4,6 +4,8 @@
 
 #include <gtest/gtest.h>
 
+#include "testowner.h"
+
 namespace {
 
 // Delegate::FunctionPtr is a plain function pointer (no capturing lambdas),
@@ -699,7 +701,8 @@ TEST(SetParent, RefusesToCreateACycle) {
 }
 
 TEST(SetParent, RefusesOnARootView) {
-    newui::RootView root(nullptr, newui::Rect(0, 0, 100, 100), "root");
+    TestOwner owner;
+    auto& root = *owner.make<newui::RootView>(nullptr, newui::Rect(0, 0, 100, 100), "root");
     auto* container = new newui::SubView();
 
     EXPECT_FALSE(root.setParent(container));

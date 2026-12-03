@@ -9,6 +9,8 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <future>
+#include <memory>
 #include <mutex>
 #include <thread>
 #include <vector>
@@ -78,6 +80,86 @@ TEST(RunLoopPostCall, StopsAtFirstError) {
 
     EXPECT_TRUE(asyncReturn.result().error());
     EXPECT_EQ(g_secondCallCount, 0);
+
+    runLoop.quit();
+    loopThread.join();
+}
+
+namespace {
+
+// Runs `whileQueued` while the loop is held, so a call posted inside it has not started yet.
+template<typename F>
+void withLoopHeld(newui::RunLoop& runLoop, F whileQueued) {
+    std::promise<void> release;
+    std::shared_future<void> released = release.get_future().share();
+    runLoop.post([released]() { released.wait(); });
+    whileQueued();
+    release.set_value();
+}
+
+newui::Delegate<int>::Callback countCalls(std::atomic<int>& count) {
+    return [&count](int&) {
+        ++count;
+        return newui::SyncReturn::Handled;
+    };
+}
+
+}  // namespace
+
+TEST(RunLoopPostCall, AListenerRemovedWhileTheCallIsQueuedIsNotCalled) {
+    auto [runLoopPtr, loopThread] = newui::RunLoop::runThreaded();
+    newui::RunLoop& runLoop = *runLoopPtr;
+    runLoop.waitForStart();
+
+    std::atomic<int> removed{0};
+    std::atomic<int> kept{0};
+    newui::Delegate<int> delegate;
+    newui::Connection connection = delegate.add(countCalls(removed));
+    delegate.add(countCalls(kept));
+
+    int sender = 0;
+    newui::AsyncReturn asyncReturn;
+    withLoopHeld(runLoop, [&]() {
+        asyncReturn = delegate.postCall(runLoop, &sender);
+        connection.disconnect();
+    });
+
+    ASSERT_TRUE(asyncReturn.waitFor(std::chrono::seconds(5)));
+    EXPECT_EQ(removed, 0);
+    EXPECT_EQ(kept, 1);
+
+    runLoop.quit();
+    loopThread.join();
+}
+
+TEST(RunLoopPostCall, ASenderThatHoldsItsDelegateWithdrawsTheCallsQueuedOnItBeforeItGoes) {
+    auto [runLoopPtr, loopThread] = newui::RunLoop::runThreaded();
+    newui::RunLoop& runLoop = *runLoopPtr;
+    runLoop.waitForStart();
+
+    struct Sender {
+        explicit Sender(newui::RunLoop& loop) : loop_(loop) {}
+        ~Sender() { loop_.cancelPosts(this); }
+        newui::RunLoop& loop_;
+        newui::Delegate<Sender> onDone;
+    };
+    std::atomic<int> count{0};
+    auto sender = std::make_unique<Sender>(runLoop);
+    sender->onDone.add([&count](Sender&) {
+        ++count;
+        return newui::SyncReturn::Handled;
+    });
+
+    newui::AsyncReturn withdrawn;
+    std::promise<void> drained;
+    withLoopHeld(runLoop, [&]() {
+        runLoop.post([&]() { sender.reset(); });
+        withdrawn = sender->onDone.postCall(runLoop, sender.get());
+        runLoop.post([&]() { drained.set_value(); });
+    });
+    ASSERT_EQ(drained.get_future().wait_for(std::chrono::seconds(5)), std::future_status::ready);
+    EXPECT_FALSE(withdrawn.isDone()) << "withdrawn, never run";
+    EXPECT_EQ(count, 0);
 
     runLoop.quit();
     loopThread.join();

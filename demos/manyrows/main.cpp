@@ -56,35 +56,40 @@ int main(int argc, char** argv) {
         }
     }
 
-    newui::Frame frame;
+    // The application owns the frame, the frame its root view, the root view the window controller. app.run() frees them
+    // before it returns; every way out that skips run() calls freeFrames().
     newui::Application& app = newui::Application::instance();
     app.setName("manyrows");
-    app.setFrame(&frame);
+    newui::Frame* frame = app.createFrame<newui::Frame>();
+    app.setFrame(frame);
 
-    frame.setName("manyrows");
-    if (!newui::Bundle::instance().loadFrame(frame)) {
+    frame->setName("manyrows");
+    if (!newui::Bundle::instance().loadFrame(*frame)) {
         std::printf("manyrows: could not load Resources/manyrows.newui\n");
+        app.freeFrames();
         return 1;
     }
 
+    manyrows::ManyRowsWindow* window = nullptr;
     try {
-        manyrows::ManyRowsWindow window(frame);   // must outlive app.run(): the views call back into it
-
-        if (checkOnly) {
-            frame.rootView().updateLayout();
-            dumpTree(frame.rootView(), 0, checkDepth);
-            std::printf("model: %zu rows x %zu columns; %s = \"%s\"\n", window.table().controller().rowCount(),
-                window.table().controller().columnCount(), manyrows::SpreadsheetEditor::cellName(999999, 9).c_str(),
-                window.model().cellText(999999, 9).c_str());
-            return 0;
-        }
-        if (!startupPath.empty()) {
-            window.openOnStart(startupPath);
-        }
-        app.run();
+        window = frame->rootView().createOwned<manyrows::ManyRowsWindow>(*frame);
     } catch (const std::exception& e) {
         std::printf("manyrows: %s\n", e.what());
+        app.freeFrames();
         return 1;
     }
+    if (checkOnly) {
+        frame->rootView().updateLayout();
+        dumpTree(frame->rootView(), 0, checkDepth);
+        std::printf("model: %zu rows x %zu columns; %s = \"%s\"\n", window->table().controller().rowCount(),
+            window->table().controller().columnCount(), manyrows::SpreadsheetEditor::cellName(999999, 9).c_str(),
+            window->model().cellText(999999, 9).c_str());
+        app.freeFrames();
+        return 0;
+    }
+    if (!startupPath.empty()) {
+        window->openOnStart(startupPath);
+    }
+    app.run();
     return 0;
 }

@@ -7,6 +7,8 @@
 
 #include <gtest/gtest.h>
 
+#include "testowner.h"
+
 namespace {
     // A pixel is "painted" if any of its 4 PRGB32 bytes is nonzero - true
     // regardless of channel order, since a premultiplied-alpha-0 pixel also
@@ -129,14 +131,15 @@ TEST(RootViewProxy, LoadingADocumentWithNoCornerRadiusKeyDoesNotResetAPreSetValu
     // would then silently reset it back to 0 (a loaded file has no
     // "cornerRadius" key at all), clobbering whatever a hosting FrameProxy
     // had set beforehand. See setCornerRadius()'s own comment.
-    newui::RootViewProxy blank;  // a document with none of this instance's own state
+    TestOwner owner;
+    auto& blank = *owner.make<newui::RootViewProxy>();  // a document with none of this instance's own state
     ObjectWriter writer;
     writer.write(&blank);
     ObjectReader reader;
     json5::error err = json5::from_string(json5::to_string(writer.doc), reader.doc);
     ASSERT_FALSE(err);
 
-    newui::RootViewProxy proxy;
+    auto& proxy = *owner.make<newui::RootViewProxy>();
     proxy.setCornerRadius(8.0f);
 
     reader.read(&proxy);

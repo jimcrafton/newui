@@ -44,31 +44,31 @@ namespace sketch {
         delete_ = dynamic_cast<newui::ToolbarButton*>(root_.findView("deleteArtboardButton"));
 
         if (combo_ != nullptr) {
-            combo_->onSelectionChanged += [this](newui::DropDownList&) {
+            connect(combo_->onSelectionChanged, [this](newui::DropDownList&) {
                 if (!updating_ && combo_->selectedIndex().has_value()) {
                     document_.setActiveArtboard(*combo_->selectedIndex());
                 }
                 return newui::SyncReturn::Handled;
-            };
+            });
         }
         if (add_ != nullptr) {
-            add_->onClick += [this](newui::Control&) {
+            connect(add_->onClick, [this](newui::Control&) {
                 document_.addArtboardBesideLast();
                 return newui::SyncReturn::Handled;
-            };
+            });
         }
         if (delete_ != nullptr) {
-            delete_->onClick += [this](newui::Control&) {
+            connect(delete_->onClick, [this](newui::Control&) {
                 document_.deleteArtboard(document_.activeArtboard());
                 return newui::SyncReturn::Handled;
-            };
+            });
         }
         auto bind = [this](newui::TextField* field, double Artboard::*member) {
             if (field != nullptr) {
-                field->onReturnPressed += [this, field, member](newui::TextField&) {
+                connect(field->onReturnPressed, [this, field, member](newui::TextField&) {
                     applyField(field, member);
                     return newui::SyncReturn::Handled;
-                };
+                });
             }
         };
         bind(x_, &Artboard::x);
@@ -76,12 +76,12 @@ namespace sketch {
         bind(width_, &Artboard::width);
         bind(height_, &Artboard::height);
         if (name_ != nullptr) {
-            name_->onReturnPressed += [this](newui::TextField&) {
+            connect(name_->onReturnPressed, [this](newui::TextField&) {
                 applyName();
                 return newui::SyncReturn::Handled;
-            };
+            });
         }
-        document_.onChanged += [this](SketchDocument&) { refresh(); return newui::SyncReturn::Handled; };
+        connect(document_.onChanged, [this](SketchDocument&) { refresh(); return newui::SyncReturn::Handled; });
         refresh();
     }
 
@@ -95,9 +95,9 @@ namespace sketch {
             }
             if (names != names_) {
                 names_ = names;
-                auto model = std::make_unique<newui::StringListModel>();
+                auto* model = new newui::StringListModel();
                 model->items() = names_;
-                combo_->setModel(std::move(model));
+                combo_->setModel(model);
             }
             std::optional<std::size_t> index = document_.activeArtboard();
             if (combo_->selectedIndex() != index) {

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cmath>
 #include <string>
 
 #include <blend2d/blend2d.h>
@@ -97,6 +98,25 @@ namespace newui {
             return blFont_;
         }
 
+        // Vertical space around the text of a button, a field or a list row: every control's height is this font's line plus it on both
+        // sides, so heights follow the font and the controls of one font are all the same size.
+        static constexpr float kControlPadding = 4.0f;
+
+        // ascent + descent of the resolved font, rounded up to whole pixels; 0 if the font does not resolve.
+        float lineHeight() const {
+            const BLFont* font = blFont();
+            if (font == nullptr) {
+                return 0.0f;
+            }
+            const BLFontMetrics& fm = font->metrics();
+            return float(std::ceil(fm.ascent + fm.descent));
+        }
+
+        // The height of a button, a text field or a list row set in this font.
+        float controlHeight() const {
+            return lineHeight() + 2.0f * kControlPadding;
+        }
+
         // Shapes text against blFont() (BLGlyphBuffer::set_utf8_text() +
         // BLFont::shape() + BLFont::get_text_metrics()) and returns its
         // advance width plus this font's own ascent/descent - a
@@ -136,5 +156,17 @@ namespace newui {
         mutable BLFont* blFont_ = nullptr;
         mutable bool dirty_ = true;
     };
+
+    // The origin of a run of text (its baseline start, as BLContext::fill_utf8_text() takes it) moved to the nearest whole device
+    // pixel. Blend2D draws glyphs from unhinted outlines, so a baseline that falls between two pixel rows smears every horizontal
+    // stroke over both; centred text almost always lands there. Measured in device pixels through the context's whole transform,
+    // because views are painted at their (often fractional) bounds. Left as it is when the context scales or rotates.
+    inline BLPoint pixelSnappedText(const BLContext& ctx, const BLPoint& origin) {
+        const BLMatrix2D& transform = ctx.final_transform();
+        if (transform.type() > BL_TRANSFORM_TYPE_TRANSLATE) {
+            return origin;
+        }
+        return BLPoint(std::round(origin.x + transform.m20) - transform.m20, std::round(origin.y + transform.m21) - transform.m21);
+    }
 
 }

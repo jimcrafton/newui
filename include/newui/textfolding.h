@@ -24,6 +24,7 @@ namespace newui {
     class TextFoldingController : public TextController {
     public:
         explicit TextFoldingController(Control& owner);
+        ~TextFoldingController() override;
 
         // The mark column: a strip left of the line numbers that shows the marks below and reports
         // clicks on it. Off by default (the gutter is then as it was).
@@ -33,7 +34,7 @@ namespace newui {
         const std::vector<GutterMark>& gutterMarks() const { return marks_; }
         // Replaces the marks. Not moved by edits - the host re-sets them when its lines change.
         //@reflect ignore=true
-        void setGutterMarks(std::vector<GutterMark> marks);
+        //void setGutterMarks(std::vector<GutterMark> marks);
         // Fires with the 0-based text line when the mark column is clicked.
         typedef Delegate<TextFoldingController, std::size_t> MarginClickedDelegate;
         MarginClickedDelegate onMarginClicked;
@@ -91,6 +92,9 @@ namespace newui {
         GutterColumns gutterColumns() const;
         void drawMarks(BLContext& ctx, std::size_t textLine, float columnLeft, float top, float baseline, float descent) const;
 
+        // To the attached model, which may be shared; moved on each modelAttached().
+        Connection afterCharConnection_;
+        Connection afterRangeConnection_;
         std::vector<text::TextFold> folds_;
         std::vector<GutterMark> marks_;
         bool markColumnVisible_ = false;
@@ -125,7 +129,7 @@ namespace newui {
         //@reflect ignore=true
         const std::vector<GutterMark>& gutterMarks() const;
         //@reflect ignore=true
-        void setGutterMarks(std::vector<GutterMark> marks);
+        //void setGutterMarks(std::vector<GutterMark> marks);
         // (The click event is foldingController()->onMarginClicked.)
 
         // TextControl's, then the placeholders' boxes and the gutter.

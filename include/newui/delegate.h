@@ -63,6 +63,7 @@ namespace newui {
     };
 
 class RunLoop; // Forward declaration; include newui/runloop.h to call postCall.
+class Component; // newui/component.h; postCall treats a sender derived from it specially.
 
 // Handle returned by Delegate::postCall. The caller can wait() (or
 // waitFor()/isDone()) on it to find out when the posted callback batch has
@@ -115,12 +116,51 @@ private:
     std::shared_ptr<State> state_;
 };
 
-// Opaque handle returned by Delegate::add, used to remove() that specific
-// listener later. A default-constructed Connection is never connected
-// (remove() on it is a no-op) - useful as a "not subscribed yet" sentinel.
+class Connection;
+
+namespace detail {
+// What a Connection needs from the delegate it came from, without knowing the delegate's type. It keeps the handles made
+// from it and clears them when it goes, so a handle never refers to a delegate that is gone.
+struct DelegateStateBase {
+    virtual void remove(std::uint64_t id) = 0;
+
+    void track(Connection* handle);
+    void untrack(Connection* handle);
+    void retrack(Connection* from, Connection* to);
+
+protected:
+    ~DelegateStateBase();
+
+private:
+    std::mutex handlesMutex_;
+    std::vector<Connection*> handles_;
+};
+}  // namespace detail
+
+// Handle returned by Delegate::add for that specific listener: pass it to the delegate's remove(), or call disconnect()
+// on it. A delegate that goes clears its handles (they are then not connected), so disconnect() after the delegate is
+// destroyed does nothing. Move-only: one handle per listener, and moving it keeps it registered. Destroying a handle does
+// not remove the listener (ScopedConnection does). A default-constructed Connection is never connected. connected() says
+// the handle names a listener of a live delegate.
+// Handles and their delegate are used from one thread at a time: a delegate destroyed on one thread while a handle is
+// moved or disconnected on another is a race.
 class Connection {
 public:
     Connection() = default;
+    ~Connection() { forget(); }
+
+    Connection(const Connection&) = delete;
+    Connection& operator=(const Connection&) = delete;
+
+    Connection(Connection&& other) noexcept { take(other); }
+
+    Connection& operator=(Connection&& other) noexcept {
+        if (this != &other) {
+            forget();
+            take(other);
+        }
+        return *this;
+    }
 
     bool connected() const {
         return id_ != 0;
@@ -130,22 +170,112 @@ public:
         return connected();
     }
 
+    // Removes the listener from the delegate it was added to (or the one that delegate was moved into), and forgets it.
+    void disconnect() {
+        const std::uint64_t id = std::exchange(id_, 0);
+        detail::DelegateStateBase* const state = std::exchange(state_, nullptr);
+        if (state != nullptr) {
+            state->untrack(this);
+            if (id != 0) {
+                state->remove(id);
+            }
+        }
+    }
+
 private:
     template<typename, typename...> friend class Delegate;
+    friend struct detail::DelegateStateBase;
 
-    explicit Connection(std::uint64_t id) : id_(id) {}
+    Connection(std::uint64_t id, detail::DelegateStateBase* state) : id_(id), state_(state) {
+        state_->track(this);
+    }
+
+    void forget() {
+        id_ = 0;
+        if (detail::DelegateStateBase* const state = std::exchange(state_, nullptr)) {
+            state->untrack(this);
+        }
+    }
+
+    void take(Connection& other) {
+        id_ = std::exchange(other.id_, 0);
+        state_ = std::exchange(other.state_, nullptr);
+        if (state_ != nullptr) {
+            state_->retrack(&other, this);
+        }
+    }
 
     std::uint64_t id_ = 0;
+    detail::DelegateStateBase* state_ = nullptr;
+};
+
+namespace detail {
+inline void DelegateStateBase::track(Connection* handle) {
+    std::lock_guard<std::mutex> lock(handlesMutex_);
+    handles_.push_back(handle);
+}
+
+inline void DelegateStateBase::untrack(Connection* handle) {
+    std::lock_guard<std::mutex> lock(handlesMutex_);
+    handles_.erase(std::remove(handles_.begin(), handles_.end(), handle), handles_.end());
+}
+
+inline void DelegateStateBase::retrack(Connection* from, Connection* to) {
+    std::lock_guard<std::mutex> lock(handlesMutex_);
+    std::replace(handles_.begin(), handles_.end(), from, to);
+}
+
+inline DelegateStateBase::~DelegateStateBase() {
+    std::lock_guard<std::mutex> lock(handlesMutex_);
+    for (Connection* handle : handles_) {
+        handle->id_ = 0;
+        handle->state_ = nullptr;
+    }
+    handles_.clear();
+}
+}  // namespace detail
+
+// A Connection that disconnects itself when it is destroyed or assigned over.
+class ScopedConnection {
+public:
+    ScopedConnection() = default;
+    ScopedConnection(Connection connection) : connection_(std::move(connection)) {}
+    ~ScopedConnection() { disconnect(); }
+
+    ScopedConnection(const ScopedConnection&) = delete;
+    ScopedConnection& operator=(const ScopedConnection&) = delete;
+
+    ScopedConnection(ScopedConnection&& other) noexcept : connection_(std::exchange(other.connection_, Connection())) {}
+
+    ScopedConnection& operator=(ScopedConnection&& other) noexcept {
+        if (this != &other) {
+            Connection incoming = std::exchange(other.connection_, Connection());
+            disconnect();
+            connection_ = std::move(incoming);
+        }
+        return *this;
+    }
+
+    bool connected() const {
+        return connection_.connected();
+    }
+
+    explicit operator bool() const {
+        return connected();
+    }
+
+    void disconnect() {
+        connection_.disconnect();
+    }
+
+private:
+    Connection connection_;
 };
 
 namespace detail {
 // A single counter shared by every Delegate<...> specialization: it only
 // needs to hand out ids that are unique within one Delegate's slot list,
-// and a process-wide monotonic counter trivially satisfies that. Keeping
-// it out of Delegate itself (rather than a std::atomic member) means
-// Delegate stays copyable - it holds nothing but a shared_ptr, same as
-// before - which several owning classes (e.g. MenuItem) rely on via their
-// own implicitly-generated copy assignment.
+// and a process-wide monotonic counter trivially satisfies that.
 inline std::uint64_t nextConnectionId() {
     static std::atomic<std::uint64_t> counter{0};
     return counter.fetch_add(1, std::memory_order_relaxed) + 1;
@@ -167,6 +297,16 @@ inline std::uint64_t nextConnectionId() {
 // later. Listeners are type-erased with std::function, so unlike a plain
 // function pointer they can't be compared for equality; that's why removal
 // goes through the Connection token instead of by value.
+//
+// A removed listener is not called again, even by a syncCall already under
+// way or a postCall already queued; a queued postCall calls nothing if its
+// sender is a Component that is Destroying. The sender and the delegate must
+// outlive a queued postCall: the sender withdraws it with
+// RunLoop::cancelPosts(sender) before either goes. A copy gets its own listener list, starting
+// with the same listeners: adding or removing on one leaves the other alone,
+// and a Connection's disconnect() acts on the delegate it was added to. A
+// move takes the listeners and their Connections with it and leaves the
+// source empty.
 template<typename SenderT, typename... Args>
 class Delegate {
     static_assert(!std::is_reference<SenderT>::value,
@@ -180,7 +320,27 @@ public:
     using FunctionPtr = SyncReturn(*)(SenderRefT, Args...);
     using Callback = std::function<SyncReturn(SenderRefT, Args...)>;
 
-    Delegate() : slots_(std::make_shared<const SlotList>()) {}
+    Delegate() : state_(std::make_shared<State>()) {}
+
+    Delegate(const Delegate& other) : state_(std::make_shared<State>()) {
+        state_->slots = copiedSlots(*other.state_);
+    }
+
+    Delegate& operator=(const Delegate& other) {
+        if (this != &other) {
+            state_->replace(copiedSlots(*other.state_));
+        }
+        return *this;
+    }
+
+    Delegate(Delegate&& other) noexcept : state_(std::exchange(other.state_, std::make_shared<State>())) {}
+
+    Delegate& operator=(Delegate&& other) noexcept {
+        if (this != &other) {
+            state_ = std::exchange(other.state_, std::make_shared<State>());
+        }
+        return *this;
+    }
 
     // Accepts a free function, a lambda (capturing or not), or any other
     // SyncReturn(SenderRefT, Args...)-callable. Not describable - see
@@ -212,8 +372,8 @@ public:
             return Connection();
         }
         std::uint64_t id = detail::nextConnectionId();
-        addSlot(Slot{id, std::move(fn), std::move(descriptor)});
-        return Connection(id);
+        state_->append(Slot{id, std::make_shared<std::atomic<bool>>(true), std::move(fn), std::move(descriptor)});
+        return Connection(id, state_.get());
     }
 
     // Overload kept distinct from add(Callback) so &SomeTemplateFn resolves
@@ -286,24 +446,28 @@ public:
 		return *this;
 	}
 
-    void remove(Connection connection) {
+    // Removes the listener `connection` names, if it was added here; the handle itself is left alone (disconnect() does both).
+    void remove(const Connection& connection) {
         if (!connection) {
             return;
         }
-        removeSlot(connection.id_);
+        state_->remove(connection.id_);
     }
 
     // Disconnects every listener tagged with descriptor (see add(descriptor, Callback)). An empty
     // descriptor removes nothing - undescribed listeners can't be told apart.
     void removeDescribed(const std::string& descriptor) {
         if (!descriptor.empty()) {
-            removeSlotsDescribedAs(descriptor);
+            state_->removeIf([&descriptor](const Slot& slot) { return slot.descriptor == descriptor; });
         }
     }
 
     void syncCall(SenderRefT sender, Args... args) const {
-        std::shared_ptr<const SlotList> snapshot = std::atomic_load(&slots_);
+        std::shared_ptr<const SlotList> snapshot = std::atomic_load(&state_->slots);
         for (const Slot& slot : *snapshot) {
+            if (!slot.isActive()) {
+                continue;
+            }
             auto result = slot.fn(sender, args...);
 			if (result.error()) {
 				return;
@@ -316,8 +480,11 @@ public:
 	}
 
     SyncReturn syncCallFirst(SenderRefT sender, Args... args) const {
-        std::shared_ptr<const SlotList> snapshot = std::atomic_load(&slots_);
+        std::shared_ptr<const SlotList> snapshot = std::atomic_load(&state_->slots);
         for (const Slot& slot : *snapshot) {
+            if (!slot.isActive()) {
+                continue;
+            }
             auto result = slot.fn(sender, args...);
             if (result.handled()) {
                 return result;
@@ -333,11 +500,28 @@ public:
     // that task to finish; its result() is the same as syncCall's early-out
     // semantics would produce (last SyncReturn, or the one that errored).
     AsyncReturn postCall(RunLoop& runLoop, SenderPtrT sender, Args... args) const {
-        std::shared_ptr<const SlotList> snapshot = std::atomic_load(&slots_);
+        std::shared_ptr<const SlotList> snapshot = std::atomic_load(&state_->slots);
         AsyncReturn asyncReturn;
-        runLoop.post([snapshot, asyncReturn, sender, args...]() {
+        // Queued under the sender (its Component part, for a component). The sender and the delegate must outlive the
+        // call: a sender that goes first, or that holds this delegate, withdraws it with runLoop.cancelPosts(sender).
+        const void* queuedFor = sender;
+        if constexpr (std::is_base_of<Component, SenderT>::value) {
+            const std::conditional_t<true, Component, SenderT>* component = sender;
+            queuedFor = component;
+        }
+        runLoop.post(queuedFor, [snapshot, asyncReturn, sender, args...]() {
             SyncReturn result(SyncReturn::Ignored);
             for (const Slot& slot : *snapshot) {
+                if constexpr (std::is_base_of<Component, SenderT>::value) {
+                    // Named through a dependent type, as Component is only declared here.
+                    const std::conditional_t<true, Component, SenderT>* component = sender;
+                    if (component->isDestroying()) {
+                        break;
+                    }
+                }
+                if (!slot.isActive()) {
+                    continue;
+                }
                 result = slot.fn(*sender, args...);
                 if (result.error()) {
                     break;
@@ -356,7 +540,7 @@ public:
     // View::dropTarget()'s delegates before bothering to extract a
     // payload that's about to go nowhere).
     bool empty() const {
-        return std::atomic_load(&slots_)->empty();
+        return std::atomic_load(&state_->slots)->empty();
     }
 
     // Every currently-connected slot's own descriptor, skipping any that
@@ -367,7 +551,7 @@ public:
     // "delegates" block (reflectionio.h) to write out. Snapshots slots_
     // the same lock-free way syncCall() does.
     std::vector<std::string> describedListeners() const {
-        std::shared_ptr<const SlotList> snapshot = std::atomic_load(&slots_);
+        std::shared_ptr<const SlotList> snapshot = std::atomic_load(&state_->slots);
         std::vector<std::string> result;
         for (const Slot& slot : *snapshot) {
             if (!slot.descriptor.empty()) {
@@ -380,65 +564,102 @@ public:
 private:
     struct Slot {
         std::uint64_t id;
+        // Shared by every snapshot holding this listener, so removing it reaches the calls already under way.
+        std::shared_ptr<std::atomic<bool>> active;
         Callback fn;
         std::string descriptor;  // empty - not describable, see add(descriptor, Callback)
+
+        bool isActive() const {
+            return active->load(std::memory_order_acquire);
+        }
+
+        void deactivate() const {
+            active->store(false, std::memory_order_release);
+        }
     };
 
     using SlotList = std::vector<Slot>;
 
-    // slots_ is a plain (non-atomic) shared_ptr, so ordinary assignment
+    // One empty list for every delegate nothing has been added to (lists are never changed in place).
+    static const std::shared_ptr<const SlotList>& emptySlots() {
+        static const std::shared_ptr<const SlotList> empty = std::make_shared<const SlotList>();
+        return empty;
+    }
+
+    // The listener list lives apart from the Delegate so that a move can hand it, with its Connections, to another
+    // delegate.
+    //
+    // slots is a plain (non-atomic) shared_ptr, so ordinary assignment
     // from multiple threads would be a data race - atomic_load/
     // atomic_compare_exchange_weak are what make access to that one
     // shared_ptr variable itself thread-safe. The retry loop is needed on
     // top of that: without it, two concurrent add()/remove() calls could
     // both read the same oldList, each build their own updated copy, and
     // whichever atomic_store'd second would silently discard the other's
-    // change. The CAS only publishes newList if slots_ is still oldList;
+    // change. The CAS only publishes newList if slots is still oldList;
     // if another thread published first, it fails, refreshes oldList to
     // the current value, and the loop rebuilds updated on top of that -
     // so no update is ever lost. In the uncontended case (the common one)
     // the CAS succeeds first try and the loop runs once.
-    void addSlot(Slot slot) {
-        std::shared_ptr<const SlotList> oldList = std::atomic_load(&slots_);
-        std::shared_ptr<const SlotList> newList;
-        do {
-            auto updated = std::make_shared<SlotList>(*oldList);
-            updated->push_back(slot);
-            newList = std::move(updated);
-        } while (!std::atomic_compare_exchange_weak(&slots_, &oldList, newList));
+    struct State final : detail::DelegateStateBase {
+        std::shared_ptr<const SlotList> slots = emptySlots();
+
+        void append(Slot slot) {
+            std::shared_ptr<const SlotList> oldList = std::atomic_load(&slots);
+            std::shared_ptr<const SlotList> newList;
+            do {
+                auto updated = std::make_shared<SlotList>(*oldList);
+                updated->push_back(slot);
+                newList = std::move(updated);
+            } while (!std::atomic_compare_exchange_weak(&slots, &oldList, newList));
+        }
+
+        void remove(std::uint64_t id) override {
+            removeIf([id](const Slot& slot) { return slot.id == id; });
+        }
+
+        // Same retry-on-conflict scheme as append. The removed listeners are deactivated once the new list is published.
+        template<typename Predicate>
+        void removeIf(Predicate matches) {
+            std::shared_ptr<const SlotList> oldList = std::atomic_load(&slots);
+            std::shared_ptr<const SlotList> newList;
+            do {
+                auto updated = std::make_shared<SlotList>(*oldList);
+                updated->erase(std::remove_if(updated->begin(), updated->end(), matches), updated->end());
+                if (updated->size() == oldList->size()) {
+                    return;
+                }
+                newList = std::move(updated);
+            } while (!std::atomic_compare_exchange_weak(&slots, &oldList, newList));
+            for (const Slot& slot : *oldList) {
+                if (matches(slot)) {
+                    slot.deactivate();
+                }
+            }
+        }
+
+        void replace(std::shared_ptr<const SlotList> newList) {
+            std::shared_ptr<const SlotList> oldList = std::atomic_exchange(&slots, std::move(newList));
+            for (const Slot& slot : *oldList) {
+                slot.deactivate();
+            }
+        }
+    };
+
+    // The other delegate's listeners with flags of their own, so that removing one from a copy leaves the original calling it.
+    static std::shared_ptr<const SlotList> copiedSlots(const State& state) {
+        auto copy = std::make_shared<SlotList>(*std::atomic_load(&state.slots));
+        for (Slot& slot : *copy) {
+            slot.active = std::make_shared<std::atomic<bool>>(true);
+        }
+        return copy;
     }
 
-    // Same retry-on-conflict scheme as addSlot - see the comment there.
-    void removeSlotsDescribedAs(const std::string& descriptor) {
-        std::shared_ptr<const SlotList> oldList = std::atomic_load(&slots_);
-        std::shared_ptr<const SlotList> newList;
-        do {
-            auto updated = std::make_shared<SlotList>(*oldList);
-            updated->erase(std::remove_if(updated->begin(), updated->end(),
-                                           [&descriptor](const Slot& slot) { return slot.descriptor == descriptor; }),
-                           updated->end());
-            newList = std::move(updated);
-        } while (!std::atomic_compare_exchange_weak(&slots_, &oldList, newList));
-    }
-
-    void removeSlot(std::uint64_t id) {
-        std::shared_ptr<const SlotList> oldList = std::atomic_load(&slots_);
-        std::shared_ptr<const SlotList> newList;
-        do {
-            auto updated = std::make_shared<SlotList>(*oldList);
-            updated->erase(std::remove_if(updated->begin(), updated->end(),
-                                           [id](const Slot& slot) { return slot.id == id; }),
-                           updated->end());
-            newList = std::move(updated);
-        } while (!std::atomic_compare_exchange_weak(&slots_, &oldList, newList));
-    }
-
-    std::shared_ptr<const SlotList> slots_;
+    std::shared_ptr<State> state_;
 };
 
 // Holds the connections an owner made to delegates it does not own, and removes them all when it goes away (or on clear()), newest first.
-// Every delegate added here must still exist when the Connections is cleared or destroyed - an observer has to be destroyed before the
-// subjects it observes (a Delegate cannot tell that a Connection to it has outlived it).
+// The delegates may be destroyed before or after the Connections (a delegate that goes clears its handles).
 class Connections {
 public:
     Connections() = default;
@@ -447,15 +668,15 @@ public:
     Connections(const Connections&) = delete;
     Connections& operator=(const Connections&) = delete;
 
-    Connections(Connections&& other) noexcept : removers_(std::move(other.removers_)) {
-        other.removers_.clear();
+    Connections(Connections&& other) noexcept : connections_(std::move(other.connections_)) {
+        other.connections_.clear();
     }
 
     Connections& operator=(Connections&& other) noexcept {
         if (this != &other) {
             clear();
-            removers_ = std::move(other.removers_);
-            other.removers_.clear();
+            connections_ = std::move(other.connections_);
+            other.connections_.clear();
         }
         return *this;
     }
@@ -463,25 +684,24 @@ public:
     // Same as delegate.add(fn), remembering the connection.
     template<typename DelegateT>
     void add(DelegateT& delegate, typename DelegateT::Callback fn) {
-        Connection connection = delegate.add(std::move(fn));
-        removers_.push_back([&delegate, connection] { delegate.remove(connection); });
+        connections_.push_back(delegate.add(std::move(fn)));
     }
 
     // Disconnects everything added so far.
     void clear() {
-        while (!removers_.empty()) {
-            std::function<void()> remover = std::move(removers_.back());
-            removers_.pop_back();
-            remover();
+        while (!connections_.empty()) {
+            Connection connection = std::move(connections_.back());
+            connections_.pop_back();
+            connection.disconnect();
         }
     }
 
     std::size_t size() const {
-        return removers_.size();
+        return connections_.size();
     }
 
 private:
-    std::vector<std::function<void()>> removers_;
+    std::vector<Connection> connections_;
 };
 
 }

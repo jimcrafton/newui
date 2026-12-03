@@ -34,6 +34,13 @@ namespace sketch {
         onMouseDblClick.add(this, &CanvasView::handleMouseDblClick);
     }
 
+    void CanvasView::beforeDestruction() {
+        if (document_ != nullptr) {
+            document_->removeView(this);
+        }
+        newui::SubView::beforeDestruction();
+    }
+
     void CanvasView::setDocument(SketchDocument* document) {
         if (document_ != nullptr) {
             document_->removeView(this);

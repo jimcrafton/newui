@@ -39,10 +39,10 @@ namespace sketch {
 
     void BrushPanel::onButton(const char* name, std::function<void()> action) {
         if (auto* button = dynamic_cast<newui::Control*>(root_.findView(name))) {
-            button->onClick += [action](newui::Control&) {
+            connect(button->onClick, [action](newui::Control&) {
                 action();
                 return newui::SyncReturn::Handled;
-            };
+            });
         }
     }
 
@@ -58,12 +58,12 @@ namespace sketch {
         follow_ = dynamic_cast<newui::ToolbarButton*>(root_.findView("brushFollowButton"));
 
         if (combo_ != nullptr) {
-            combo_->onSelectionChanged += [this](newui::DropDownList&) {
+            connect(combo_->onSelectionChanged, [this](newui::DropDownList&) {
                 if (!updating_ && combo_->selectedIndex().has_value() && *combo_->selectedIndex() < document_.brushes().size()) {
                     document_.setActiveBrush(document_.brushes()[*combo_->selectedIndex()]->id);
                 }
                 return newui::SyncReturn::Handled;
-            };
+            });
         }
         onButton("newCalligraphicBrushButton", [this]() { document_.makeBrush(BrushKind::Calligraphic, ""); });
         onButton("newArtBrushButton", [this]() { document_.makeBrush(BrushKind::Art, ""); });
@@ -74,28 +74,28 @@ namespace sketch {
         onButton("deleteBrushButton", [this]() { document_.deleteBrush(document_.activeBrush()); });
         for (newui::TextField* field : {name_, angle_, roundness_, spacing_, scatter_, sizeVariation_, rotation_}) {
             if (field != nullptr) {
-                field->onReturnPressed += [this](newui::TextField&) {
+                connect(field->onReturnPressed, [this](newui::TextField&) {
                     applyFields();
                     return newui::SyncReturn::Handled;
-                };
+                });
             }
         }
         if (follow_ != nullptr) {
-            follow_->onCheckedChanged += [this](newui::ToolbarButton&) {
+            connect(follow_->onCheckedChanged, [this](newui::ToolbarButton&) {
                 if (!updating_) {
                     applyFields();
                 }
                 return newui::SyncReturn::Handled;
-            };
+            });
         }
-        document_.onChanged += [this](SketchDocument&) { refresh(); return newui::SyncReturn::Handled; };
-        document_.onSelectionChanged += [this](SketchDocument&) {
+        connect(document_.onChanged, [this](SketchDocument&) { refresh(); return newui::SyncReturn::Handled; });
+        connect(document_.onSelectionChanged, [this](SketchDocument&) {
             if (std::shared_ptr<const BrushDef> brush = document_.selectedBrush()) {
                 document_.setActiveBrush(brush->id);   // choosing a brushed object shows its brush
             }
             refresh();
             return newui::SyncReturn::Handled;
-        };
+        });
         refresh();
     }
 
@@ -110,9 +110,9 @@ namespace sketch {
             }
             if (names != shown_) {
                 shown_ = names;
-                auto model = std::make_unique<newui::StringListModel>();
+                auto* model = new newui::StringListModel();
                 model->items() = names.empty() ? std::vector<std::string>{"(none)"} : names;
-                combo_->setModel(std::move(model));
+                combo_->setModel(model);
             }
             std::size_t index = 0;
             for (std::size_t i = 0; i < document_.brushes().size(); ++i) {

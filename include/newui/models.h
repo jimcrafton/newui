@@ -10,6 +10,7 @@
 
 #include "newui/newui.h"
 #include "newui/component.h"
+
 #include "newui/delegate.h"
 
 
@@ -26,13 +27,19 @@ namespace newui {
     // real data rather than just its own visual state.
     class Model : public Component {
     public:
+        enum UpdateFlags {
+            NoFlags = 0x00,
+            RequiresValidation = 0x001,
+            DisplayErrorIfInvalid = 0x002,
+        };
+
         typedef Delegate<Model> ModelDelegate;
         typedef Delegate<Model, const std::any&, const std::any&> ModelKeyValueDelegate;
 
         //returns bool, takes key, value, and outResult
         //using ValidatorFuncPtr = bool(*)(const std::any&, const std::any&, std::any& );
 
-        virtual ~Model();
+        virtual ~Model() = default;
 
         ModelDelegate onChanged;
         ModelDelegate onCleared;
@@ -64,21 +71,14 @@ namespace newui {
 
         virtual void setValue(const std::any& newValue, const std::any& key = std::any());
 
-        // Registers view to receive updateAllViews() and be dropped
-        // automatically (see removeView()) once it's destroyed - so a
-        // caller doesn't have to remember to unregister a view it's about
-        // to delete. Adding the same view twice is a no-op (checked by
-        // pointer identity); this doesn't take ownership - see views_'s
-        // own comment.
+        // Registers view to receive updateAllViews(). Not owned: whoever registers a view removes it
+        // (removeView()) before the view goes; the model may go first. Adding the same view twice is a no-op.
         void addView(View* view);
 
-        // Unregisters view (already-removed or unknown views are a no-op)
-        // - also called automatically when a registered view fires its own
-        // onDestroyed, so views_ never holds a dangling pointer past that
-        // point.
+        // Unregisters view (already-removed or unknown views are a no-op).
         void removeView(View* view);
 
-        std::size_t viewCount() const { return views_.size(); }
+        std::size_t viewCount() const;
 
         // Marks every registered view's style dirty (ViewStyle::markDirty()),
         // so each one repaints reflecting this Model's current state on its
@@ -91,20 +91,8 @@ namespace newui {
         void updateAllViews();
 
     private:
-        SyncReturn handleViewDestroyed(View& view);
-
-        // Views are not owned by Model. When a view is added, the model
-        // subscribes to that view's own onDestroyed delegate so it's
-        // removed automatically if the view goes away first - views_ never
-        // holds a dangling pointer past that, without every caller having
-        // to remember to call removeView() themselves before deleting a
-        // view. viewDestroyedConnections_ is kept in lockstep with views_
-        // (same index) purely so removeView() can drop that subscription
-        // too when a view is unregistered while still alive - otherwise a
-        // harmless but wasteful dead subscription would sit on that view's
-        // onDestroyed for the rest of its life.
-        std::vector<View*> views_;
-        std::vector<Connection> viewDestroyedConnections_;
+        std::vector<View*> views_;   // not owned
+        std::uint32_t updateFlags_ = UpdateFlags::NoFlags;
     };
 
     // A Model that's flat and 0-based-indexed - the shape ListController/

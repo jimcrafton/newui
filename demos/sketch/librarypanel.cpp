@@ -36,10 +36,10 @@ namespace sketch {
 
     void LibraryPanel::onButton(const char* name, std::function<void()> action) {
         if (auto* button = dynamic_cast<newui::Control*>(root_.findView(name))) {
-            button->onClick += [action](newui::Control&) {
+            connect(button->onClick, [action](newui::Control&) {
                 action();
                 return newui::SyncReturn::Handled;
-            };
+            });
         }
     }
 
@@ -52,20 +52,20 @@ namespace sketch {
         angle_ = dynamic_cast<newui::TextField*>(root_.findView("patternAngleField"));
 
         if (symbolCombo_ != nullptr) {
-            symbolCombo_->onSelectionChanged += [this](newui::DropDownList&) {
+            connect(symbolCombo_->onSelectionChanged, [this](newui::DropDownList&) {
                 if (!updating_ && symbolCombo_->selectedIndex().has_value() && *symbolCombo_->selectedIndex() < document_.symbols().size()) {
                     document_.setActiveSymbol(document_.symbols()[*symbolCombo_->selectedIndex()]->id);
                 }
                 return newui::SyncReturn::Handled;
-            };
+            });
         }
         if (patternCombo_ != nullptr) {
-            patternCombo_->onSelectionChanged += [this](newui::DropDownList&) {
+            connect(patternCombo_->onSelectionChanged, [this](newui::DropDownList&) {
                 if (!updating_ && patternCombo_->selectedIndex().has_value() && *patternCombo_->selectedIndex() < document_.patterns().size()) {
                     document_.setActivePattern(document_.patterns()[*patternCombo_->selectedIndex()]->id);
                 }
                 return newui::SyncReturn::Handled;
-            };
+            });
         }
         onButton("newSymbolButton", [this]() { document_.makeSymbol(""); });
         onButton("placeSymbolButton", [this]() { document_.placeActiveSymbol(); });
@@ -77,29 +77,33 @@ namespace sketch {
         onButton("patternStrokeButton", [this]() { document_.applyPattern(document_.activePattern(), true); });
         onButton("deletePatternButton", [this]() { document_.deletePattern(document_.activePattern()); });
         if (symbolName_ != nullptr) {
-            symbolName_->onReturnPressed += [this](newui::TextField&) {
-                if (!updating_) { document_.renameSymbol(document_.activeSymbol(), newui::wideToUtf8(symbolName_->text())); }
+            connect(symbolName_->onReturnPressed, [this](newui::TextField&) {
+                if (!updating_) {
+                    document_.renameSymbol(document_.activeSymbol(), newui::wideToUtf8(symbolName_->text()));
+                }
                 refresh();
                 return newui::SyncReturn::Handled;
-            };
+            });
         }
         if (patternName_ != nullptr) {
-            patternName_->onReturnPressed += [this](newui::TextField&) {
-                if (!updating_) { document_.renamePattern(document_.activePattern(), newui::wideToUtf8(patternName_->text())); }
+            connect(patternName_->onReturnPressed, [this](newui::TextField&) {
+                if (!updating_) {
+                    document_.renamePattern(document_.activePattern(), newui::wideToUtf8(patternName_->text()));
+                }
                 refresh();
                 return newui::SyncReturn::Handled;
-            };
+            });
         }
         for (newui::TextField* field : {scale_, angle_}) {
             if (field != nullptr) {
-                field->onReturnPressed += [this](newui::TextField&) {
+                connect(field->onReturnPressed, [this](newui::TextField&) {
                     applyPatternTransform();
                     return newui::SyncReturn::Handled;
-                };
+                });
             }
         }
-        document_.onChanged += [this](SketchDocument&) { refresh(); return newui::SyncReturn::Handled; };
-        document_.onSelectionChanged += [this](SketchDocument&) { refresh(); return newui::SyncReturn::Handled; };
+        connect(document_.onChanged, [this](SketchDocument&) { refresh(); return newui::SyncReturn::Handled; });
+        connect(document_.onSelectionChanged, [this](SketchDocument&) { refresh(); return newui::SyncReturn::Handled; });
         refresh();
     }
 
@@ -113,9 +117,9 @@ namespace sketch {
         }
         if (names != shown) {
             shown = names;
-            auto model = std::make_unique<newui::StringListModel>();
+            auto* model = new newui::StringListModel();
             model->items() = names.empty() ? std::vector<std::string>{"(none)"} : names;
-            combo->setModel(std::move(model));
+            combo->setModel(model);
         }
         std::optional<std::size_t> index = 0;
         for (std::size_t i = 0; i < library.size(); ++i) {

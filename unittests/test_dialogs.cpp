@@ -1,6 +1,9 @@
 #include "newui/dialogs.h"
 #include "newui/reflectionio.h"
+#include "newui/rootview.h"
 #include "newui/subview.h"
+
+#include "watched.h"
 
 #include <json5/json5.hpp>
 #include <json5/json5_input.hpp>
@@ -97,6 +100,30 @@ TEST(Dialog, ChildTreeSurvivesWindowDestruction) {
     ASSERT_EQ(dialog.rootView().childViews().size(), 1u);
     EXPECT_EQ(dialog.rootView().childViews()[0], child);
     EXPECT_FLOAT_EQ(child->bounds().size().width, 30.0f);  // still live, readable memory
+}
+
+// A modal dialog may live on the stack of the function that shows it (docs: "Modal dialogs on the stack"): with no owner it
+// does not free itself when its window goes, and leaving the scope takes its views down.
+TEST(Dialog, AStackDialogKeepsItselfAfterClosingAndFreesItsViewsAtTheEndOfItsScope) {
+    Watched<newui::SubView> child;
+    Watched<newui::RootView> root;
+    {
+        newui::Dialog dialog;
+        auto* made = new newui::SubView();
+        dialog.rootView().addChild(made);
+        child = made;
+        root = &dialog.rootView();
+        ASSERT_TRUE(dialog.show());
+
+        ::SendMessage(dialog.dialogHandle(), WM_CLOSE, 0, 0);
+
+        EXPECT_TRUE(dialog.isClosed());
+        EXPECT_EQ(dialog.owner(), nullptr);
+        EXPECT_TRUE(child);
+        EXPECT_TRUE(root);
+    }
+    EXPECT_FALSE(child);
+    EXPECT_FALSE(root);
 }
 
 TEST(Dialog, PositionDefaultsToCenteredOnTheRootView) {

@@ -87,11 +87,12 @@ namespace newui {
     // A single menu item - either a leaf (fires onClick when clicked), a
     // separator, or a parent (has children_, opens a submenu and never
     // fires onClick itself - Windows never sends WM_COMMAND for a
-    // submenu-opening item, it just opens the submenu). Owned by
-    // std::unique_ptr in its parent's children_ (plain RAII tree, no
-    // destroy() needed - no MenuItem owns a live per-item Win32 handle;
+    // submenu-opening item, it just opens the submenu). A child item is
+    // owned by its parent item (a Component it owns); a top-level item by
+    // whoever holds the menu (a MenuBar, or the component that opens a
+    // popup). No MenuItem owns a live per-item Win32 handle;
     // ContextMenu builds a transient, single-use HMENU from an existing
-    // MenuItem's children on each show() - see ContextMenu::show()).
+    // MenuItem's children on each show() - see ContextMenu::show().
     // Shared, unmodified data model for both MenuBar (a SubView-tree menu
     // bar - see below) and ContextMenu (a native popup) - either can show
     // any MenuItem's children as a dropdown.
@@ -103,10 +104,7 @@ namespace newui {
     public:
         MenuItem() = default;
         explicit MenuItem(std::string text) : text_(std::move(text)) {}
-        // Deletes every child still attached (see addChild()).
-        ~MenuItem() override;
 
-        // Owns raw child pointers, like View - a copy would double-delete them.
         MenuItem(const MenuItem&) = delete;
         MenuItem& operator=(const MenuItem&) = delete;
 
@@ -210,15 +208,17 @@ namespace newui {
         Action* action() { return action_; }
         const Action* action() const { return action_; }
 
-        static std::unique_ptr<MenuItem> Separator() {
-            auto item = std::make_unique<MenuItem>();
+        // A new separator nobody owns yet: hand it to addChild().
+        static MenuItem* Separator() {
+            auto* item = new MenuItem();
             item->setSeparator(true);
             return item;
         }
 
-        // Child ownership mirrors View's: addChild() takes ownership (detaching child from any
-        // previous parent first), removeChild() detaches without deleting (the caller owns it
-        // again), and whatever is still attached is deleted with this item.
+        // The child items, in menu order. addChild() makes this item the child's owner (moving
+        // it from any previous parent or owner) and returns it, null if refused (this item or
+        // one of its parents, or either being destroyed); removeChild() takes a child out and
+        // gives it up (the caller owns it again); a child freed while attached leaves the list.
         //
         // @reflect collection add=addChild remove=removeChild - saved and loaded as a real tree,
         // the same way View::childViews() is.
@@ -226,18 +226,13 @@ namespace newui {
             return children_;
         }
 
-        void addChild(MenuItem* child);
+        MenuItem* addChild(MenuItem* child);
         void removeChild(MenuItem* child);
-
-        // Convenience for building menus in code: takes ownership and returns the item just added
-        // (for wiring up onClick without a separate lookup).
-        //@reflect ignore=true
-        MenuItem* addChild(std::unique_ptr<MenuItem> child);
 
         // Moves an attached child to newIndex (clamped); a no-op if child isn't a direct child.
         void reorderChild(MenuItem* child, std::size_t newIndex);
 
-        // Deletes every child.
+        // Frees every child.
         void deleteChildren();
 
         bool hasChildren() const {
@@ -270,6 +265,9 @@ namespace newui {
         UINT commandId() const {
             return commandId_;
         }
+
+    protected:
+        void notification(Component& component, Operation operation) override;
 
     private:
         // ContextMenu assigns/reads commandId_/ownerMenu_ while building
@@ -425,10 +423,10 @@ namespace newui {
     public:
         MenuBar();
 
-        // Replaces root()'s children (the top-level items) and rebuilds
-        // this MenuBar's own child buttons (childViews()) to match, one
-        // per top-level MenuItem.
-        void setMenuItems(std::vector<std::unique_ptr<MenuItem>> items);
+        // Replaces root()'s children (the top-level items; the old ones are
+        // freed, the new ones become root()'s) and rebuilds this MenuBar's
+        // own child buttons (childViews()) to match, one per top-level MenuItem.
+        void setMenuItems(const std::vector<MenuItem*>& items);
 
         // The top-level menus (root()'s children) - what a saved MenuBar holds.
         // addMenu()/removeMenu() follow MenuItem::addChild()/removeChild()'s ownership and rebuild
@@ -436,7 +434,7 @@ namespace newui {
         //
         // @reflect collection add=addMenu remove=removeMenu
         const std::vector<MenuItem*>& menus() const {
-            return root_.children();
+            return root_->children();
         }
         void addMenu(MenuItem* item);
         void removeMenu(MenuItem* item);
@@ -445,19 +443,20 @@ namespace newui {
         // top-level item's text directly.
         void rebuildButtons();
 
-        // Not reflected: menus() already covers its children.
+        // The item that holds the top-level menus, owned by this bar. Not reflected: menus()
+        // already covers its children.
         //@reflect ignore=true
         MenuItem& root() {
-            return root_;
+            return *root_;
         }
 
         //@reflect ignore=true
         const MenuItem& root() const {
-            return root_;
+            return *root_;
         }
 
     private:
-        MenuItem root_;
+        MenuItem* root_ = nullptr;
     };
 
 }

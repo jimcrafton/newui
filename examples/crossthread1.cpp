@@ -97,7 +97,7 @@ namespace {
 
         auto* dropDown = new newui::DropDownList();
         dropDown->setVisible(true);
-        dropDown->setModel(std::make_unique<ColorListModel>());  // the drop-down's controller owns it
+        dropDown->setModel(new ColorListModel());  // the drop-down's controller owns it
         dropDown->setDesiredSize(newui::Size(0.0f, 28.0f));
         root.addChild(dropDown);
 

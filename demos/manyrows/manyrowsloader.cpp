@@ -7,7 +7,7 @@
 
 namespace manyrows {
 
-    ManyRowsLoader::ManyRowsLoader(std::string path) : path_(std::move(path)) {
+    ManyRowsLoader::ManyRowsLoader(std::string path, ManyRowsModel& staging) : path_(std::move(path)), staging_(staging) {
         worker_ = std::thread([this]() { run(); });
     }
 

@@ -224,7 +224,7 @@ int main() {
     root.addChild(listViewScrollView);
 
     auto* listView = new newui::ListView();
-    listView->setModel(std::move(modelOwner));
+    listView->setModel(modelOwner.release());
     listViewScrollView->addChild(listView);
 
     // A plain Label listing every currently selected row - a real,
@@ -279,7 +279,7 @@ int main() {
     root.addChild(treeViewScrollView);
 
     auto* treeView = new newui::TreeView();
-    treeView->setModel(std::move(treeModelOwner));
+    treeView->setModel(treeModelOwner.release());
     treeViewScrollView->addChild(treeView);
 
     auto* treeSelectionLabel = new newui::Label();
@@ -321,7 +321,7 @@ int main() {
     colorModel.rows = { "Red", "Orange", "Yellow", "Green", "Blue", "Indigo", "Violet" };
 
     auto* dropDown = new newui::DropDownList();
-    dropDown->setModel(std::move(colorModelOwner));
+    dropDown->setModel(colorModelOwner.release());
     dropDown->setDesiredSize(newui::Size(0.0f, 24.0f));
     root.addChild(dropDown);
 
@@ -358,7 +358,7 @@ int main() {
     root.addChild(viewTreeScrollView);
 
     auto* viewTreeView = new newui::TreeView();
-    viewTreeView->setModel(std::move(viewTreeModelOwner));
+    viewTreeView->setModel(viewTreeModelOwner.release());
     viewTreeView->controller().setExpanded(std::vector<std::size_t>{ 0u }, true);
     viewTreeScrollView->addChild(viewTreeView);
 

@@ -5,6 +5,12 @@ add_executable(newui_tests
     test_automation.cpp
     test_application.cpp
     test_delegate.cpp
+    test_component.cpp
+    test_viewownership.cpp
+    test_freenotification.cpp
+    test_windowclose.cpp
+    test_frameownership.cpp
+    test_backpointers.cpp
     test_runloop.cpp
     test_color.cpp
     test_viewstyle.cpp
@@ -50,6 +56,7 @@ add_executable(newui_tests
     test_texthistory.cpp
     test_textfolding.cpp
     test_command.cpp
+    test_actioncontext.cpp
     test_clipboard.cpp
     test_dragndrop.cpp
     test_undostack.cpp

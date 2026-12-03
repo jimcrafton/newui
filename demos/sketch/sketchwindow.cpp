@@ -213,26 +213,31 @@ namespace sketch {
 
     // ---- Construction ----
 
-    SketchWindowController::SketchWindowController(newui::Frame& frame, SketchDocument& document) : frame_(frame), document_(document) {
-        canvas_ = find<CanvasView>(frame_, "canvas");
+    SketchWindowController::SketchWindowController(newui::Frame& frame, SketchDocument& document)
+        : newui::FrameController(frame), document_(document) {
+    }
+
+    void SketchWindowController::frameDidLoad() {
+        canvas_ = find<CanvasView>(frame(), "canvas");
         if (canvas_ == nullptr) {
             throw std::runtime_error("SketchWindowController: sketch.newui has no view named \"canvas\"");
         }
-        status_ = find<newui::StatusBar>(frame_, "statusBar");
-        menuBar_ = find<newui::MenuBar>(frame_, "menuBar");
-        zoomCombo_ = find<newui::DropDownList>(frame_, "zoomCombo");
-        snapButton_ = find<newui::ToolbarButton>(frame_, "snapToGridButton");
+        status_ = find<newui::StatusBar>(frame(), "statusBar");
+        menuBar_ = find<newui::MenuBar>(frame(), "menuBar");
+        zoomCombo_ = find<newui::DropDownList>(frame(), "zoomCombo");
+        snapButton_ = find<newui::ToolbarButton>(frame(), "snapToGridButton");
 
         canvas_->setDocument(&document_);
-        files_ = std::make_unique<SketchDocumentController>(document_, frame_);
-        commands_ = std::make_unique<SketchCommandController>(document_, *canvas_, *files_);
-        stylePanel_ = std::make_unique<StylePanel>(frame_.rootView(), document_);   // follows the selection and edits it, undoably
-        textPanel_ = std::make_unique<TextPanel>(frame_.rootView(), document_);   // font, size, style, alignment, spacing of text
-        layersPanel_ = std::make_unique<LayersPanel>(frame_.rootView(), document_);   // the layer tree
-        artboardPanel_ = std::make_unique<ArtboardPanel>(frame_.rootView(), document_);   // the artboard list and the active one
-        libraryPanel_ = std::make_unique<LibraryPanel>(frame_.rootView(), document_);   // symbols and patterns
-        brushPanel_ = std::make_unique<BrushPanel>(frame_.rootView(), document_);   // brushes
-        transformPanel_ = std::make_unique<TransformPanel>(frame_.rootView(), document_);   // X / Y / W / H / angle of the selection
+        newui::RootView& root = frame().rootView();
+        files_ = root.createOwned<SketchDocumentController>(document_, frame());
+        commands_ = root.createOwned<SketchCommandController>(document_, *canvas_, *files_);
+        stylePanel_ = root.createOwned<StylePanel>(root, document_);   // follows the selection and edits it, undoably
+        textPanel_ = root.createOwned<TextPanel>(root, document_);   // font, size, style, alignment, spacing of text
+        layersPanel_ = root.createOwned<LayersPanel>(root, document_);   // the layer tree
+        artboardPanel_ = root.createOwned<ArtboardPanel>(root, document_);   // the artboard list and the active one
+        libraryPanel_ = root.createOwned<LibraryPanel>(root, document_);   // symbols and patterns
+        brushPanel_ = root.createOwned<BrushPanel>(root, document_);   // brushes
+        transformPanel_ = root.createOwned<TransformPanel>(root, document_);   // X / Y / W / H / angle of the selection
 
         bindFileEvents();
         bindZoom();
@@ -248,10 +253,19 @@ namespace sketch {
     }
 
     void SketchWindowController::start(const std::string& path) {
+        if (!isLoaded() || !loadError().empty()) {
+            return;
+        }
         if (!path.empty()) {
             files_->open(path);
         } else {
-            frame_.setTitle("sketch - " + files_->displayName());
+            frame().setTitle("sketch - " + files_->displayName());
+        }
+    }
+
+    void SketchWindowController::frameShouldClose(bool& canClose) {
+        if (files_ != nullptr) {
+            canClose = files_->canClose();
         }
     }
 
@@ -305,7 +319,7 @@ namespace sketch {
     }
 
     void SketchWindowController::onButton(const char* name, std::function<void()> action) {
-        if (auto* button = find<newui::Control>(frame_, name)) {
+        if (auto* button = find<newui::Control>(frame(), name)) {
             button->onClick += [action](newui::Control&) {
                 action();
                 return newui::SyncReturn::Handled;
@@ -324,7 +338,7 @@ namespace sketch {
             return newui::SyncReturn::Handled;
         };
         files_->onStateChanged += [this](SketchDocumentController& controller) {
-            frame_.setTitle("sketch - " + controller.displayName());
+            frame().setTitle("sketch - " + controller.displayName());
             return newui::SyncReturn::Handled;
         };
         files_->onDocumentReplaced += [this](SketchDocumentController&) {
@@ -346,11 +360,15 @@ namespace sketch {
             return;
         }
         newui::MenuItem* parent = it->second;
+        for (newui::MenuItem* parked : parkedMenuItems_) {
+            parked->free();
+        }
         parkedMenuItems_.clear();
         while (!parent->children().empty()) {
             newui::MenuItem* old = parent->children().back();
             parent->removeChild(old);
-            parkedMenuItems_.emplace_back(old);
+            addComponent(old);
+            parkedMenuItems_.push_back(old);
         }
         const std::vector<std::string>& recent = files_->recentFiles();
         if (recent.empty()) {
@@ -428,7 +446,7 @@ namespace sketch {
             });
         }
         onMenuItem("Help", "About sketch", [this](newui::MenuItem&) {
-            newui::Dialog::showMessageBox(frame_.frameHandle(),
+            newui::Dialog::showMessageBox(frame().frameHandle(),
                 "sketch - a small vector editor built with newui.\n\nSVG files, RGB and CMYK documents, gradients, undo/redo.",
                 "About sketch", newui::MessageBoxButtons::Ok, newui::MessageBoxIcon::Information);
         });
@@ -482,8 +500,8 @@ namespace sketch {
                 it->second->setText(commands_->redoText());
                 it->second->state().setEnabled(canRedo);
             }
-            if (auto* button = find<newui::Control>(frame_, "undoButton")) { button->setEnabled(canUndo); }
-            if (auto* button = find<newui::Control>(frame_, "redoButton")) { button->setEnabled(canRedo); }
+            if (auto* button = find<newui::Control>(frame(), "undoButton")) { button->setEnabled(canUndo); }
+            if (auto* button = find<newui::Control>(frame(), "redoButton")) { button->setEnabled(canRedo); }
         };
         document_.onChanged += [sync](SketchDocument&) { sync(); return newui::SyncReturn::Handled; };
         document_.undoStack().onActionPushed += [sync](newui::UndoStack&, const newui::UndoableAction&) { sync(); return newui::SyncReturn::Handled; };
@@ -550,7 +568,7 @@ namespace sketch {
 
     void SketchWindowController::bindToolPalette() {
         for (const ToolInfo& info : kTools) {
-            if (auto* button = find<newui::ToolbarButton>(frame_, info.button)) {
+            if (auto* button = find<newui::ToolbarButton>(frame(), info.button)) {
                 SketchTool tool = info.tool;
                 button->onCheckedChanged += [this, tool](newui::ToolbarButton& changed) {
                     if (changed.isChecked()) {
@@ -564,7 +582,7 @@ namespace sketch {
         }
         canvas_->onToolChanged += [this](CanvasView& view) {
             for (const ToolInfo& info : kTools) {
-                if (auto* button = find<newui::ToolbarButton>(frame_, info.button)) {
+                if (auto* button = find<newui::ToolbarButton>(frame(), info.button)) {
                     bool on = info.tool == view.tool();
                     if (button->isChecked() != on) {
                         button->setChecked(on);
@@ -594,7 +612,7 @@ namespace sketch {
         };
     }
 
-    // ---- Keyboard: the File shortcuts inside the canvas, and closing the window ----
+    // ---- Keyboard: the File shortcuts inside the canvas ----
 
     void SketchWindowController::bindShortcuts() {
         canvas_->onControlKey = [this](std::uint32_t vk, bool shift) {
@@ -602,11 +620,6 @@ namespace sketch {
             if (vk == newui::vkLetterO) { return commands_->run("file.open"); }
             if (vk == newui::vkLetterS) { return commands_->run(shift ? "file.saveAs" : "file.save"); }
             return false;
-        };
-        // Closing the window (X, Alt+F4) asks the same question as File > Exit; Cancel keeps it open.
-        frame_.onClosing += [this](newui::Frame&, bool& canClose) {
-            canClose = files_->canClose();
-            return newui::SyncReturn::Handled;
         };
     }
 

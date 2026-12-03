@@ -31,6 +31,7 @@ namespace manyrows {
         SpreadsheetController& sheet_;
         newui::Control* undo_ = nullptr;
         newui::Control* redo_ = nullptr;
+        newui::Connections connections_;   // its handlers on the buttons and the sheet
     };
 
 }

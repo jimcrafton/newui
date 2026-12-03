@@ -33,23 +33,23 @@ namespace sketch {
     //   - the views that show model state (the title, the Undo / Redo labels, the status bar, the check marks, the color mode) listen
     //     to the model's and the controllers' events and refresh themselves
     //
-    // It is a newui::Controller that does not call Controller::setModel() (as SpreadsheetController in the manyrows demo): the
-    // document belongs to the application, which must keep it alive for as long as the window. It registers handlers on the views
-    // it is given, so it must be created after them and live as long as they do.
+    // It is the frame's newui::FrameController, so the frame owns it (see main()): the constructor only stores what it is given,
+    // and frameDidLoad() wires everything up once the window exists. The frame frees it after a closed window's views are gone,
+    // so nothing here touches a view while being destroyed.
+    //
+    // It does not call Controller::setModel() (as SpreadsheetController in the manyrows demo): the document belongs to the
+    // application, which must keep it alive for as long as the frame.
     // @reflect ignore=true
-    class SketchWindowController : public newui::Controller {
+    class SketchWindowController : public newui::FrameController {
     public:
-        // Finds the views in `frame` (sketch.newui must have a canvas; the rest are optional) and wires everything up. The window
-        // shows `document`.
+        // The window shows `document`. Attach with frame->addComponent(new SketchWindowController(*frame, document)).
         SketchWindowController(newui::Frame& frame, SketchDocument& document);
         ~SketchWindowController() override = default;
-        SketchWindowController(const SketchWindowController&) = delete;
-        SketchWindowController& operator=(const SketchWindowController&) = delete;
 
         // Opens the file at `path` (the one named on the command line), or - for an empty path - just titles the window "Untitled".
+        // Nothing happens unless loading succeeded. The accessors below are valid only then.
         void start(const std::string& path);
 
-        newui::Frame& frame() { return frame_; }
         SketchDocument& document() { return document_; }
         CanvasView& canvas() { return *canvas_; }
         StylePanel& stylePanel() { return *stylePanel_; }
@@ -58,8 +58,14 @@ namespace sketch {
         // The menu item at "File" / "Open..." or "View/Color Mode" / "RGB" (a slash path names a submenu); null when there is none.
         newui::MenuItem* menuItem(const std::string& menuPath, const std::string& text) const;
 
+    protected:
+        // Finds the views (sketch.newui must have a canvas; the rest are optional), makes the controllers and binds them.
+        void frameDidLoad() override;
+        // Closing the window (X, Alt+F4) asks the same question as File > Exit; Cancel keeps it open.
+        void frameShouldClose(bool& canClose) override;
+
     private:
-        // ---- Binding, one concern per method (the constructor calls them in this order) ----
+        // ---- Binding, one concern per method (frameDidLoad() calls them in this order) ----
         void bindFileEvents();       // title, status text, refit after New / Open, the Open Recent submenu
         void bindZoom();             // the zoom combo and the status bar's zoom pane follow the canvas
         void bindMenus();            // menu items -> commands (a table), About
@@ -70,7 +76,7 @@ namespace sketch {
         void bindStatusBar();        // selection count, size of the selection, pointer position, tool hints
         void bindToolPalette();      // the palette's radio buttons and the canvas tool follow each other
         void bindStylePanel();       // the Gradient tool and the Color panel share their target and selected stop
-        void bindShortcuts();        // Ctrl+N / O / S inside the canvas, closing the window
+        void bindShortcuts();        // Ctrl+N / O / S inside the canvas
 
         // Binds `action` to a menu item / a toolbar button; quietly nothing when the view is not in the layout.
         void onMenuItem(const std::string& menuPath, const std::string& text, std::function<void(newui::MenuItem&)> action);
@@ -78,7 +84,6 @@ namespace sketch {
         void rebuildRecentMenu();
         void syncViewChecks();
 
-        newui::Frame& frame_;
         SketchDocument& document_;
         CanvasView* canvas_ = nullptr;
         newui::StatusBar* status_ = nullptr;
@@ -86,20 +91,21 @@ namespace sketch {
         newui::DropDownList* zoomCombo_ = nullptr;
         newui::ToolbarButton* snapButton_ = nullptr;
 
-        std::unique_ptr<SketchDocumentController> files_;
-        std::unique_ptr<SketchCommandController> commands_;
-        std::unique_ptr<StylePanel> stylePanel_;
-        std::unique_ptr<TransformPanel> transformPanel_;
-        std::unique_ptr<LayersPanel> layersPanel_;
-        std::unique_ptr<ArtboardPanel> artboardPanel_;
-        std::unique_ptr<LibraryPanel> libraryPanel_;
-        std::unique_ptr<BrushPanel> brushPanel_;
-        std::unique_ptr<TextPanel> textPanel_;
+        // Owned by the root view, made in frameDidLoad() in this order (so freed in the reverse one), before the views go.
+        SketchDocumentController* files_ = nullptr;
+        SketchCommandController* commands_ = nullptr;
+        StylePanel* stylePanel_ = nullptr;
+        TextPanel* textPanel_ = nullptr;
+        LayersPanel* layersPanel_ = nullptr;
+        ArtboardPanel* artboardPanel_ = nullptr;
+        LibraryPanel* libraryPanel_ = nullptr;
+        BrushPanel* brushPanel_ = nullptr;
+        TransformPanel* transformPanel_ = nullptr;
         // Menu items whose text or state changes ("View/Color Mode/RGB", "Edit/Undo"), found once.
         std::map<std::string, newui::MenuItem*> menuItems_;
         // Items replaced by a rebuild of Open Recent: the entry that was just clicked is still running when it asks for the rebuild,
-        // so what it replaces is only deleted by the next one.
-        std::vector<std::unique_ptr<newui::MenuItem>> parkedMenuItems_;
+        // so what it replaces is owned by this controller and only freed by the next one.
+        std::vector<newui::MenuItem*> parkedMenuItems_;
     };
 
 }

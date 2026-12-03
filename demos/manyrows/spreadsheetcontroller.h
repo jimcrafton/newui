@@ -21,7 +21,7 @@ namespace manyrows {
     // shortcuts for all of those, and the readouts that follow the table (formula bar, status bar panes).
     //
     // It works on a TimedTableView and the ManyRowsModel behind it - nothing else is required, so the lite
-    // app is just `SpreadsheetController controller(table, model)` (the shortcuts and the in-cell editor
+    // app is just `frame->createOwned<SpreadsheetController>(table, model)` (the shortcuts and the in-cell editor
     // work straight away). Each of the parts below is optional and added with a setter:
     //   setFormulaBar    name box + formula field above the table
     //   setStatusBar     the five panes (message, paint time, visible rows, selection, total)
@@ -32,11 +32,11 @@ namespace manyrows {
     //
     // It is a newui::Controller (the C between the table and the model) but does not call Controller::setModel():
     // that would make it a second owner, and the table's own TableController already owns the ManyRowsModel. It
-    // observes the model through a plain reference instead, so the model must outlive it (the demos keep both
-    // for the whole run).
+    // observes the model through a plain reference instead, so the model must outlive it.
     //
-    // Lifetime: it registers handlers on the table and the controls it is given, so it must be created
-    // after them and destroyed no earlier than them (the demos keep it for the whole run).
+    // Lifetime: a heap object with an owner that goes before the table does (the full app's window controller,
+    // the lite app's frame, a test's table view). Its handlers on the table, the model, the formula bar and the
+    // menus are its connections(), so they end as it is freed; it takes its commit handler back from the table.
     // @reflect ignore=true
     class SpreadsheetController : public newui::Controller {
     public:
@@ -134,6 +134,9 @@ namespace manyrows {
         // Undo / Redo buttons from canUndo() / canRedo().
         typedef newui::Delegate<SpreadsheetController> HistoryDelegate;
         HistoryDelegate onHistoryChanged;
+
+    protected:
+        void beforeDestruction() override;
 
     private:
         // True (after saying why in the status bar) when the edit guard refuses edits right now.

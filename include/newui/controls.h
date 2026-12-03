@@ -9,6 +9,7 @@
 
 #include <newui/newui.h>
 #include <newui/action.h>
+
 #include <newui/controllers.h>
 #include <newui/delegate.h>
 #include <newui/geometry.h>
@@ -166,6 +167,10 @@ namespace newui {
         Button();
         virtual ~Button() {}
 
+        // A button's height is always that of its font (Font::controlHeight()), so all buttons of one font match; setDesiredSize() (or the
+        // width in a .newui file) only sets the width, which is otherwise the current one.
+        Size desiredSize() const override;
+
         const std::string& text() const { return text_; }
         void setText(const std::string& text);
 
@@ -174,6 +179,10 @@ namespace newui {
         // part itself, not text (same "chrome vs. content" split
         // LabelStyle handles for a plain ViewStyle, viewstyle.h).
         void setTextColor(BLRgba32 color);
+
+        // A UIColorRole name the text follows, read again on every theme change (see Label::setTextRole()).
+        const std::string& textRole() const { return textRole_; }
+        void setTextRole(const std::string& role);
 
         // Centered both ways by default. Left / Right and Top / Bottom keep the text a few pixels in from the edge.
         TextAlignment textAlignment() const { return textAlignment_; }
@@ -231,8 +240,12 @@ namespace newui {
         SyncReturn handleClicked(Control& sender);
         SyncReturn handleStateChanged(Control& sender);
 
+        void themeChanged() override;
+
         std::string text_;
         BLVar textColor_;
+        std::string textRole_;
+        bool textColorFromRole_ = true;   // false once setTextColor() gave it a color of its own
         bool isToggleButton_ = false;
         bool checked_ = false;
         bool pressing_ = false;
@@ -373,6 +386,11 @@ namespace newui {
         void setLinkColor(BLRgba32 color);
         void setHoveredLinkColor(BLRgba32 color);
 
+        // A UIColorRole name ("MutedText", "HighlightBackground", ...) the text follows, read again on every theme change
+        // (LabelStyle::textRole()). Empty goes back to the state-driven color. A color set with setTextColor() replaces it.
+        const std::string& textRole() const { return labelStyle_->textRole(); }
+        void setTextRole(const std::string& role);
+
         typedef Delegate<Label> LinkClickedDelegate;
         LinkClickedDelegate onLinkClicked;
 
@@ -388,6 +406,7 @@ namespace newui {
         SyncReturn handleMouseLeft(View& sender, const Point& pt, std::uint32_t btnMask, std::uint32_t keyMask);
         SyncReturn handleStateChanged(Control& sender);
         SyncReturn handleClicked(Control& sender);
+        void themeChanged() override;
 
         std::string text_;
         bool hotLink_ = false;
@@ -396,6 +415,10 @@ namespace newui {
         BLVar textColor_;
         BLVar linkColor_;
         BLVar hoveredLinkColor_;
+        // false once the matching setter gave the color a value of its own; only a role color is read again on a theme change
+        bool textColorFromRole_ = true;
+        bool linkColorFromRole_ = true;
+        bool hoveredLinkColorFromRole_ = true;
         LabelStyle* labelStyle_ = nullptr;
     };
 
@@ -430,13 +453,19 @@ namespace newui {
         // Drawn on top of the border - see this class's own comment.
         void setTextColor(BLRgba32 color);
 
+        const std::string& textRole() const { return textRole_; }
+        void setTextRole(const std::string& role);
+
         void paint(BLContext& ctx) override;
 
     private:
         SyncReturn handleStateChanged(Control& sender);
+        void themeChanged() override;
 
         std::string text_;
         BLVar textColor_;
+        std::string textRole_;
+        bool textColorFromRole_ = true;
     };
 
     // A read-only status Control - not really interactive (still inherits
@@ -546,6 +575,9 @@ namespace newui {
     public:
         Slider();
         virtual ~Slider() {}
+
+        // A horizontal slider is as tall as a text field next to it (Font::controlHeight() of the UI font); only its width can be set.
+        Size desiredSize() const override;
 
         typedef Delegate<Slider> ValueChangedDelegate;
         // Fired whenever value() actually changes (setValue() rounds -
@@ -1287,6 +1319,9 @@ namespace newui {
 
         void setTextColor(BLRgba32 color);
 
+        const std::string& textRole() const { return textRole_; }
+        void setTextRole(const std::string& role);
+
         // Resources/-relative path (Bundle::resourcePath()) - "" means no
         // icon (text-only, unchanged behavior). Painted via Item::
         // paintItemIcon() (items.h), same shared cache/blit every other
@@ -1326,9 +1361,12 @@ namespace newui {
         SyncReturn handlePressEnd(View& sender, const Point& pt, std::uint32_t btnMask, std::uint32_t keyMask);
         SyncReturn handleClicked(Control& sender);
         SyncReturn handleStateChanged(Control& sender);
+        void themeChanged() override;
 
         std::string text_;
         BLVar textColor_;
+        std::string textRole_;
+        bool textColorFromRole_ = true;
         std::string icon_;
         float iconSize_ = kIconSize;
         TextAlignment textAlignment_ = TextAlignment::Center;
@@ -1402,11 +1440,18 @@ namespace newui {
 
         void setTextColor(BLRgba32 color);
 
+        const std::string& textRole() const { return textRole_; }
+        void setTextRole(const std::string& role);
+
         void paint(BLContext& ctx) override;
 
     private:
+        void themeChanged() override;
+
         std::string text_;
         BLVar textColor_;
+        std::string textRole_;
+        bool textColorFromRole_ = true;
     };
 
     // A horizontal strip of StatusPanes along the bottom of a window - FlexLayout-based, same
@@ -1514,18 +1559,25 @@ namespace newui {
     // all, see its own class comment), TextControl's own
     // handleScrollOffsetChanged() (controls.cpp) is the only real
     // caller, forwarding a hosting ScrollView's notification straight
-    // through. Deliberately not owner_'s own origin() (View's existing
+    // through. Deliberately not control_'s own origin() (View's existing
     // scroll-offset primitive, view.h) - see onScrollOffsetChanged's own
     // doc comment (view.h) for why that specific reuse is wrong for a
     // view that might own real children of its own (an earlier version
     // of this class did, see HANDOFF.md's Part 53-55 history).
     class TextController : public Controller {
     public:
-        explicit TextController(Control& owner);
+        explicit TextController(Control& control);
 
-        // Unregisters owner_ from the model (Model::removeView()) while both are still alive - the
-        // model itself is destroyed later, by ~Controller().
+        // Unregisters control_ from the model (Model::removeView()) when beforeDestruction() did not (a plain delete,
+        // where the model this owns is destroyed later, by ~Component()).
         ~TextController();
+
+    protected:
+        // Unregisters control_ from the model while the model still exists: free() frees an owned model before the
+        // destructor runs.
+        void beforeDestruction() override;
+
+    public:
 
         // Narrows Controller's own model()/setModel() (controllers.h) to the concrete text::TextModel every
         // caller here actually wants - hides (doesn't override; a
@@ -1538,34 +1590,11 @@ namespace newui {
         text::TextModel& model() { return static_cast<text::TextModel&>(*Controller::model()); }
         const text::TextModel& model() const { return static_cast<const text::TextModel&>(*Controller::model()); }
 
-        // Swaps in a different TextModel (e.g. a custom subclass) - a
-        // no-op for nullptr, since Controller::model() is never null here
-        // (every handler below dereferences it directly, via model()
-        // above). Unregisters owner_ from the old model (Model::
-        // removeView()) before Controller::setModel() destroys it, then
-        // wires the new one up exactly the same way the constructor
-        // already does for the default instance. Controller::setModel()
-        // also handles the onChanged-to-modelChanged() subscription
-        // TextController inherits but doesn't currently use (addView()
-        // below is the real repaint-on-change path here; modelChanged()
-        // stays available for a subclass that wants it).
-        void setModel(std::unique_ptr<text::TextModel> model) {
-            if (model == nullptr) {
-                return;
-            }
-            if (Controller::model() != nullptr) {
-                this->model().removeView(&owner_);
-            }
-            text::TextModel* attached = model.get();
-            Controller::setModel(std::unique_ptr<Model>(std::move(model)));
-            attached->addView(&owner_);
-            attached->onBeforeChar.add(this, &TextController::handleModelBeforeChar);
-            attached->onBeforeRangeChanged.add(this, &TextController::handleModelBeforeRangeChanged);
-            attached->onAfterChar.add(this, &TextController::handleModelAfterChar);
-            attached->onAfterRangeChanged.add(this, &TextController::handleModelAfterRangeChanged);
-            modelAttached(*attached);
-            owner_.style().markDirty();
-        }
+        // Swaps in a different TextModel (e.g. a custom subclass), with Controller::setModel()'s
+        // ownership rule. A no-op for nullptr: model() is never null here. Unregisters control_ from
+        // the old model and drops this controller's subscriptions to it before it may be freed, then
+        // wires the new one up the way the constructor does for the default instance.
+        void setModel(text::TextModel* model);
 
         text::TextSelection& selection() { return selection_; }
         const text::TextSelection& selection() const { return selection_; }
@@ -1587,10 +1616,15 @@ namespace newui {
         const text::TextInputTraits& inputTraits() const { return traits_; }
 
         const Font& font() const { return font_; }
-        void setFont(const Font& font) { font_ = font; owner_.style().markDirty(); }
+        void setFont(const Font& font) { font_ = font; control_.style().markDirty(); }
 
         const Color& textColor() const { return textColor_; }
-        void setTextColor(const Color& color) { textColor_ = color; owner_.style().markDirty(); }
+        void setTextColor(const Color& color) { textColor_ = color; textColorFromRole_ = false; textRole_.clear(); control_.style().markDirty(); }
+        // A UIColorRole name the text follows, read again on every theme change (see Label::setTextRole()).
+        const std::string& textRole() const { return textRole_; }
+        void setTextRole(const std::string& role);
+        // The owner's themeChanged(): reads the role color again unless setTextColor() gave it one of its own.
+        void themeChanged();
 
         // Per-range colors over textColor() (text::TextColorRun) - e.g. syntax highlighting; empty =
         // plain text. Edits move them along (see adjustRunsForEdit()), so they stay on the right
@@ -1599,7 +1633,7 @@ namespace newui {
         //@reflect ignore=true
         const std::vector<text::TextColorRun>& colorRuns() const { return colorRuns_; }
         //@reflect ignore=true
-        void setColorRuns(std::vector<text::TextColorRun> runs) { colorRuns_ = std::move(runs); owner_.style().markDirty(); }
+        void setColorRuns(std::vector<text::TextColorRun> runs) { colorRuns_ = std::move(runs); control_.style().markDirty(); }
 
         // Bold / italic / underline / strikethrough ranges (text::TextFontRun) - applied to the
         // one layout that's both drawn and hit-tested, so the caret stays on the glyphs. Same
@@ -1607,7 +1641,7 @@ namespace newui {
         //@reflect ignore=true
         const std::vector<text::TextFontRun>& fontRuns() const { return fontRuns_; }
         //@reflect ignore=true
-        void setFontRuns(std::vector<text::TextFontRun> runs) { fontRuns_ = std::move(runs); owner_.style().markDirty(); }
+        void setFontRuns(std::vector<text::TextFontRun> runs) { fontRuns_ = std::move(runs); control_.style().markDirty(); }
 
         // The layout this controller draws and hit-tests against - current as of the last
         // ensureLayoutUpToDate().
@@ -1619,7 +1653,7 @@ namespace newui {
         //@reflect ignore=true
         const std::vector<text::TextDecoration>& decorations() const { return decorations_; }
         //@reflect ignore=true
-        void setDecorations(std::vector<text::TextDecoration> decorations) { decorations_ = std::move(decorations); owner_.style().markDirty(); }
+        void setDecorations(std::vector<text::TextDecoration> decorations) { decorations_ = std::move(decorations); control_.style().markDirty(); }
 
         // Messages after, and tints behind, the lines holding each one's offset (text::LineAnnotation)
         // - same keep-in-step contract as setDecorations(): the offsets move with edits. One of each is
@@ -1627,7 +1661,7 @@ namespace newui {
         //@reflect ignore=true
         const std::vector<text::LineAnnotation>& lineAnnotations() const { return lineAnnotations_; }
         //@reflect ignore=true
-        void setLineAnnotations(std::vector<text::LineAnnotation> annotations) { lineAnnotations_ = std::move(annotations); owner_.style().markDirty(); }
+        void setLineAnnotations(std::vector<text::LineAnnotation> annotations) { lineAnnotations_ = std::move(annotations); control_.style().markDirty(); }
 
         // The index into lineAnnotations() of the message shown under localPt (this control's own
         // coordinates), or npos. Same one-per-line rule as drawLineAnnotations().
@@ -1642,7 +1676,7 @@ namespace newui {
 
         // Whether spaces (a dot), tabs (an arrow) and line endings (CR / LF / CRLF) are marked.
         bool showsWhitespace() const { return showsWhitespace_; }
-        void setShowsWhitespace(bool shows) { showsWhitespace_ = shows; owner_.style().markDirty(); }
+        void setShowsWhitespace(bool shows) { showsWhitespace_ = shows; control_.style().markDirty(); }
 
         // Whether the caret's own line gets a faint full-width background tint (VS/VS Code-style
         // "current line highlight") - see drawCurrentLineHighlight()'s own comment for why this
@@ -1650,11 +1684,11 @@ namespace newui {
         // only ever covers the *text's* own extent on that line, never the full control width, and
         // this needs to span it regardless of how short the line's actual text is).
         bool highlightsCurrentLine() const { return highlightsCurrentLine_; }
-        void setHighlightsCurrentLine(bool highlight) { highlightsCurrentLine_ = highlight; owner_.style().markDirty(); }
+        void setHighlightsCurrentLine(bool highlight) { highlightsCurrentLine_ = highlight; control_.style().markDirty(); }
 
         // Tab stops every tabWidth() characters (default 4; 0: DirectWrite's default).
         std::size_t tabWidth() const { return tabWidth_; }
-        void setTabWidth(std::size_t width) { tabWidth_ = width; owner_.style().markDirty(); }
+        void setTabWidth(std::size_t width) { tabWidth_ = width; control_.style().markDirty(); }
 
         bool isMultiline() const { return multiline_; }
         void setMultiline(bool value) { multiline_ = value; }
@@ -1765,7 +1799,7 @@ namespace newui {
 
         // Every one of these mirrors the identically-named View delegate
         // (minus the View& sender parameter, which this class has no use
-        // for - owner_ already identifies it) - the owning Control's own
+        // for - control_ already identifies it) - the owning Control's own
         // constructor wires onGotFocus/onMouseDown/etc. to a thin
         // forwarding method that calls straight into these (see
         // TextField::TextField()/TextControl::TextControl()). Virtual so
@@ -1817,7 +1851,7 @@ namespace newui {
         bool paste();
 
     protected:
-        Control& owner() const { return owner_; }
+        Control& control() const { return control_; }
 
         // Folds laid out by ensureLayoutUpToDate() - none here; TextFoldingController has them.
         virtual const std::vector<text::TextFold>& layoutFolds() const;
@@ -1828,7 +1862,7 @@ namespace newui {
         // Maps a point in the owner's own local space (as delivered by
         // onMouseDown/onMouseMove/onMouseUp/onMouseDblClick) into
         // layoutEngine_'s own coordinate space, anchored at
-        // owner_.getClientBounds()'s own top-left - see paint()'s own
+        // control_.getClientBounds()'s own top-left - see paint()'s own
         // ctx.translate(clientBounds.left(), clientBounds.top()) - plus
         // scrollOffsetY_, since layoutEngine_'s own coordinates are
         // always in absolute, unscrolled document space (y=0 is the very
@@ -1858,6 +1892,10 @@ namespace newui {
         void moveCaret(size_t newOffset, bool extendSelection, bool resetPreferredColumn = true);
 
     private:
+        void detachModel();
+
+        // To the model's onBeforeChar/onAfterChar/range events; the model may be shared, so they go with it.
+        std::vector<Connection> modelConnections_;
 
         // vkUpArrow/vkDownArrow - hit-tests one line above/below the
         // caret's current on-screen position (via two existing
@@ -1907,7 +1945,7 @@ namespace newui {
         SyncReturn handleModelBeforeChar(text::TextModel& sender, size_t offset, wchar_t ch, text::CharChangeKind kind, bool& canChange);
         SyncReturn handleModelBeforeRangeChanged(text::TextModel& sender, const text::TextRange& range, const std::wstring& replacement, bool& canChange);
 
-        Control& owner_;
+        Control& control_;
         bool multiline_ = false;
         bool wordWrap_ = true;
         TextAlignment textAlignment_ = TextAlignment::Left;
@@ -1941,8 +1979,11 @@ namespace newui {
         float preferredColumnX_ = 0.0f;
         bool hasPreferredColumnX_ = false;
 
+
         Font font_;
         Color textColor_;
+        std::string textRole_;
+        bool textColorFromRole_ = true;   // false once setTextColor() gave it a color of its own
         std::vector<text::TextColorRun> colorRuns_;
         std::vector<text::TextFontRun> fontRuns_;
         std::vector<text::TextDecoration> decorations_;
@@ -1989,6 +2030,9 @@ namespace newui {
         TextField();
         virtual ~TextField() {}
 
+        // Like Button: the height is always the font's (Font::controlHeight()); only the width can be set.
+        Size desiredSize() const override;
+
         // Direct access to the owned TextController itself - most callers
         // want the narrower model()/selection()/caret()/inputTraits()/
         // font()/textColor() forwarders below instead; this is for
@@ -1997,21 +2041,15 @@ namespace newui {
         TextController& controller() { return *controller_; }
         const TextController& controller() const { return *controller_; }
 
-        // Swaps in a different TextController - e.g. a custom subclass
-        // overriding one of its handleXxx()/moveCaret()-style hooks for
-        // app-specific editing behavior. The caller constructs it
-        // themselves against this TextField as its own owner
-        // (std::make_unique<MyTextController>(*this)), same as this
-        // class's own constructor already does for the default instance -
-        // setController() only takes ownership, it doesn't build one.
-        void setController(std::unique_ptr<TextController> controller) {
-            if (controller == nullptr) {
-                return;
-            }
-            controller_ = std::move(controller);
-            controller_->model().onChanged.add(this, &TextField::handleModelChanged);
-            style().markDirty();
-        }
+        // Hands the theme change on to the controller, which holds the text color.
+        void themeChanged() override;
+
+        // Swaps in a different TextController - e.g. a custom subclass overriding one of its handleXxx()/moveCaret()-style
+        // hooks - built against this field: setController(new MyTextController(*field)). A controller nobody owns becomes
+        // this field's (addComponent()); the one it replaces is freed if this field owned it. A no-op for nullptr or the
+        // current one.
+        //@reflect ignore=true
+        void setController(TextController* controller);
 
         text::TextModel& model() { return controller_->model(); }
         const text::TextModel& model() const { return controller_->model(); }
@@ -2019,16 +2057,8 @@ namespace newui {
         // Swaps in a different TextModel (e.g. a custom subclass) - see
         // TextController::setModel()'s own doc comment (a no-op for
         // nullptr; tears down/rewires the old and new model's
-        // registration and subscriptions for you). Also re-subscribes
-        // handleModelChanged() (which reports "text" to onPropertyChanged,
-        // so the text can be bound) to the new model.
-        void setModel(std::unique_ptr<text::TextModel> model) {
-            if (model == nullptr) {
-                return;
-            }
-            controller_->setModel(std::move(model));
-            controller_->model().onChanged.add(this, &TextField::handleModelChanged);
-        }
+        // registration and subscriptions for you).
+        void setModel(text::TextModel* model) { controller_->setModel(model); }
 
         // Convenience forwarders to model() - text()/setText() are the
         // common case; reach model() directly for insert()/remove()/
@@ -2066,6 +2096,8 @@ namespace newui {
 
         const Color& textColor() const { return controller_->textColor(); }
         void setTextColor(const Color& color) { controller_->setTextColor(color); }
+        const std::string& textRole() const { return controller_->textRole(); }
+        void setTextRole(const std::string& role) { controller_->setTextRole(role); }
 
         typedef Delegate<TextField> ReturnPressedDelegate;
         // Fired when Enter/Return is pressed while this TextField has
@@ -2114,7 +2146,7 @@ namespace newui {
         SyncReturn handleKeyDown(View& sender, std::uint32_t keyMask, int keyCharVal, int repeatCount, std::uint32_t VKeyCode);
         SyncReturn handleModelChanged(Model& sender);
 
-        std::unique_ptr<TextController> controller_;
+        TextController* controller_ = nullptr;
         text::TextRenderer renderer_;
         ThemedEditStyle* editStyle_ = nullptr;
         std::string placeholder_;
@@ -2154,48 +2186,27 @@ namespace newui {
     class TextControl : public Control {
     public:
         TextControl();
-        virtual ~TextControl() {}
+        virtual ~TextControl() { modelChangedConnection_.disconnect(); }
 
         // Direct access to the owned TextController itself - see
         // TextField::controller()'s own doc comment (same idea).
         TextController& controller() { return *controller_; }
         const TextController& controller() const { return *controller_; }
 
-        // Swaps in a different TextController - see TextField::
-        // setController()'s own doc comment for the general contract
-        // (caller builds it, this only takes ownership). Also re-does
-        // this class's own model().onChanged subscription (handleModelChanged,
-        // below) against the new controller's model - the old
-        // subscription only ever pointed at the old controller's own
-        // model, which setController() just replaced.
-        void setController(std::unique_ptr<TextController> controller) {
-            if (controller == nullptr) {
-                return;
-            }
-            controller_ = std::move(controller);
-            // A TextControl is always multi-line - without this a swapped-in controller ignores Return.
-            controller_->setMultiline(true);
-            controller_->model().onChanged.add(this, &TextControl::handleModelChanged);
-            style().markDirty();
-            onContentSizeChanged(*this);
-        }
+        // Hands the theme change on to the controller, which holds the text color.
+        void themeChanged() override;
+
+        // Swaps in a different TextController - the same contract as TextField::setController(). Also makes it multi-line
+        // and subscribes handleModelChanged (below) to its model.
+        //@reflect ignore=true
+        void setController(TextController* controller);
 
         text::TextModel& model() { return controller_->model(); }
         const text::TextModel& model() const { return controller_->model(); }
 
-        // Swaps in a different TextModel - see TextController::setModel()'s
-        // own doc comment for the general contract. Also re-does this
-        // class's own model().onChanged subscription (handleModelChanged,
-        // below) against the new model, same reason setController() does
-        // (the old subscription only ever pointed at the old model).
-        void setModel(std::unique_ptr<text::TextModel> model) {
-            if (model == nullptr) {
-                return;
-            }
-            controller_->setModel(std::move(model));
-            controller_->model().onChanged.add(this, &TextControl::handleModelChanged);
-            onContentSizeChanged(*this);
-        }
+        // Swaps in a different TextModel - see TextController::setModel() for the contract. Also moves
+        // this control's own model().onChanged subscription (handleModelChanged, below) to the new model.
+        void setModel(text::TextModel* model);
 
         const std::wstring& text() const { return controller_->model().text(); }
         void setText(const std::wstring& text) { controller_->model().setText(text); }
@@ -2240,6 +2251,8 @@ namespace newui {
 
         const Color& textColor() const { return controller_->textColor(); }
         void setTextColor(const Color& color) { controller_->setTextColor(color); }
+        const std::string& textRole() const { return controller_->textRole(); }
+        void setTextRole(const std::string& role) { controller_->setTextRole(role); }
 
         // See TextController::setColorRuns().
         //@reflect ignore=true
@@ -2256,11 +2269,12 @@ namespace newui {
         // Styling by name instead of raw runs: ranges name TextStyles in the sheet, and are
         // expanded into color runs, font runs and decorations (text::expandTextStyles()), replacing
         // whatever those held. Swapping the sheet (a light/dark theme, say) restyles the same
-        // ranges; so does restyle() after editing a style in place. The sheet may be shared.
+        // ranges; so does restyle() after editing a style in place. An unowned sheet is adopted; one owned elsewhere is only
+        // used (its owner keeps it until this control is gone or set another); a replaced sheet this control owns is freed.
         //@reflect ignore=true
-        void setStyleSheet(std::shared_ptr<const TextStyleSheet> sheet) { styleSheet_ = std::move(sheet); restyle(); }
+        void setStyleSheet(TextStyleSheet* sheet);
         //@reflect ignore=true
-        const std::shared_ptr<const TextStyleSheet>& styleSheet() const { return styleSheet_; }
+        const TextStyleSheet* styleSheet() const { return styleSheet_; }
         //@reflect ignore=true
         void setStyledRanges(std::vector<text::TextStyleRange> ranges) { styledRanges_ = std::move(ranges); restyle(); }
         //@reflect ignore=true
@@ -2329,9 +2343,14 @@ namespace newui {
         // a ScrollView that already finished its initial layout before
         // this control had this much (or this little) content.
         SyncReturn handleModelChanged(Model& sender);
+        void subscribeToModel();
 
-        std::unique_ptr<TextController> controller_;
-        std::shared_ptr<const TextStyleSheet> styleSheet_;
+        TextController* controller_ = nullptr;
+        Connection modelChangedConnection_;  // to controller_->model().onChanged; moved on a model or controller swap
+        void notification(Component& component, Operation operation) override;
+        void freeOwnedComponent(Component& component) override;
+
+        TextStyleSheet* styleSheet_ = nullptr;
         std::vector<text::TextStyleRange> styledRanges_;
         text::TextRenderer renderer_;
         ThemedEditStyle* editStyle_ = nullptr;
@@ -2392,28 +2411,21 @@ namespace newui {
         ListController& controller() { return *controller_; }
         const ListController& controller() const { return *controller_; }
 
-        // Swaps in a different ListController (e.g. a custom subclass
-        // overriding createItem() to pick a different Item class per
-        // index, per items-plan.md) - a no-op for nullptr. Re-wires
-        // onDataChanged (below) against the new controller, same "the old
-        // subscription only ever pointed at the old instance" reasoning
-        // TextControl::setController() already has for its own model()
-        // onChanged subscription.
-        //
-        // Shared ownership: one controller can back several views over the same data (a
-        // DropDownList and its popup list do exactly that). A std::unique_ptr<Derived> argument
-        // still converts implicitly, so existing call sites are unchanged.
-        void setController(std::shared_ptr<ListController> controller);
-        std::shared_ptr<ListController> sharedController() const { return controller_; }
+        // Swaps in a different ListController (e.g. a custom subclass overriding createItem() to pick a different Item class
+        // per index) - a no-op for nullptr or the current one. A controller nobody owns becomes this view's
+        // (addComponent()); one that is already owned is only used, so several views can show the same
+        // controller (a DropDownList and its popup list do) while it outlives them. The one it replaces is freed if this
+        // view owned it.
+        //@reflect ignore=true
+        void setController(ListController* controller);
 
         ListModel* model() const { return controller_->model(); }
 
-        // Hands model to this view's controller, which owns it from here on (Controller::
-        // setModel()'s contract) - keep model() (or a pointer taken before the call) to go on
-        // using it. ListModel specifically, not plain Model - see ListController::model()/
-        // setModel()'s own doc comment (controllers.h) for why. Fires onContentSizeChanged
+        // Hands model to this view's controller (Controller::setModel()'s ownership rule: a model
+        // nobody owns becomes the controller's). ListModel specifically, not plain Model - see
+        // ListController::model()/setModel() (controllers.h) for why. Fires onContentSizeChanged
         // (view.h) - itemCount() almost certainly just changed - and repaints.
-        void setModel(std::unique_ptr<ListModel> model);
+        void setModel(ListModel* model);
 
         // Whether the row currently under the mouse gets a lighter
         // highlight (Item::setHighlighted(), items.h) - on by default,
@@ -2590,7 +2602,7 @@ namespace newui {
         // early when itemCount() == 0).
         std::size_t currentKeyboardLead() const;
 
-        std::shared_ptr<ListController> controller_;
+        ListController* controller_ = nullptr;
         Connection dataChangedConnection_;  // to controller_->onDataChanged; removed on swap/destroy
         float scrollOffsetY_ = 0.0f;
         std::set<std::size_t> selectedIndices_;
@@ -2660,19 +2672,15 @@ namespace newui {
         TreeController& controller() { return *controller_; }
         const TreeController& controller() const { return *controller_; }
 
-        // Swaps in a different TreeController (e.g. a custom subclass
-        // overriding createItem() or itemHeight()) - a no-op for nullptr.
-        // Re-wires onDataChanged against the new controller, same
-        // reasoning ListView::setController() already has - including its shared ownership
-        // (see there).
-        void setController(std::shared_ptr<TreeController> controller);
-        std::shared_ptr<TreeController> sharedController() const { return controller_; }
+        // Swaps in a different TreeController (e.g. a custom subclass overriding createItem() or itemHeight()) - the same
+        // contract as ListView::setController().
+        //@reflect ignore=true
+        void setController(TreeController* controller);
 
         TreeModel* model() const { return controller_->model(); }
 
-        // The controller owns model from here on - see ListView::setModel()'s own doc comment
-        // for the same reasoning, TreeModel in place of ListModel.
-        void setModel(std::unique_ptr<TreeModel> model);
+        // Same as ListView::setModel(), TreeModel in place of ListModel.
+        void setModel(TreeModel* model);
 
         bool hoverHighlightEnabled() const { return hoverHighlightEnabled_; }
         void setHoverHighlightEnabled(bool value);
@@ -2792,7 +2800,7 @@ namespace newui {
         // visibleCount() == 0).
         std::size_t currentKeyboardLead() const;
 
-        std::shared_ptr<TreeController> controller_;
+        TreeController* controller_ = nullptr;
         Connection dataChangedConnection_;  // to controller_->onDataChanged; removed on swap/destroy
         float scrollOffsetY_ = 0.0f;
         std::set<std::vector<std::size_t>> selectedPaths_;
@@ -2863,13 +2871,14 @@ namespace newui {
         TableController& controller() { return *controller_; }
         const TableController& controller() const { return *controller_; }
 
-        void setController(std::shared_ptr<TableController> controller);
-        std::shared_ptr<TableController> sharedController() const { return controller_; }
+        // The same contract as ListView::setController(), except that null throws.
+        //@reflect ignore=true
+        void setController(TableController* controller);
 
         TableModel* model() const { return controller_->model(); }
 
-        // The controller owns the model from here on - same contract as ListView::setModel().
-        void setModel(std::unique_ptr<TableModel> model);
+        // Same contract as ListView::setModel().
+        void setModel(TableModel* model);
 
         // Selection is transient UI state, not document data - none of these is a reflected
         // property (activeRow()/activeColumn() would also throw with no active cell, which a
@@ -2941,7 +2950,7 @@ namespace newui {
         float gutterWidth() const;
         float headerHeight() const;
 
-        std::shared_ptr<TableController> controller_;
+        TableController* controller_ = nullptr;
         Connection dataChangedConnection_;  // to controller_->onDataChanged; removed on swap/destroy
         Point scrollOffset_;
 
@@ -2988,22 +2997,23 @@ namespace newui {
         DropDownList();
         ~DropDownList() override;
 
+        // Like Button: the height is always the UI font's (Font::controlHeight()); only the width can be set.
+        Size desiredSize() const override;
+
         // The same controller the popup list uses (shared, not a copy) - so this is where to
         // customize the rows: controller().setDefaultItemClassName("MyItem"), a custom subclass via
         // setController(), row height, ... all apply to the popup too.
         ListController& controller() { return *controller_; }
         const ListController& controller() const { return *controller_; }
-        // Swaps the controller, including in the popup list if it already exists. A no-op for
-        // nullptr or the current one. Clears selectedIndex() if it's no longer valid against the
-        // new controller's model.
-        void setController(std::shared_ptr<ListController> controller);
-        std::shared_ptr<ListController> sharedController() const { return controller_; }
+        // Swaps the controller, including in the popup list if it already exists (which only uses it). The same ownership
+        // as ListView::setController(). Clears selectedIndex() if it's no longer valid against the new controller's model.
+        //@reflect ignore=true
+        void setController(ListController* controller);
 
         ListModel* model() const { return controller_->model(); }
-        // Same ownership as ListView::setModel() - the (shared) controller owns model. See its
-        // own doc comment (controls.h). Clears selectedIndex() if it's no longer valid against
-        // the new model's size().
-        void setModel(std::unique_ptr<ListModel> model);
+        // Same ownership as ListView::setModel(), through the controller the popup list shares.
+        // Clears selectedIndex() if it's no longer valid against the new model's size().
+        void setModel(ListModel* model);
 
         std::optional<std::size_t> selectedIndex() const { return selectedIndex_; }
         // A no-op if unchanged. Does not itself validate index against
@@ -3085,15 +3095,19 @@ namespace newui {
         // already-selected row rather than an arbitrary one.
         void moveKeyboardHighlight(int delta);
 
-        std::shared_ptr<ListController> controller_;  // shared with popupListView_
-        std::unique_ptr<PopupFrame> popup_;
+        // Clears popup_ when the popup frees itself (its window went with the one that owned it).
+        void notification(Component& component, Operation operation) override;
+
+        ListController* controller_ = nullptr;  // popupListView_ uses it too
+        PopupFrame* popup_ = nullptr;           // owned by this
         // popupListView_ is wrapped in popupScroll_ (a real ScrollView, not the plain FlexLayout
         // arrangement this used before) so a popup taller than kMaxPopupHeight's worth of rows
         // (openPopup(), controls.cpp) gets a real vertical scrollbar and responds to the mouse
         // wheel - ListView already answers onQueryContentSize (its own constructor), so it needs
         // no LayoutParams of its own once it's ScrollView's content child; only popupScroll_ does
         // (to fill popup_->rootView()'s own vertical FlexLayout). Both owned by popup_->rootView()'s
-        // normal addChild() chain, not by this class directly.
+        // normal addChild() chain, not by this class directly - and both go with the popup's window,
+        // which Windows destroys along with the window that owned it. Cleared from popupListView_->onFreeing().
         ScrollView* popupScroll_ = nullptr;
         ListView* popupListView_ = nullptr;
         std::optional<std::size_t> selectedIndex_;

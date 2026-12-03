@@ -21,10 +21,11 @@ namespace sketch {
 
     SketchDocumentController::SketchDocumentController(SketchDocument& document, newui::Frame& frame)
         : document_(document), frame_(frame) {
-        document_.onModifiedChanged += [this](newui::Document&) {
+        // The document outlives this controller: the subscription goes with the controller.
+        connect(document_.onModifiedChanged, [this](newui::Document&) {
             onStateChanged(*this);
             return newui::SyncReturn::Handled;
-        };
+        });
         std::string folder = newui::SpecialFolders::roamingAppData();
         if (!folder.empty()) {
             setRecentFilesPath(folder + "/sketch/recent.txt");

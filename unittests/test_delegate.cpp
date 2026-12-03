@@ -3,6 +3,7 @@
 #include <gtest/gtest.h>
 
 #include <atomic>
+#include <memory>
 #include <thread>
 #include <type_traits>
 #include <vector>
@@ -466,6 +467,385 @@ TEST(Connections, MovedFromOwnerNoLongerRemoves) {
     moved.clear();
     delegate.syncCall(sender);
     EXPECT_EQ(g_callCount, 1);
+}
+
+namespace {
+
+newui::Delegate<int>::Callback countInto(int& count) {
+    return [&count](int&) {
+        ++count;
+        return newui::SyncReturn::Handled;
+    };
+}
+
+}  // namespace
+
+TEST(Connections, CanBeDestroyedAfterItsDelegate) {
+    int count = 0;
+    auto delegate = std::make_unique<newui::Delegate<int>>();
+    {
+        newui::Connections connections;
+        connections.add(*delegate, countInto(count));
+        delegate.reset();
+    }
+    EXPECT_EQ(count, 0);
+}
+
+TEST(Connections, SizeAndClearStillWorkOnceTheDelegatesAreGone) {
+    int count = 0;
+    newui::Connections connections;
+    {
+        newui::Delegate<int> delegate;
+        connections.add(delegate, countInto(count));
+    }
+    EXPECT_EQ(connections.size(), 1u);
+    connections.clear();
+    EXPECT_EQ(connections.size(), 0u);
+}
+
+TEST(Connection, DisconnectRemovesOnlyItsOwnListener) {
+    int first = 0;
+    int second = 0;
+    newui::Delegate<int> delegate;
+    newui::Connection connection = delegate.add(countInto(first));
+    delegate.add(countInto(second));
+
+    connection.disconnect();
+    EXPECT_FALSE(connection.connected());
+    connection.disconnect();
+
+    int sender = 0;
+    delegate.syncCall(sender);
+    EXPECT_EQ(first, 0);
+    EXPECT_EQ(second, 1);
+}
+
+TEST(Connection, DisconnectAfterTheDelegateIsGoneDoesNothing) {
+    int count = 0;
+    newui::Connection connection;
+    {
+        newui::Delegate<int> delegate;
+        connection = delegate.add(countInto(count));
+    }
+    EXPECT_FALSE(connection.connected()) << "the delegate cleared it as it went";
+    connection.disconnect();
+    EXPECT_FALSE(connection.connected());
+}
+
+TEST(Connection, ADelegateThatGoesClearsEveryHandleMadeFromIt) {
+    int count = 0;
+    newui::Connection first;
+    newui::Connection second;
+    newui::Connection other;
+    newui::Delegate<int> stays;
+    other = stays.add(countInto(count));
+    {
+        newui::Delegate<int> delegate;
+        first = delegate.add(countInto(count));
+        second = delegate.add(countInto(count));
+    }
+    EXPECT_FALSE(first.connected());
+    EXPECT_FALSE(second.connected());
+    EXPECT_TRUE(other.connected()) << "a handle of another delegate is left alone";
+}
+
+TEST(Connection, AMovedHandleIsStillClearedByItsDelegate) {
+    int count = 0;
+    newui::Connection moved;
+    {
+        newui::Delegate<int> delegate;
+        newui::Connection made = delegate.add(countInto(count));
+        moved = std::move(made);
+        EXPECT_FALSE(made.connected());
+        EXPECT_TRUE(moved.connected());
+    }
+    EXPECT_FALSE(moved.connected());
+}
+
+TEST(Connection, HandlesMovedByAGrowingVectorStayRegistered) {
+    int count = 0;
+    std::vector<newui::Connection> handles;
+    {
+        newui::Delegate<int> delegate;
+        for (int i = 0; i < 50; ++i) {
+            handles.push_back(delegate.add(countInto(count)));
+        }
+        handles[10].disconnect();
+        int sender = 0;
+        delegate.syncCall(sender);
+        EXPECT_EQ(count, 49);
+    }
+    for (const newui::Connection& handle : handles) {
+        EXPECT_FALSE(handle.connected());
+    }
+}
+
+TEST(Connection, AHandleDestroyedBeforeItsDelegateLeavesTheListenerInPlace) {
+    int count = 0;
+    newui::Delegate<int> delegate;
+    {
+        newui::Connection handle = delegate.add(countInto(count));
+    }
+    int sender = 0;
+    delegate.syncCall(sender);
+    EXPECT_EQ(count, 1) << "only disconnect() or remove() takes a listener out";
+}
+
+TEST(Connection, AMovedDelegateKeepsItsHandlesAndAReplacedOneClearsThem) {
+    int count = 0;
+    newui::Delegate<int> source;
+    newui::Connection handle = source.add(countInto(count));
+    newui::Delegate<int> target(std::move(source));
+    EXPECT_TRUE(handle.connected()) << "the listener moved with its delegate";
+    handle.disconnect();
+    int sender = 0;
+    target.syncCall(sender);
+    EXPECT_EQ(count, 0);
+
+    newui::Connection replaced = target.add(countInto(count));
+    target = newui::Delegate<int>();
+    EXPECT_FALSE(replaced.connected()) << "assigning over a delegate drops its listeners and clears their handles";
+}
+
+TEST(Connection, DisconnectOnADefaultConnectionDoesNothing) {
+    newui::Connection connection;
+    connection.disconnect();
+    EXPECT_FALSE(connection.connected());
+}
+
+TEST(Connection, DestroyingTheDelegateReleasesItsListeners) {
+    auto token = std::make_shared<int>(0);
+    newui::Connection connection;
+    {
+        newui::Delegate<int> delegate;
+        connection = delegate.add([token](int&) { return newui::SyncReturn::Handled; });
+        EXPECT_EQ(token.use_count(), 2);
+    }
+    EXPECT_EQ(token.use_count(), 1) << "an outstanding Connection does not keep the listener alive";
+}
+
+TEST(ScopedConnection, DisconnectsWhenDestroyed) {
+    int count = 0;
+    newui::Delegate<int> delegate;
+    {
+        newui::ScopedConnection connection = delegate.add(countInto(count));
+        EXPECT_TRUE(connection.connected());
+        int sender = 0;
+        delegate.syncCall(sender);
+    }
+    int sender = 0;
+    delegate.syncCall(sender);
+    EXPECT_EQ(count, 1);
+    EXPECT_TRUE(delegate.empty());
+}
+
+TEST(ScopedConnection, AssigningOverItDisconnectsThePreviousListener) {
+    int first = 0;
+    int second = 0;
+    newui::Delegate<int> delegate;
+    newui::ScopedConnection connection = delegate.add(countInto(first));
+    connection = delegate.add(countInto(second));
+
+    int sender = 0;
+    delegate.syncCall(sender);
+    EXPECT_EQ(first, 0);
+    EXPECT_EQ(second, 1);
+}
+
+TEST(ScopedConnection, MovingHandsTheListenerOver) {
+    int count = 0;
+    newui::Delegate<int> delegate;
+    newui::ScopedConnection outer;
+    {
+        newui::ScopedConnection inner = delegate.add(countInto(count));
+        outer = std::move(inner);
+        EXPECT_FALSE(inner.connected());
+        newui::ScopedConnection constructed = std::move(outer);
+        outer = std::move(constructed);
+    }
+    int sender = 0;
+    delegate.syncCall(sender);
+    EXPECT_EQ(count, 1);
+    EXPECT_TRUE(outer.connected());
+}
+
+TEST(ScopedConnection, CanBeDestroyedAfterItsDelegate) {
+    int count = 0;
+    newui::ScopedConnection connection;
+    {
+        newui::Delegate<int> delegate;
+        connection = delegate.add(countInto(count));
+    }
+    connection.disconnect();
+    EXPECT_FALSE(connection.connected());
+}
+
+TEST(Delegate, AListenerRemovedByAnEarlierOneIsNotCalledInThatPass) {
+    int removed = 0;
+    int after = 0;
+    newui::Delegate<int> delegate;
+    newui::Connection victim;
+    delegate.add([&](int&) {
+        victim.disconnect();
+        return newui::SyncReturn::Handled;
+    });
+    victim = delegate.add(countInto(removed));
+    delegate.add(countInto(after));
+
+    int sender = 0;
+    delegate.syncCall(sender);
+    EXPECT_EQ(removed, 0);
+    EXPECT_EQ(after, 1);
+}
+
+TEST(Delegate, AListenerRemovedByAnEarlierOneIsNotCalledBySyncCallFirst) {
+    int removed = 0;
+    newui::Delegate<int> delegate;
+    newui::Connection victim;
+    delegate.add([&](int&) {
+        delegate.remove(victim);
+        return newui::SyncReturn::Ignored;
+    });
+    victim = delegate.add(countInto(removed));
+
+    int sender = 0;
+    EXPECT_TRUE(delegate.syncCallFirst(sender).ignored());
+    EXPECT_EQ(removed, 0);
+}
+
+TEST(Delegate, AListenerRemovedByDescriptorDuringACallIsNotCalled) {
+    int removed = 0;
+    newui::Delegate<int> delegate;
+    delegate.add([&](int&) {
+        delegate.removeDescribed("victim");
+        return newui::SyncReturn::Handled;
+    });
+    delegate.add("victim", countInto(removed));
+
+    int sender = 0;
+    delegate.syncCall(sender);
+    EXPECT_EQ(removed, 0);
+}
+
+TEST(Delegate, AListenerAddedDuringACallWaitsForTheNextOne) {
+    int added = 0;
+    newui::Delegate<int> delegate;
+    bool done = false;
+    delegate.add([&](int&) {
+        if (!done) {
+            done = true;
+            delegate.add(countInto(added));
+        }
+        return newui::SyncReturn::Handled;
+    });
+
+    int sender = 0;
+    delegate.syncCall(sender);
+    EXPECT_EQ(added, 0);
+    delegate.syncCall(sender);
+    EXPECT_EQ(added, 1);
+}
+
+TEST(Delegate, CopiesHaveIndependentListenerLists) {
+    int shared = 0;
+    int onlyOriginal = 0;
+    int onlyCopy = 0;
+    newui::Delegate<int> original;
+    newui::Connection connection = original.add(countInto(shared));
+    newui::Delegate<int> copy = original;
+    original.add(countInto(onlyOriginal));
+    copy.add(countInto(onlyCopy));
+
+    int sender = 0;
+    copy.remove(connection);
+    copy.syncCall(sender);
+    EXPECT_EQ(shared, 0) << "remove() on the copy takes it out of the copy";
+    EXPECT_EQ(onlyCopy, 1);
+
+    original.syncCall(sender);
+    EXPECT_EQ(shared, 1) << "and leaves the original calling it";
+    EXPECT_EQ(onlyOriginal, 1);
+
+    connection.disconnect();
+    original.syncCall(sender);
+    EXPECT_EQ(shared, 1) << "disconnect() acts on the delegate the listener was added to";
+    EXPECT_EQ(onlyOriginal, 2);
+}
+
+TEST(Delegate, CopyAssignmentKeepsTheTargetsConnectionsUsable) {
+    int count = 0;
+    newui::Delegate<int> source;
+    newui::Connection fromSource = source.add(countInto(count));
+    newui::Delegate<int> target;
+    target = source;
+    target = *&target;
+
+    int sender = 0;
+    target.syncCall(sender);
+    EXPECT_EQ(count, 1);
+
+    target.remove(fromSource);
+    target.syncCall(sender);
+    EXPECT_EQ(count, 1);
+    source.syncCall(sender);
+    EXPECT_EQ(count, 2);
+}
+
+TEST(Delegate, MovingTakesTheListenersAndTheirConnections) {
+    int count = 0;
+    newui::Delegate<int> source;
+    newui::Connection connection = source.add(countInto(count));
+    newui::Delegate<int> moved = std::move(source);
+
+    int sender = 0;
+    EXPECT_TRUE(source.empty());
+    source.syncCall(sender);
+    EXPECT_EQ(count, 0);
+    moved.syncCall(sender);
+    EXPECT_EQ(count, 1);
+
+    newui::Delegate<int> assigned;
+    assigned = std::move(moved);
+    connection.disconnect();
+    assigned.syncCall(sender);
+    EXPECT_EQ(count, 1);
+
+    source.add(countInto(count));
+    source.syncCall(sender);
+    EXPECT_EQ(count, 2) << "a moved-from delegate is still usable";
+}
+
+TEST(Delegate, AddAndRemoveFromTwoThreadsWhileAThirdCalls) {
+    newui::Delegate<int> delegate;
+    std::atomic<int> permanentCalls{0};
+    delegate.add([&permanentCalls](int&) {
+        ++permanentCalls;
+        return newui::SyncReturn::Handled;
+    });
+
+    std::atomic<bool> stop{false};
+    std::thread caller([&]() {
+        int sender = 0;
+        while (!stop) {
+            delegate.syncCall(sender);
+        }
+    });
+    auto churn = [&delegate]() {
+        for (int i = 0; i < 2000; ++i) {
+            newui::ScopedConnection connection = delegate.add([](int&) { return newui::SyncReturn::Handled; });
+        }
+    };
+    std::thread first(churn);
+    std::thread second(churn);
+    first.join();
+    second.join();
+    stop = true;
+    caller.join();
+
+    const int before = permanentCalls;
+    int sender = 0;
+    delegate.syncCall(sender);
+    EXPECT_EQ(permanentCalls, before + 1);
 }
 
 TEST(Connections, ListenerCanBeRemovedWhileItIsRunning) {

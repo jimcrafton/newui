@@ -168,6 +168,10 @@ namespace sketch {
 
         void paint(BLContext& ctx) override;
 
+    protected:
+        // Leaves the document's views (it outlives the canvas).
+        void beforeDestruction() override;
+
     private:
         int pasteCount_ = 0;
         static constexpr float kRulerThickness = 20.0f;

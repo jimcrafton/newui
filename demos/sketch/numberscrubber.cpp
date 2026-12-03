@@ -29,7 +29,8 @@ namespace sketch {
         return std::round(snapped * 1e6) / 1e6;
     }
 
-    void NumberScrubber::attach(newui::Label& label, double unit, double minimum, double maximum, Callbacks callbacks) {
+    void NumberScrubber::attach(newui::Connections& subscriptions, newui::Label& label, double unit, double minimum, double maximum,
+                                Callbacks callbacks) {
         struct State {
             bool active = false;
             bool changed = false;
@@ -40,7 +41,7 @@ namespace sketch {
         auto state = std::make_shared<State>();
         label.setCursor(newui::Cursor(newui::CursorKind::SizeWE));
 
-        label.onMouseDown += [state, callbacks](newui::View&, const newui::Point& at, std::uint32_t buttons, std::uint32_t) {
+        subscriptions.add(label.onMouseDown, [state, callbacks](newui::View&, const newui::Point& at, std::uint32_t buttons, std::uint32_t) {
             if ((buttons & newui::mbmLeftButton) == 0) {
                 return newui::SyncReturn::Ignored;
             }
@@ -53,8 +54,8 @@ namespace sketch {
             state->lastX = at.x;
             state->raw = state->shown = value;
             return newui::SyncReturn::Handled;
-        };
-        label.onMouseMove += [state, callbacks, unit, minimum, maximum](newui::View&, const newui::Point& at, std::uint32_t, std::uint32_t keys) {
+        });
+        subscriptions.add(label.onMouseMove, [state, callbacks, unit, minimum, maximum](newui::View&, const newui::Point& at, std::uint32_t, std::uint32_t keys) {
             if (!state->active) {
                 return newui::SyncReturn::Ignored;
             }
@@ -71,8 +72,8 @@ namespace sketch {
                 }
             }
             return newui::SyncReturn::Handled;
-        };
-        label.onMouseUp += [state, callbacks](newui::View&, const newui::Point&, std::uint32_t, std::uint32_t) {
+        });
+        subscriptions.add(label.onMouseUp, [state, callbacks](newui::View&, const newui::Point&, std::uint32_t, std::uint32_t) {
             if (!state->active) {
                 return newui::SyncReturn::Ignored;
             }
@@ -81,7 +82,7 @@ namespace sketch {
                 callbacks.end(state->changed);
             }
             return newui::SyncReturn::Handled;
-        };
+        });
     }
 
 }

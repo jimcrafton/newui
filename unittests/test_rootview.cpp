@@ -3,8 +3,11 @@
 #include "newui/controls.h"
 #include "newui/keyboard_constants.h"
 #include "newui/uiinputmanager.h"
+#include "newui/uicolormanager.h"
 
 #include <gtest/gtest.h>
+
+#include "testowner.h"
 
 #include <chrono>
 #include <cstdint>
@@ -926,7 +929,8 @@ TEST(RootViewFocusScope, WantsTabKeyPreventsTabInterceptionEntirely) {
 // ---------------------------------------------------------------------------
 
 TEST(RootViewFocusGuide, ForcesZeroSizeRegardlessOfWhatSetBoundsIsGiven) {
-    newui::FocusGuide guide;
+    TestOwner owner;
+    auto& guide = *owner.make<newui::FocusGuide>();
 
     guide.setBounds(newui::Rect(10.0f, 20.0f, 100.0f, 50.0f));
 
@@ -1353,10 +1357,9 @@ TEST(RootViewArrowKeySpatialJump, DownArrowOnAListViewAtItsLastRowJumpsToTheCont
     auto* list = new newui::ListView();
     list->setBounds(newui::Rect(0, 0, 200, 60));
     list->setVisible(true);
-    auto modelOwner = std::make_unique<StubListRowModel>();
-    StubListRowModel& model = *modelOwner;
+    auto& model = *new StubListRowModel();
     model.rowCount = 3;
-    list->setModel(std::move(modelOwner));
+    list->setModel(&model);
     root->addChild(list);
 
     auto* below = new newui::SubView();
@@ -1386,10 +1389,9 @@ TEST(RootViewArrowKeySpatialJump, DownArrowOnAListViewNotYetAtItsLastRowStillMov
     auto* list = new newui::ListView();
     list->setBounds(newui::Rect(0, 0, 200, 60));
     list->setVisible(true);
-    auto modelOwner = std::make_unique<StubListRowModel>();
-    StubListRowModel& model = *modelOwner;
+    auto& model = *new StubListRowModel();
     model.rowCount = 3;
-    list->setModel(std::move(modelOwner));
+    list->setModel(&model);
     root->addChild(list);
 
     auto* below = new newui::SubView();
@@ -2323,7 +2325,8 @@ TEST(RootViewStandaloneConstruction, InitializeSucceedsAgainstAnExternalParentHw
         0, 0, 0, 0, nullptr, nullptr, moduleHandle, nullptr);
     ASSERT_NE(externalParent, nullptr);
 
-    newui::RootView root(externalParent, moduleHandle, newui::Rect(0, 0, 100, 100), "standaloneRoot");
+    TestOwner owner;
+    auto& root = *owner.make<newui::RootView>(externalParent, moduleHandle, newui::Rect(0, 0, 100, 100), "standaloneRoot");
 
     // No Frame - getFrame() must stay null (the already-safe, tested case
     // MenuBar's own popup code and Bundle's Frame-based loadRootView()
@@ -2334,19 +2337,21 @@ TEST(RootViewStandaloneConstruction, InitializeSucceedsAgainstAnExternalParentHw
     EXPECT_NE(root.windowHandle(), nullptr);
     EXPECT_EQ(::GetParent(root.windowHandle()), externalParent);
 
-    root.destroy();
+    root.free();   // before its parent window goes
     ::DestroyWindow(externalParent);
 }
 
 TEST(RootViewStandaloneConstruction, InitializeFailsWithNoParentAtAll) {
-    newui::RootView root(nullptr, nullptr, newui::Rect(0, 0, 100, 100), "standaloneRootNoParent");
+    TestOwner owner;
+    auto& root = *owner.make<newui::RootView>(nullptr, nullptr, newui::Rect(0, 0, 100, 100), "standaloneRootNoParent");
 
     EXPECT_FALSE(root.initialize());
     EXPECT_EQ(root.windowHandle(), nullptr);
 }
 
 TEST(DesignTimeFlagsTest, DefaultToNoneAndCombineIndependently) {
-    newui::SubView view;
+    TestOwner owner;
+    auto& view = *owner.make<newui::SubView>();
     EXPECT_EQ(view.designTimeFlags(), newui::DesignTimeFlags::None);
     EXPECT_FALSE(view.isDesignTime());
     EXPECT_FALSE(view.isInternal());
@@ -2370,7 +2375,8 @@ TEST(DesignTimeFlagsTest, DefaultToNoneAndCombineIndependently) {
 }
 
 TEST(DesignTimeFlagsTest, NotSelectableIsIndependentOfInternal) {
-    newui::SubView view;
+    TestOwner owner;
+    auto& view = *owner.make<newui::SubView>();
     EXPECT_TRUE(view.isSelectableAtDesignTime());
 
     view.setDesignTimeFlag(newui::DesignTimeFlags::Internal);
@@ -2385,7 +2391,8 @@ TEST(DesignTimeFlagsTest, NotSelectableIsIndependentOfInternal) {
 }
 
 TEST(DesignTimeFlagsTest, ExplicitGetSetPairsEachTouchOnlyTheirOwnBit) {
-    newui::SubView view;
+    TestOwner owner;
+    auto& view = *owner.make<newui::SubView>();
     EXPECT_FALSE(view.isInternal());
     EXPECT_FALSE(view.isNotSelectable());
     EXPECT_FALSE(view.isReadOnly());
@@ -3270,4 +3277,126 @@ TEST(RootViewPruning, RepaintingARegionWhoseEdgesCutThroughTextAndControlsMatche
     EXPECT_EQ(failed, 0) << failed << " of " << checked << " pruned regions differ from a full repaint by more than "
         << kPruneTolerance << " levels; first: " << firstFailure;
     EXPECT_LE(largest, kPruneTolerance);
+}
+
+// ---- UIColorManager::notifyThemeChanged(): each RootView tells its views, so one that took a role color at construction reads it again ----
+
+TEST(RootViewThemeChange, ControlsThatCachedARoleColorFollowAThemeChange) {
+    const newui::Color before = newui::UIColorManager::colorFor(newui::UIColorRole::ControlText);
+    auto* root = new TestableRootView(nullptr, newui::Rect(0, 0, 200, 200), "root");
+    auto* roleLabel = new newui::Label();
+    auto* handLabel = new newui::Label();
+    handLabel->setTextColor(BLRgba32(0xFF112233u));
+    auto* field = new newui::TextField();
+    auto* handField = new newui::TextField();
+    handField->setTextColor(newui::Color(BLRgba32(0xFF445566u)));
+    for (newui::SubView* view : {static_cast<newui::SubView*>(roleLabel), static_cast<newui::SubView*>(handLabel),
+                                 static_cast<newui::SubView*>(field), static_cast<newui::SubView*>(handField)}) {
+        root->addChild(view);
+    }
+
+    const newui::Color changed(0.25f, 0.5f, 0.75f, 1.0f);
+    newui::UIColorManager::setColorOverride(newui::UIColorRole::ControlText, changed);
+    newui::UIColorManager::instance().notifyThemeChanged();
+
+    EXPECT_EQ(dynamic_cast<newui::LabelStyle&>(roleLabel->style()).textColor(), newui::UIColorManager::colorFor(newui::UIColorRole::ControlText));
+    EXPECT_NE(dynamic_cast<newui::LabelStyle&>(roleLabel->style()).textColor(), before);
+    EXPECT_EQ(dynamic_cast<newui::LabelStyle&>(handLabel->style()).textColor(), newui::Color(BLRgba32(0xFF112233u)));
+    EXPECT_EQ(field->textColor(), newui::UIColorManager::colorFor(newui::UIColorRole::ControlText));
+    EXPECT_EQ(handField->textColor(), newui::Color(BLRgba32(0xFF445566u)));
+
+    newui::UIColorManager::setColorOverride(newui::UIColorRole::ControlText, std::nullopt);
+    root->destroy();
+    delete root;
+}
+
+TEST(RootViewThemeChange, ViewsBoundToARoleFollowAThemeChange) {
+    auto* root = new TestableRootView(nullptr, newui::Rect(0, 0, 200, 200), "root");
+    auto* panel = new newui::SubView();
+    panel->style().setBackgroundRole("TitleBackground");
+    panel->style().setBorderRole("ControlBorder");
+    auto* label = new newui::Label();
+    label->setTextRole("MutedText");
+    root->addChild(panel);
+    root->addChild(label);
+
+    const newui::Color title(0x1A334Du, false), muted(0x998066u, false), border(0xE6CCB3u, false);
+    newui::UIColorManager::setColorOverride(newui::UIColorRole::TitleBackground, title);
+    newui::UIColorManager::setColorOverride(newui::UIColorRole::MutedText, muted);
+    newui::UIColorManager::setColorOverride(newui::UIColorRole::ControlBorder, border);
+    newui::UIColorManager::instance().notifyThemeChanged();
+
+    EXPECT_EQ(panel->style().backgroundFill().color(), newui::UIColorManager::colorFor(newui::UIColorRole::TitleBackground));
+    EXPECT_EQ(panel->style().backgroundFill().color(), title);
+    EXPECT_EQ(panel->style().borderFill(), newui::UIColorManager::colorFor(newui::UIColorRole::ControlBorder));
+    EXPECT_EQ(dynamic_cast<newui::LabelStyle&>(label->style()).textColor(), newui::UIColorManager::colorFor(newui::UIColorRole::MutedText));
+
+    const newui::Color other(0x4D4D4Du, false);
+    newui::UIColorManager::setColorOverride(newui::UIColorRole::TitleBackground, other);
+    newui::UIColorManager::instance().notifyThemeChanged();
+    EXPECT_EQ(panel->style().backgroundFill().color(), newui::UIColorManager::colorFor(newui::UIColorRole::TitleBackground));
+
+    panel->style().setBackgroundRole("");
+    panel->style().setBackgroundColor(newui::Color(1.0f, 0.0f, 0.0f, 1.0f));
+    newui::UIColorManager::instance().notifyThemeChanged();
+    EXPECT_EQ(panel->style().backgroundFill().color(), newui::Color(1.0f, 0.0f, 0.0f, 1.0f));
+
+    for (newui::UIColorRole role : {newui::UIColorRole::TitleBackground, newui::UIColorRole::MutedText, newui::UIColorRole::ControlBorder}) {
+        newui::UIColorManager::setColorOverride(role, std::nullopt);
+    }
+    root->destroy();
+    delete root;
+}
+
+TEST(RootViewThemeChange, TextControlsBoundToARoleFollowAThemeChange) {
+    auto* root = new TestableRootView(nullptr, newui::Rect(0, 0, 200, 200), "root");
+    auto* button = new newui::Button();
+    auto* group = new newui::GroupBox();
+    auto* toolbarButton = new newui::ToolbarButton();
+    auto* pane = new newui::StatusPane();
+    auto* field = new newui::TextField();
+    auto* handField = new newui::TextField();
+    for (newui::SubView* view : {static_cast<newui::SubView*>(button), static_cast<newui::SubView*>(group), static_cast<newui::SubView*>(toolbarButton),
+                                 static_cast<newui::SubView*>(pane), static_cast<newui::SubView*>(field), static_cast<newui::SubView*>(handField)}) {
+        root->addChild(view);
+    }
+    button->setTextRole("MutedText");
+    group->setTextRole("MutedText");
+    toolbarButton->setTextRole("MutedText");
+    pane->setTextRole("MutedText");
+    field->setTextRole("MutedText");
+    handField->setTextRole("MutedText");
+    handField->setTextColor(newui::Color(BLRgba32(0xFF445566u)));
+
+    const newui::Color muted(0x998066u, false);
+    newui::UIColorManager::setColorOverride(newui::UIColorRole::MutedText, muted);
+    newui::UIColorManager::instance().notifyThemeChanged();
+
+    const newui::Color wanted = newui::UIColorManager::colorFor(newui::UIColorRole::MutedText);
+    EXPECT_EQ(wanted, muted);
+    EXPECT_EQ(field->textColor(), wanted);
+    EXPECT_EQ(handField->textColor(), newui::Color(BLRgba32(0xFF445566u)));
+    EXPECT_TRUE(handField->textRole().empty());
+
+    field->setTextRole("");
+    newui::UIColorManager::instance().notifyThemeChanged();
+    EXPECT_EQ(field->textColor(), newui::UIColorManager::colorFor(newui::UIColorRole::ControlText));
+
+    newui::UIColorManager::setColorOverride(newui::UIColorRole::MutedText, std::nullopt);
+    root->destroy();
+    delete root;
+}
+
+TEST(UIColorManagerRoles, ApplicationRolesHaveDefaultsOfTheirOwn) {
+    for (newui::UIColorRole role : {newui::UIColorRole::TitleBackground, newui::UIColorRole::ContentBackground, newui::UIColorRole::MutedText,
+                                    newui::UIColorRole::IconColor, newui::UIColorRole::DimensionColor}) {
+        EXPECT_EQ(newui::UIColorManager::colorFor(role).a, 1.0f);
+        const newui::Color forced(0x666666u, false);
+        newui::UIColorManager::setColorOverride(role, forced);
+        EXPECT_EQ(newui::UIColorManager::colorFor(role), forced);
+        newui::UIColorManager::setColorOverride(role, std::nullopt);
+    }
+    newui::Color byName;
+    EXPECT_TRUE(newui::Color::fromUIColorRoleName("contentbackground", byName));
+    EXPECT_NE(newui::UIColorManager::colorFor(newui::UIColorRole::MutedText), newui::UIColorManager::colorFor(newui::UIColorRole::ControlText));
 }
