@@ -972,7 +972,7 @@ namespace newui {
 				x += clientBounds.size().width - textWidth;
 			}
 
-			ctx.fill_utf8_text(BLPoint(x, y), *blFont, line.c_str(), line.size());
+			ctx.fill_utf8_text(pixelSnappedText(ctx, BLPoint(x, y)), *blFont, line.c_str(), line.size());
 
 			lastLineX = x;
 			lastLineWidth = textWidth;

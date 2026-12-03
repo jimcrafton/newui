@@ -134,7 +134,7 @@ public:
         // its own theme-aware color to match instead of staying fixed.
         newui::Color textColor = newui::UIColorManager::colorFor(newui::UIColorRole::ControlText);
         ctx.set_fill_style(textColor.toBLRgba32());
-        ctx.fill_utf8_text(BLPoint(x, baselineY), *shaped.font, label.c_str());
+        ctx.fill_utf8_text(newui::pixelSnappedText(ctx,BLPoint(x, baselineY)), *shaped.font, label.c_str());
     }
 };
 

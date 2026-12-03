@@ -201,7 +201,7 @@ namespace newui {
             }
             const float baseline = top + engine.lineBaseline(line);
             const std::string number = std::to_string(engine.lineNumber(line) + 1);
-            ctx.fill_utf8_text(BLPoint(columns.numbersRight - font().measureText(number).width, baseline),
+            ctx.fill_utf8_text(pixelSnappedText(ctx, BLPoint(columns.numbersRight - font().measureText(number).width, baseline)),
                 *blFont, number.c_str(), number.size());
 
             if (markColumnVisible_) {

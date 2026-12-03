@@ -9,7 +9,10 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <cmath>
+#include <cstdint>
 #include <typeinfo>
+#include <utility>
 #include <vector>
 
 // ScrollBar/ScrollView's pure logic (range/value/pageSize clamping,
@@ -446,6 +449,59 @@ TEST(GroupBox, SetEnabledSyncsTheThemedStylesOwnEnabledFlag) {
 
     box->destroy();
     delete box;
+}
+
+namespace {
+    // A button's text painted with the context translated by (dx, dy), on transparent pixels.
+    BLImage paintButtonText(Button& button, double dx, double dy) {
+        BLImage image(160, 60, BL_FORMAT_PRGB32);
+        BLContext ctx(image);
+        ctx.clear_all();
+        ctx.translate(10.0 + dx, 10.0 + dy);
+        button.paint(ctx);
+        ctx.end();
+        return image;
+    }
+
+    // Whether `moved` is `still` shifted by whole pixels (sx, sy), pixel for pixel.
+    bool isShiftedBy(const BLImage& still, const BLImage& moved, int sx, int sy) {
+        BLImageData a, b;
+        still.get_data(&a);
+        moved.get_data(&b);
+        for (int y = 0; y < a.size.h; ++y) {
+            for (int x = 0; x < a.size.w; ++x) {
+                const int fx = x - sx, fy = y - sy;
+                const std::uint32_t expected = fx >= 0 && fy >= 0 && fx < a.size.w && fy < a.size.h
+                    ? static_cast<const std::uint32_t*>(a.pixel_data)[fy * (a.stride / 4) + fx] : 0u;
+                if (static_cast<const std::uint32_t*>(b.pixel_data)[y * (b.stride / 4) + x] != expected) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+}
+
+TEST(Button, TextLandsOnWholePixelsWhereverTheButtonIs) {
+    TestOwner owner;
+    Button& button = *owner.make<Button>();
+    button.setText("Hamburg 0123");
+    button.setTextColor(BLRgba32(0xFF000000u));
+    button.style().setFont(Font("Segoe UI", 12.0f));
+    ASSERT_NE(nullptr, button.style().font().blFont());
+    button.setBounds(Rect(0, 0, 120, 30));
+    const BLImage still = paintButtonText(button, 0.0, 0.0);
+    ASSERT_FALSE(isShiftedBy(still, still, 0, 1)) << "the text was not drawn";
+    for (const auto& [dx, dy] : {std::pair{0.3, 0.3}, std::pair{0.45, 0.7}, std::pair{0.7, 0.2}, std::pair{1.6, 2.4}}) {
+        const BLImage moved = paintButtonText(button, dx, dy);
+        bool whole = false;
+        for (int sx = int(std::floor(dx)) - 1; sx <= int(std::ceil(dx)) + 1 && !whole; ++sx) {
+            for (int sy = int(std::floor(dy)) - 1; sy <= int(std::ceil(dy)) + 1 && !whole; ++sy) {
+                whole = isShiftedBy(still, moved, sx, sy);
+            }
+        }
+        EXPECT_TRUE(whole) << "at an offset of " << dx << ", " << dy << " the text is not the same pixels moved by whole pixels";
+    }
 }
 
 TEST(GroupBox, PaintDoesNotCrashWithOrWithoutACaption) {

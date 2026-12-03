@@ -196,7 +196,7 @@ void SegmentedControl::paint(BLContext& ctx) {
 
         ctx.save();
         ctx.set_fill_style(textColor);
-        ctx.fill_utf8_text(BLPoint(x, y), *blFont, labels_[i].c_str(), labels_[i].size());
+        ctx.fill_utf8_text(pixelSnappedText(ctx, BLPoint(x, y)), *blFont, labels_[i].c_str(), labels_[i].size());
         ctx.restore();
     }
 

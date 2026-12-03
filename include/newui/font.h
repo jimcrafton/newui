@@ -157,4 +157,16 @@ namespace newui {
         mutable bool dirty_ = true;
     };
 
+    // The origin of a run of text (its baseline start, as BLContext::fill_utf8_text() takes it) moved to the nearest whole device
+    // pixel. Blend2D draws glyphs from unhinted outlines, so a baseline that falls between two pixel rows smears every horizontal
+    // stroke over both; centred text almost always lands there. Measured in device pixels through the context's whole transform,
+    // because views are painted at their (often fractional) bounds. Left as it is when the context scales or rotates.
+    inline BLPoint pixelSnappedText(const BLContext& ctx, const BLPoint& origin) {
+        const BLMatrix2D& transform = ctx.final_transform();
+        if (transform.type() > BL_TRANSFORM_TYPE_TRANSLATE) {
+            return origin;
+        }
+        return BLPoint(std::round(origin.x + transform.m20) - transform.m20, std::round(origin.y + transform.m21) - transform.m21);
+    }
+
 }

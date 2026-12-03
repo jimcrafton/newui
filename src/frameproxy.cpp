@@ -76,7 +76,7 @@ void FrameProxy::paint(BLContext& ctx) {
 
     ctx.save();
     ctx.set_fill_style(UIColorManager::colorFor(UIColorRole::HighlightText).toBLRgba32());
-    ctx.fill_utf8_text(BLPoint(tx, ty), *blFont, title_.c_str(), title_.size());
+    ctx.fill_utf8_text(pixelSnappedText(ctx, BLPoint(tx, ty)), *blFont, title_.c_str(), title_.size());
     ctx.restore();
 }
 
