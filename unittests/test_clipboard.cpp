@@ -4,6 +4,8 @@
 
 #include <gtest/gtest.h>
 
+#include "testowner.h"
+
 #include <algorithm>
 #include <chrono>
 #include <thread>
@@ -106,7 +108,8 @@ TEST(ClipboardManager, GetCustomDataReturnsFalseForAFormatNotOnTheClipboard) {
 TEST(ClipboardManager, SetDelayedRendererFailsWhenOwnerHasNoRealWindow) {
     // Never initialize()'d - windowHandle() stays nullptr, same pattern
     // test_rootview.cpp's TestableRootView instances rely on.
-    newui::RootView root(nullptr, newui::Rect(0, 0, 10, 10), "root");
+    TestOwner owner;
+    auto& root = *owner.make<newui::RootView>(nullptr, newui::Rect(0, 0, 10, 10), "root");
     UINT format = newui::ClipboardManager::registerCustomFormat(L"application/x-newui-test-delayed-no-window");
 
     bool rendererCalled = false;
@@ -121,7 +124,8 @@ TEST(ClipboardManager, SetDelayedRendererFailsWhenOwnerHasNoRealWindow) {
 }
 
 TEST(ClipboardManager, DelayedRendererProducesDataOnlyWhenAskedFor) {
-    newui::Frame frame;
+    TestOwner owner;
+    auto& frame = *owner.make<newui::Frame>();
     ASSERT_TRUE(frame.initialize());
 
     UINT format = newui::ClipboardManager::registerCustomFormat(L"application/x-newui-test-delayed-render-format");
@@ -158,7 +162,8 @@ TEST(ClipboardManager, DelayedRendererProducesDataOnlyWhenAskedFor) {
 }
 
 TEST(ClipboardManager, HandleRenderAllFormatsRendersEveryRegisteredFormat) {
-    newui::Frame frame;
+    TestOwner owner;
+    auto& frame = *owner.make<newui::Frame>();
     ASSERT_TRUE(frame.initialize());
 
     UINT format = newui::ClipboardManager::registerCustomFormat(L"application/x-newui-test-render-all-formats");
@@ -187,7 +192,8 @@ TEST(ClipboardManager, HandleRenderAllFormatsRendersEveryRegisteredFormat) {
 }
 
 TEST(ClipboardManager, ClearDelayedRendererStopsItFromBeingInvoked) {
-    newui::Frame frame;
+    TestOwner owner;
+    auto& frame = *owner.make<newui::Frame>();
     ASSERT_TRUE(frame.initialize());
 
     UINT format = newui::ClipboardManager::registerCustomFormat(L"application/x-newui-test-clear-delayed");

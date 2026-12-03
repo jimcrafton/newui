@@ -58,45 +58,45 @@ namespace sketch {
         std::sort(fonts_.begin(), fonts_.end());
         fonts_.erase(std::unique(fonts_.begin(), fonts_.end()), fonts_.end());
         if (font_ != nullptr) {
-            auto model = std::make_unique<newui::StringListModel>();
+            auto* model = new newui::StringListModel();
             model->items() = fonts_;
-            font_->setModel(std::move(model));
-            font_->onSelectionChanged += [this](newui::DropDownList&) {
+            font_->setModel(model);
+            connect(font_->onSelectionChanged, [this](newui::DropDownList&) {
                 applyFont();
                 return newui::SyncReturn::Handled;
-            };
+            });
         }
         if (size_ != nullptr) {
-            size_->onReturnPressed += [this](newui::TextField&) {
+            connect(size_->onReturnPressed, [this](newui::TextField&) {
                 applySize();
                 return newui::SyncReturn::Handled;
-            };
+            });
         }
         if (tracking_ != nullptr) {
-            tracking_->onReturnPressed += [this](newui::TextField&) {
+            connect(tracking_->onReturnPressed, [this](newui::TextField&) {
                 double value;
                 if (!updating_ && parseNumber(tracking_->text(), value)) {
                     applyStyle("Tracking", [value](TextStyle& style) { style.tracking = std::max(-50.0, std::min(500.0, value)); });
                 }
                 refresh();
                 return newui::SyncReturn::Handled;
-            };
+            });
         }
         if (leading_ != nullptr) {
-            leading_->onReturnPressed += [this](newui::TextField&) {
+            connect(leading_->onReturnPressed, [this](newui::TextField&) {
                 double value;
                 if (!updating_ && parseNumber(leading_->text(), value)) {
                     applyStyle("Leading", [value](TextStyle& style) { style.leading = std::max(0.2, std::min(10.0, value / 100.0)); });
                 }
                 refresh();
                 return newui::SyncReturn::Handled;
-            };
+            });
         }
         auto toggleHandler = [this](newui::ToolbarButton* button, const char* what, std::function<void(TextStyle&, bool)> set) {
             if (button == nullptr) {
                 return;
             }
-            button->onCheckedChanged += [this, what, set](newui::ToolbarButton& changed) {
+            connect(button->onCheckedChanged, [this, what, set](newui::ToolbarButton& changed) {
                 if (updating_) {
                     return newui::SyncReturn::Ignored;
                 }
@@ -104,7 +104,7 @@ namespace sketch {
                 applyStyle(what, [set, on](TextStyle& style) { set(style, on); });
                 refresh();
                 return newui::SyncReturn::Handled;
-            };
+            });
         };
         toggleHandler(bold_, "Bold", [](TextStyle& style, bool on) { style.bold = on; });
         toggleHandler(italic_, "Italic", [](TextStyle& style, bool on) { style.italic = on; });
@@ -114,20 +114,22 @@ namespace sketch {
             });
         }
         if (pathStart_ != nullptr) {
-            pathStart_->onReturnPressed += [this](newui::TextField&) { applyPathOptions(); return newui::SyncReturn::Handled; };
-            pathStart_->onLostFocus += [this](newui::View&) { applyPathOptions(); return newui::SyncReturn::Handled; };
+            connect(pathStart_->onReturnPressed, [this](newui::TextField&) { applyPathOptions(); return newui::SyncReturn::Handled; });
+            connect(pathStart_->onLostFocus, [this](newui::View&) { applyPathOptions(); return newui::SyncReturn::Handled; });
         }
         if (pathFlip_ != nullptr) {
-            pathFlip_->onCheckedChanged += [this](newui::ToolbarButton&) {
-                if (!updating_) { applyPathOptions(); }
+            connect(pathFlip_->onCheckedChanged, [this](newui::ToolbarButton&) {
+                if (!updating_) {
+                    applyPathOptions();
+                }
                 return newui::SyncReturn::Handled;
-            };
+            });
         }
         bindScrub("textSizeLabel", Scrubbed::Size, 1.0, 1.0, 1000.0);
         bindScrub("textTrackingLabel", Scrubbed::Tracking, 1.0, -50.0, 500.0);
         bindScrub("textLeadingLabel", Scrubbed::Leading, 1.0, 20.0, 1000.0);
-        document_.onChanged += [this](SketchDocument&) { refresh(); return newui::SyncReturn::Handled; };
-        document_.onSelectionChanged += [this](SketchDocument&) { refresh(); return newui::SyncReturn::Handled; };
+        connect(document_.onChanged, [this](SketchDocument&) { refresh(); return newui::SyncReturn::Handled; });
+        connect(document_.onSelectionChanged, [this](SketchDocument&) { refresh(); return newui::SyncReturn::Handled; });
         refresh();
     }
 
@@ -265,7 +267,7 @@ namespace sketch {
             scrubBefore_.clear();
             refresh();
         };
-        NumberScrubber::attach(*label, unit, minimum, maximum, std::move(callbacks));
+        NumberScrubber::attach(connections(), *label, unit, minimum, maximum, std::move(callbacks));
     }
 
     // The Start and Flip controls of text on a path (Flip alone for text between paths).

@@ -53,7 +53,7 @@ namespace newui {
 
             ctx.save();
             ctx.set_fill_style(color);
-            ctx.fill_utf8_text(BLPoint(x, y), *blFont, text.c_str(), text.size());
+            ctx.fill_utf8_text(pixelSnappedText(ctx, BLPoint(x, y)), *blFont, text.c_str(), text.size());
             ctx.restore();
         }
 

@@ -4,6 +4,7 @@
 
 #include <blend2d/blend2d.h>
 
+
 #include <newui/delegate.h>
 #include <newui/geometry.h>
 
@@ -264,6 +265,7 @@ class COMDropTarget final : public Microsoft::WRL::RuntimeClass<
     IDropTarget> {
 public:
     explicit COMDropTarget(RootView& rootView);
+    ~COMDropTarget() override;
 
     STDMETHODIMP DragEnter(IDataObject* dataObject, DWORD keyState, POINTL pt, DWORD* effect) override;
     STDMETHODIMP DragOver(DWORD keyState, POINTL pt, DWORD* effect) override;
@@ -285,12 +287,14 @@ private:
     void updateHover(const Point& clientPt, DWORD* effect);
     // Fires onDragLeave on the currently hovered View's DropTarget (if any) and forgets it.
     void endHover();
+    void setHoverView(View* view);
 
     RootView& rootView_;
     Microsoft::WRL::ComPtr<IDataObject> currentDataObject_;
     std::wstring currentText_;       // the drag's CF_UNICODETEXT payload, cached at drag-enter
     bool hasCurrentText_ = false;
-    View* hoverView_ = nullptr;      // non-owning; the View whose DropTarget last got onTextDragOver
+    View* hoverView_ = nullptr;      // the View whose DropTarget last got onTextDragOver; cleared from its onFreeing()
+    Connection hoverViewGoing_;
     Microsoft::WRL::ComPtr<IDropTargetHelper> dropTargetHelper_;
 };
 

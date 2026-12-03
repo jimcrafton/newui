@@ -2,6 +2,7 @@
 #include "newui/controllers.h"
 
 #include <algorithm>
+#include <cassert>
 #include <cmath>
 #include <cstdio>
 
@@ -22,20 +23,42 @@ namespace newui
     // ---------------------------------------------------------------------
 
     Controller::~Controller() {
+        modelChangedConnection_.disconnect();
+    }
+
+    void Controller::setModel(Model* val) {
+        if (val == model_) {
+            return;
+        }
+        modelChangedConnection_.disconnect();
+        Model* replaced = model_;
+        model_ = val;
         if (model_ != nullptr) {
-            model_->onChanged.remove(modelChangedConnection_);
+            if (model_->owner() == nullptr) {
+                addComponent(model_);
+            }
+            modelChangedConnection_ = model_->onChanged.add(this, &Controller::modelChanged);
+        }
+        if (replaced != nullptr && replaced->owner() == this) {
+            replaced->free();
         }
     }
 
-    void Controller::setModel(std::unique_ptr<Model> val) {
-        // Unsubscribe from the old model before model_ is reassigned - that destroys it.
-        if (model_ != nullptr) {
-            model_->onChanged.remove(modelChangedConnection_);
+    void Controller::notification(Component& component, Operation operation) {
+        if (operation == Operation::Removing && &component == model_) {
+            modelChangedConnection_.disconnect();
+            model_ = nullptr;
         }
-        model_ = std::move(val);
-        if (model_ != nullptr) {
-            modelChangedConnection_ = model_->onChanged.add(this, &Controller::modelChanged);
+        Component::notification(component, operation);
+    }
+
+    // notification() is not called while this is being freed, and a subclass destructor still looks at model().
+    void Controller::freeOwnedComponent(Component& component) {
+        if (&component == model_) {
+            modelChangedConnection_.disconnect();
+            model_ = nullptr;
         }
+        Component::freeOwnedComponent(component);
     }
 
     // ---------------------------------------------------------------------
@@ -59,6 +82,13 @@ namespace newui
         if (loaded_) {
             return;
         }
+        // Checked here rather than in the constructor: the caller attaches the controller after making it.
+        if (owner() != &frame_) {
+            loadError_ = "a FrameController must be owned by its frame: frame->addComponent(new T(*frame))";
+            assert(false && "newui::FrameController is not owned by its frame");
+            return;
+        }
+        loadError_.clear();
         loaded_ = true;
         // Normally runs inside WM_CREATE, and an exception must not unwind through the window procedure.
         try {
@@ -107,19 +137,39 @@ namespace newui
             auto& siblings = parentController_->childControllers_;
             siblings.erase(std::remove(siblings.begin(), siblings.end(), this), siblings.end());
         }
+        for (ViewController* child : childControllers_) {
+            child->parentController_ = nullptr;
+        }
 
-        if (view_ != nullptr) {
-            if (container_ != nullptr) {
-                container_->removeChild(view_);
+        if (animationLoop_ != nullptr) {
+            animationLoop_->cancelPosts(this);
+            animationLoop_ = nullptr;
+        }
+        // view_ is cleared if the view has already been destroyed (by its parent or its owner): nothing is left to do.
+        // Taken out first: destroying the view clears view_ through its onFreeing().
+        SubView* const view = std::exchange(view_, nullptr);
+        if (view != nullptr) {
+            // The container is only touched while it still holds the view: it may itself be gone.
+            if (container_ != nullptr && view->parent() == container_) {
+                container_->removeChild(view);
             }
-            view_->destroy();
-            delete view_;
+            // An owned view is its owner's to free.
+            if (view->owner() == nullptr) {
+                view->free();
+            }
         }
     }
 
     SubView* ViewController::view() {
-        if (view_ == nullptr) {
+        if (view_ == nullptr && !viewGone_) {
             view_ = loadView();
+            if (view_ != nullptr) {
+                connect(view_->onFreeing(), [this](Component&) {
+                    view_ = nullptr;
+                    viewGone_ = true;
+                    return SyncReturn(SyncReturn::Ignored);
+                });
+            }
             viewDidLoad();
         }
         return view_;
@@ -151,9 +201,15 @@ namespace newui
         waitForAnimationThen(disappearingAnimation(), &ViewController::finishDisappearing);
     }
 
-    void ViewController::addChildController(ViewController* child) {
+    void ViewController::addChildController(ViewController* child, ChildOwnership ownership) {
         if (child == nullptr) {
             return;
+        }
+        if (ownership == ChildOwnership::Parent) {
+            addComponent(child);
+            if (child->owner() != this) {
+                return;
+            }
         }
         child->present(view(), this);
     }
@@ -163,7 +219,8 @@ namespace newui
     }
 
     void ViewController::finishDisappearing() {
-        if (container_ != nullptr && view_ != nullptr) {
+        // As in the destructor: the view, and with it the container, may have been destroyed meanwhile.
+        if (container_ != nullptr && view_ != nullptr && view_->parent() == container_) {
             container_->removeChild(view_);
         }
 
@@ -185,7 +242,8 @@ namespace newui
 
         RunLoop& loop = RunLoop::current();
         if (loop) {
-            loop.postIdle([this, animation, onComplete]() {
+            animationLoop_ = &loop;
+            loop.postIdle(this, [this, animation, onComplete]() {
                 if (AnimationManager::currentFrame() < animation->endTime()) {
                     return false;
                 }
@@ -193,17 +251,25 @@ namespace newui
                 return true;
                 });
         }
-        
     }
 
     // ---------------------------------------------------------------------
     // DocumentController
     // ---------------------------------------------------------------------
 
-    DocumentController::~DocumentController() {
-        for (Document* doc : documents_) {
-            delete doc;
+    void DocumentController::notification(Component& component, Operation operation) {
+        if (operation == Operation::Removing) {
+            const auto it = std::find_if(documents_.begin(), documents_.end(),
+                [&component](Document* document) { return static_cast<Component*>(document) == &component; });
+            if (it != documents_.end()) {
+                const bool wasActive = (activeDocument_ == *it);
+                documents_.erase(it);
+                if (wasActive) {
+                    setActiveDocument(documents_.empty() ? nullptr : documents_.back());
+                }
+            }
         }
+        Controller::notification(component, operation);
     }
 
     void DocumentController::setActiveDocument(Document* document) {
@@ -223,6 +289,10 @@ namespace newui
             return;
         }
         if (std::find(documents_.begin(), documents_.end(), document) != documents_.end()) {
+            return;
+        }
+        addComponent(document);
+        if (document->owner() != this) {
             return;
         }
         documents_.push_back(document);
@@ -386,7 +456,7 @@ namespace newui
 
         bool wasActive = (activeDocument_ == document);
         documents_.erase(it);
-        delete document;
+        document->free();
 
         if (wasActive) {
             setActiveDocument(documents_.empty() ? nullptr : documents_.back());

@@ -1,4 +1,5 @@
 #include "spreadsheeteditor.h"
+#include "testowner.h"
 
 #include <gtest/gtest.h>
 
@@ -45,7 +46,8 @@ TEST(SpreadsheetEditor, CellNames) {
 }
 
 TEST(SpreadsheetEditor, SetCellUndoRedoRestoresTheGeneratedValue) {
-    ManyRowsModel model;
+    TestOwner owner;
+    auto& model = *owner.make<ManyRowsModel>();
     SpreadsheetEditor editor(model);
     std::string original = model.cellText(3, 1);
 
@@ -65,14 +67,16 @@ TEST(SpreadsheetEditor, SetCellUndoRedoRestoresTheGeneratedValue) {
 }
 
 TEST(SpreadsheetEditor, SettingTheSameTextIsNotAnEdit) {
-    ManyRowsModel model;
+    TestOwner owner;
+    auto& model = *owner.make<ManyRowsModel>();
     SpreadsheetEditor editor(model);
     EXPECT_FALSE(editor.setCell(0, 0, model.cellText(0, 0)));
     EXPECT_FALSE(editor.canUndo());
 }
 
 TEST(SpreadsheetEditor, TwoEditsOfOneCellUndoInOrder) {
-    ManyRowsModel model;
+    TestOwner owner;
+    auto& model = *owner.make<ManyRowsModel>();
     SpreadsheetEditor editor(model);
     editor.setCell(2, 2, "first");
     editor.setCell(2, 2, "second");
@@ -83,7 +87,8 @@ TEST(SpreadsheetEditor, TwoEditsOfOneCellUndoInOrder) {
 }
 
 TEST(SpreadsheetEditor, NewEditDiscardsRedo) {
-    ManyRowsModel model;
+    TestOwner owner;
+    auto& model = *owner.make<ManyRowsModel>();
     SpreadsheetEditor editor(model);
     editor.setCell(0, 1, "a");
     editor.undo();
@@ -93,7 +98,8 @@ TEST(SpreadsheetEditor, NewEditDiscardsRedo) {
 }
 
 TEST(SpreadsheetEditor, ClearRangeIsOneUndoStep) {
-    ManyRowsModel model;
+    TestOwner owner;
+    auto& model = *owner.make<ManyRowsModel>();
     SpreadsheetEditor editor(model);
     newui::CellRange range;
     range.firstRow = 1; range.lastRow = 3;
@@ -113,7 +119,8 @@ TEST(SpreadsheetEditor, ClearRangeIsOneUndoStep) {
 }
 
 TEST(SpreadsheetEditor, ClearRangeRefusesAHugeBlock) {
-    ManyRowsModel model;
+    TestOwner owner;
+    auto& model = *owner.make<ManyRowsModel>();
     SpreadsheetEditor editor(model);
     newui::CellRange range;
     range.firstRow = 0; range.lastRow = 999999;
@@ -124,7 +131,8 @@ TEST(SpreadsheetEditor, ClearRangeRefusesAHugeBlock) {
 }
 
 TEST(SpreadsheetEditor, ReplayReportsTheChangedBlockAndHistoryChanges) {
-    ManyRowsModel model;
+    TestOwner owner;
+    auto& model = *owner.make<ManyRowsModel>();
     SpreadsheetEditor editor(model);
     int history = 0;
     editor.onHistoryChanged = [&history]() { ++history; };
@@ -147,7 +155,8 @@ TEST(SpreadsheetEditor, ReplayReportsTheChangedBlockAndHistoryChanges) {
 }
 
 TEST(ManyRowsModelEdits, ApplyEditsFiresOnceAndRejectsBadCellsAtomically) {
-    ManyRowsModel model;
+    TestOwner owner;
+    auto& model = *owner.make<ManyRowsModel>();
     int fired = 0;
     model.onChanged.add([&fired](newui::Model&) { ++fired; return newui::SyncReturn::Handled; });
     std::vector<CellEdit> edits(3);
@@ -168,7 +177,8 @@ TEST(ManyRowsModelEdits, ApplyEditsFiresOnceAndRejectsBadCellsAtomically) {
 }
 
 TEST(SpreadsheetEditor, SavedStateTracksUndoAndRedo) {
-    ManyRowsModel model(100);
+    TestOwner owner;
+    auto& model = *owner.make<ManyRowsModel>(100);
     SpreadsheetEditor editor(model);
     EXPECT_TRUE(editor.isAtSavedState());          // a fresh history is clean
     editor.setCell(0, 1, "a");
@@ -191,7 +201,8 @@ TEST(SpreadsheetEditor, SavedStateTracksUndoAndRedo) {
 }
 
 TEST(SpreadsheetEditor, SavedStateIsLostWhenANewEditDiscardsIt) {
-    ManyRowsModel model(100);
+    TestOwner owner;
+    auto& model = *owner.make<ManyRowsModel>(100);
     SpreadsheetEditor editor(model);
     editor.setCell(0, 1, "a");
     editor.setCell(1, 1, "b");

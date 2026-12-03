@@ -1,5 +1,6 @@
 #include "io/csvformat.h"
 #include "manyrowsmodel.h"
+#include "testowner.h"
 
 #include <gtest/gtest.h>
 
@@ -228,7 +229,8 @@ TEST(CsvWrite, RoundTripsAwkwardCellsAndTheModel) {
     EXPECT_EQ(readAll(file.path()), cells);
 
     // A slice of the manyrows model survives too.
-    ManyRowsModel model;
+    TestOwner owner;
+    auto& model = *owner.make<ManyRowsModel>();
     TempFile modelFile("model.csv", "", false);
     format.write(modelFile.path(), 500, ManyRowsModel::kColumnCount,
         [&model](std::size_t r, std::size_t c) { return model.cellText(r, c); });

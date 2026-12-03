@@ -1,5 +1,6 @@
 #include "manyrowssaver.h"
 #include "spreadsheeteditor.h"
+#include "testowner.h"
 
 #include <gtest/gtest.h>
 
@@ -89,7 +90,8 @@ TEST(RowIndex, MapsDisplayToStoredRowsAndBack) {
 }
 
 TEST(ManyRowsSort, NumbersAscendingAndDescendingWithBlanksLast) {
-    ManyRowsModel model(0);
+    TestOwner owner;
+    auto& model = *owner.make<ManyRowsModel>(0);
     fill(model);
     model.sortBy(1, true);
     EXPECT_EQ(sources(model), (Rows{1, 4, 0, 3, 2}));   // ties (Alice, Eve) keep their order; the blank is last
@@ -100,7 +102,8 @@ TEST(ManyRowsSort, NumbersAscendingAndDescendingWithBlanksLast) {
 }
 
 TEST(ManyRowsSort, TextIgnoresCaseAndSecondSortKeepsTheFirstAsTieBreak) {
-    ManyRowsModel model(0);
+    TestOwner owner;
+    auto& model = *owner.make<ManyRowsModel>(0);
     fill(model);
     model.sortBy(0, true);
     EXPECT_EQ(names(model), "Alice,bob,carol,dave,Eve");
@@ -112,7 +115,8 @@ TEST(ManyRowsSort, TextIgnoresCaseAndSecondSortKeepsTheFirstAsTieBreak) {
 }
 
 TEST(ManyRowsSort, ColumnTitleShowsAnArrowButTitleTextStaysPlain) {
-    ManyRowsModel model(0);
+    TestOwner owner;
+    auto& model = *owner.make<ManyRowsModel>(0);
     fill(model);
     model.sortBy(1, true);
     EXPECT_EQ(model.titleText(1), "Qty");
@@ -124,7 +128,8 @@ TEST(ManyRowsSort, ColumnTitleShowsAnArrowButTitleTextStaysPlain) {
 }
 
 TEST(ManyRowsFilter, RulesAreAnded) {
-    ManyRowsModel model(0);
+    TestOwner owner;
+    auto& model = *owner.make<ManyRowsModel>(0);
     fill(model);
     model.setFilters({FilterRule(1, Op::Greater, "5")});
     EXPECT_EQ(sources(model), (Rows{0, 3}));
@@ -142,7 +147,8 @@ TEST(ManyRowsFilter, RulesAreAnded) {
 }
 
 TEST(ManyRowsFilter, FilterAndSortCompose) {
-    ManyRowsModel model(0);
+    TestOwner owner;
+    auto& model = *owner.make<ManyRowsModel>(0);
     fill(model);
     model.setFilters({FilterRule(1, Op::NotBlank)});
     model.sortBy(0, false);   // sorting re-applies the filter in the new order
@@ -155,7 +161,8 @@ TEST(ManyRowsFilter, FilterAndSortCompose) {
 }
 
 TEST(ManyRowsFilter, ReadingAndWritingByDisplayRowFollowsTheView) {
-    ManyRowsModel model(0);
+    TestOwner owner;
+    auto& model = *owner.make<ManyRowsModel>(0);
     fill(model);
     model.setFilters({FilterRule(1, Op::Greater, "5")});
     EXPECT_EQ(model.cellText(1, 0), "dave");
@@ -166,7 +173,8 @@ TEST(ManyRowsFilter, ReadingAndWritingByDisplayRowFollowsTheView) {
 }
 
 TEST(SpreadsheetSortedEdits, EditsAndUndoSurviveResorting) {
-    ManyRowsModel model(0);
+    TestOwner owner;
+    auto& model = *owner.make<ManyRowsModel>(0);
     fill(model);
     SpreadsheetEditor editor(model);
     model.sortBy(1, true);                    // Alice, Eve, bob, dave, carol
@@ -185,7 +193,8 @@ TEST(SpreadsheetSortedEdits, EditsAndUndoSurviveResorting) {
 }
 
 TEST(SpreadsheetSortedEdits, ReplayOfAHiddenRowSelectsNothing) {
-    ManyRowsModel model(0);
+    TestOwner owner;
+    auto& model = *owner.make<ManyRowsModel>(0);
     fill(model);
     SpreadsheetEditor editor(model);
     editor.setCell(0, 0, "x");                          // stored row 0
@@ -199,7 +208,8 @@ TEST(SpreadsheetSortedEdits, ReplayOfAHiddenRowSelectsNothing) {
 }
 
 TEST(SpreadsheetSortedEdits, PasteFillAndClearActOnDisplayRows) {
-    ManyRowsModel model(0);
+    TestOwner owner;
+    auto& model = *owner.make<ManyRowsModel>(0);
     fill(model);
     SpreadsheetEditor editor(model);
     model.sortBy(0, true);   // Alice, bob, carol, dave, Eve
@@ -216,7 +226,8 @@ TEST(SpreadsheetSortedEdits, PasteFillAndClearActOnDisplayRows) {
 }
 
 TEST(ManyRowsSort, ALoadReplacesTheViewWholesale) {
-    ManyRowsModel model(0);
+    TestOwner owner;
+    auto& model = *owner.make<ManyRowsModel>(0);
     fill(model);
     model.sortBy(1, true);
     model.setFilters({FilterRule(1, Op::NotBlank)});
@@ -237,7 +248,8 @@ namespace {
 }
 
 TEST(ManyRowsSaverView, WritesEveryRowInSortOrderWithPlainTitles) {
-    ManyRowsModel model(0);
+    TestOwner owner;
+    auto& model = *owner.make<ManyRowsModel>(0);
     fill(model);
     model.sortBy(0, true);
     model.setFilters({FilterRule(1, Op::Greater, "5")});   // hides everything but bob and dave on screen
@@ -248,7 +260,8 @@ TEST(ManyRowsSaverView, WritesEveryRowInSortOrderWithPlainTitles) {
 }
 
 TEST(ManyRowsSortPerf, SortsAndFiltersAMillionGeneratedRows) {
-    ManyRowsModel model;   // 1,000,000 generated rows
+    TestOwner owner;
+    auto& model = *owner.make<ManyRowsModel>();   // 1,000,000 generated rows
     auto start = std::chrono::steady_clock::now();
     model.sortBy(7, false);   // Total, descending
     double sortSeconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();

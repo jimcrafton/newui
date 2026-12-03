@@ -31,7 +31,7 @@ namespace newui {
         const double y = rect.top() + rect.size().height - 5.0 - metrics.descent;
         ctx.save();
         ctx.set_fill_style(kHeadingColor);
-        ctx.fill_utf8_text(BLPoint(rect.left() + 8.0, y), headingFont, title->c_str(), title->size());
+        ctx.fill_utf8_text(pixelSnappedText(ctx, BLPoint(rect.left() + 8.0, y)), headingFont, title->c_str(), title->size());
         ctx.restore();
     }
 

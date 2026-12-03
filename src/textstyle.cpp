@@ -43,23 +43,33 @@ namespace newui {
         return Color(channel(source.r, backdrop.r), channel(source.g, backdrop.g), channel(source.b, backdrop.b), alpha);
     }
 
-    TextStyleSheet::~TextStyleSheet() {
-        for (TextStyle* style : styles_) {
-            delete style;
+    TextStyle* TextStyleSheet::addStyle(TextStyle* style) {
+        if (style == nullptr) {
+            return nullptr;
         }
-    }
-
-    void TextStyleSheet::addStyle(TextStyle* style) {
-        if (style != nullptr && std::find(styles_.begin(), styles_.end(), style) == styles_.end()) {
+        if (std::find(styles_.begin(), styles_.end(), style) == styles_.end()) {
+            addComponent(style);
+            if (style->owner() != this) {
+                return nullptr;
+            }
             styles_.push_back(style);
         }
+        return style;
     }
 
     void TextStyleSheet::removeStyle(TextStyle* style) {
         auto it = std::find(styles_.begin(), styles_.end(), style);
         if (it != styles_.end()) {
             styles_.erase(it);
+            removeComponent(style);
         }
+    }
+
+    void TextStyleSheet::notification(Component& component, Operation operation) {
+        if (operation == Operation::Removing) {
+            styles_.erase(std::remove(styles_.begin(), styles_.end(), &component), styles_.end());
+        }
+        Component::notification(component, operation);
     }
 
     TextStyle* TextStyleSheet::style(const std::string& name) const {

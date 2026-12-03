@@ -1,4 +1,5 @@
 #include "manyrowsdocument.h"
+#include "testowner.h"
 
 #include <gtest/gtest.h>
 
@@ -38,8 +39,9 @@ namespace {
 
 TEST(ManyRowsDocument, LoadsRowsAndUsesTheHeaderAsColumnTitles) {
     TempFile file("people.csv", "name,age,city\nAda,36,London\nLin,41,Taipei\nSam,29,\n");
-    ManyRowsModel model;
-    ManyRowsDocument document(model);
+    TestOwner owner;
+    auto& model = *owner.make<ManyRowsModel>();
+    auto& document = *owner.make<ManyRowsDocument>(model);
     ASSERT_TRUE(document.load(file.path()));
     EXPECT_FALSE(model.isGenerated());
     EXPECT_EQ(model.rowCount(), 3u);       // the header is not a data row
@@ -57,8 +59,9 @@ TEST(ManyRowsDocument, LoadsRowsAndUsesTheHeaderAsColumnTitles) {
 
 TEST(ManyRowsDocument, HeaderlessFileKeepsEveryRowAndHasNoTitles) {
     TempFile file("numbers.csv", "1,2.5\n3,4.5\n");
-    ManyRowsModel model;
-    ManyRowsDocument document(model);
+    TestOwner owner;
+    auto& model = *owner.make<ManyRowsModel>();
+    auto& document = *owner.make<ManyRowsDocument>(model);
     ASSERT_TRUE(document.load(file.path()));
     EXPECT_EQ(model.rowCount(), 2u);
     EXPECT_FALSE(model.hasTitles());
@@ -68,8 +71,9 @@ TEST(ManyRowsDocument, HeaderlessFileKeepsEveryRowAndHasNoTitles) {
 
 TEST(ManyRowsDocument, RaggedRowsReadAsBlankPastTheirEnd) {
     TempFile file("ragged.csv", "a,b,c\n1,2,3\n4,5\n6,7,8,9\n");
-    ManyRowsModel model;
-    ManyRowsDocument document(model);
+    TestOwner owner;
+    auto& model = *owner.make<ManyRowsModel>();
+    auto& document = *owner.make<ManyRowsDocument>(model);
     ASSERT_TRUE(document.load(file.path()));
     EXPECT_EQ(model.columnCount(), 4u);     // a small file is scanned whole: the widest row sets the width
     EXPECT_EQ(model.cellText(1, 2), "");
@@ -79,8 +83,9 @@ TEST(ManyRowsDocument, RaggedRowsReadAsBlankPastTheirEnd) {
 
 TEST(ManyRowsDocument, EditsAreSavedAndAReloadSeesThem) {
     TempFile file("edit.csv", "k,v\nx,1\ny,2\n");
-    ManyRowsModel model;
-    ManyRowsDocument document(model);
+    TestOwner owner;
+    auto& model = *owner.make<ManyRowsModel>();
+    auto& document = *owner.make<ManyRowsDocument>(model);
     ASSERT_TRUE(document.load(file.path()));
     model.setValueAt(1, 0, std::string("two, with comma"));
     document.markModified();
@@ -90,16 +95,17 @@ TEST(ManyRowsDocument, EditsAreSavedAndAReloadSeesThem) {
     EXPECT_FALSE(document.isModified());
     EXPECT_EQ(slurp(file.path()), "k,v\r\nx,1\r\n\"two, with comma\",2\r\n");
 
-    ManyRowsModel again;
-    ManyRowsDocument second(again);
+    auto& again = *owner.make<ManyRowsModel>();
+    auto& second = *owner.make<ManyRowsDocument>(again);
     ASSERT_TRUE(second.load(file.path()));
     EXPECT_EQ(again.cellText(1, 0), "two, with comma");
     EXPECT_EQ(again.editedCellCount(), 0u);   // an edit of the old session is now plain content
 }
 
 TEST(ManyRowsDocument, MarkUnmodifiedClearsTheFlagAndNotifies) {
-    ManyRowsModel model;
-    ManyRowsDocument document(model);
+    TestOwner owner;
+    auto& model = *owner.make<ManyRowsModel>();
+    auto& document = *owner.make<ManyRowsDocument>(model);
     int changes = 0;
     document.onModifiedChanged += [&changes](newui::Document&) { ++changes; return newui::SyncReturn::Handled; };
     document.markModified();
@@ -110,8 +116,9 @@ TEST(ManyRowsDocument, MarkUnmodifiedClearsTheFlagAndNotifies) {
 }
 
 TEST(ManyRowsDocument, SavesTheGeneratedTableWithItsTitlesAndNoHeaderForABlankSheet) {
-    ManyRowsModel model(5);
-    ManyRowsDocument document(model);
+    TestOwner owner;
+    auto& model = *owner.make<ManyRowsModel>(5);
+    auto& document = *owner.make<ManyRowsDocument>(model);
     TempFile out("generated.csv", "", false);
     ASSERT_TRUE(document.save(out.path()));
     std::string text = slurp(out.path());
@@ -125,13 +132,14 @@ TEST(ManyRowsDocument, SavesTheGeneratedTableWithItsTitlesAndNoHeaderForABlankSh
 }
 
 TEST(ManyRowsDocument, RoundTripsTheGeneratedTableThroughAFile) {
-    ManyRowsModel model(2000);
-    ManyRowsDocument document(model);
+    TestOwner owner;
+    auto& model = *owner.make<ManyRowsModel>(2000);
+    auto& document = *owner.make<ManyRowsDocument>(model);
     TempFile file("roundtrip.csv", "", false);
     ASSERT_TRUE(document.save(file.path()));
 
-    ManyRowsModel loaded;
-    ManyRowsDocument second(loaded);
+    auto& loaded = *owner.make<ManyRowsModel>();
+    auto& second = *owner.make<ManyRowsDocument>(loaded);
     ASSERT_TRUE(second.load(file.path()));
     EXPECT_EQ(loaded.rowCount(), 2000u);
     EXPECT_EQ(loaded.columnCount(), ManyRowsModel::kColumnCount);
@@ -145,8 +153,9 @@ TEST(ManyRowsDocument, RoundTripsTheGeneratedTableThroughAFile) {
 }
 
 TEST(ManyRowsDocument, FailedLoadsReportWhyAndLeaveTheModelAlone) {
-    ManyRowsModel model;
-    ManyRowsDocument document(model);
+    TestOwner owner;
+    auto& model = *owner.make<ManyRowsModel>();
+    auto& document = *owner.make<ManyRowsDocument>(model);
     TempFile missing("nope.csv", "", false);
     EXPECT_FALSE(document.load(missing.path()));
     EXPECT_FALSE(document.lastError().empty());
@@ -159,7 +168,8 @@ TEST(ManyRowsDocument, FailedLoadsReportWhyAndLeaveTheModelAlone) {
 }
 
 TEST(ManyRowsModelLoaded, MakeBlankAndMakeGeneratedSwitchModes) {
-    ManyRowsModel model;
+    TestOwner owner;
+    auto& model = *owner.make<ManyRowsModel>();
     int fired = 0;
     model.onChanged.add([&fired](newui::Model&) { ++fired; return newui::SyncReturn::Handled; });
     model.makeBlank(4, 3);
@@ -179,7 +189,8 @@ TEST(ManyRowsModelLoaded, MakeBlankAndMakeGeneratedSwitchModes) {
 }
 
 TEST(ManyRowsModelLoaded, ReplacingContentClearsOldEdits) {
-    ManyRowsModel model;
+    TestOwner owner;
+    auto& model = *owner.make<ManyRowsModel>();
     model.setValueAt(1, 1, std::string("edit"));
     model.beginLoad(2, {});
     model.appendRow({"a", "b"});

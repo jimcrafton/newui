@@ -2,6 +2,35 @@
 
 #include <gtest/gtest.h>
 
+TEST(PixelSnappedText, MovesTheOriginToTheNearestWholeDevicePixel) {
+    BLImage image(8, 8, BL_FORMAT_PRGB32);
+    BLContext ctx(image);
+    BLPoint snapped = newui::pixelSnappedText(ctx, BLPoint(3.4, 7.6));
+    EXPECT_DOUBLE_EQ(snapped.x, 3.0);
+    EXPECT_DOUBLE_EQ(snapped.y, 8.0);
+
+    ctx.translate(10.3, 20.25);   // a view painted at fractional bounds
+    snapped = newui::pixelSnappedText(ctx, BLPoint(3.4, 7.6));
+    EXPECT_DOUBLE_EQ(snapped.x + 10.3, 14.0);
+    EXPECT_DOUBLE_EQ(snapped.y + 20.25, 28.0);
+    ctx.end();
+}
+
+TEST(PixelSnappedText, LeavesTheOriginAloneUnderAScaleOrRotation) {
+    BLImage image(8, 8, BL_FORMAT_PRGB32);
+    BLContext ctx(image);
+    ctx.scale(1.5);
+    BLPoint snapped = newui::pixelSnappedText(ctx, BLPoint(3.4, 7.6));
+    EXPECT_DOUBLE_EQ(snapped.x, 3.4);
+    EXPECT_DOUBLE_EQ(snapped.y, 7.6);
+    ctx.reset_transform();
+    ctx.rotate(0.3);
+    snapped = newui::pixelSnappedText(ctx, BLPoint(3.4, 7.6));
+    EXPECT_DOUBLE_EQ(snapped.x, 3.4);
+    EXPECT_DOUBLE_EQ(snapped.y, 7.6);
+    ctx.end();
+}
+
 TEST(Font, DefaultConstructedHasDefaultSizeAndNoStyleFlags) {
     newui::Font font;
     EXPECT_TRUE(font.name().empty());

@@ -33,38 +33,42 @@ int main(int argc, char** argv) {
 
     bool checkOnly = argc > 1 && std::string(argv[1]) == "--check";
 
-    newui::Frame frame;
+    // The application owns the frame, the frame its root view, the root view the SpreadsheetController. app.run() frees them
+    // before it returns; every way out that skips run() calls freeFrames().
     newui::Application& app = newui::Application::instance();
     app.setName("manyrows_lite");
-    app.setFrame(&frame);
+    newui::Frame* frame = app.createFrame<newui::Frame>();
+    app.setFrame(frame);
 
-    frame.setName("manyrows_lite");   // -> Resources/manyrows_lite.newui
-    if (!newui::Bundle::instance().loadFrame(frame)) {
+    frame->setName("manyrows_lite");   // -> Resources/manyrows_lite.newui
+    if (!newui::Bundle::instance().loadFrame(*frame)) {
         std::printf("manyrows_lite: could not load Resources/manyrows_lite.newui\n");
+        app.freeFrames();
         return 1;
     }
-    auto* table = dynamic_cast<manyrows::TimedTableView*>(frame.rootView().findView("table"));
-    auto* status = dynamic_cast<newui::StatusBar*>(frame.rootView().findView("statusBar"));
+    auto* table = dynamic_cast<manyrows::TimedTableView*>(frame->rootView().findView("table"));
+    auto* status = dynamic_cast<newui::StatusBar*>(frame->rootView().findView("statusBar"));
     if (table == nullptr || status == nullptr) {
         std::printf("manyrows_lite: manyrows_lite.newui is missing the table or the status bar\n");
+        app.freeFrames();
         return 1;
     }
 
     // Items are built by class name through reflection (CellItem - column-aware typography).
     table->controller().setDefaultItemClassName("CellItem");
-    auto ownedModel = std::make_unique<manyrows::ManyRowsModel>();   // 1,000,000 rows, computed not stored
-    manyrows::ManyRowsModel* model = ownedModel.get();
-    table->setModel(std::move(ownedModel));
+    auto* model = new manyrows::ManyRowsModel();   // 1,000,000 rows, computed not stored
+    table->setModel(model);
 
     if (checkOnly) {
-        frame.rootView().updateLayout();
+        frame->rootView().updateLayout();
         std::printf("model: %zu rows x %zu columns\n", model->rowCount(), model->columnCount());
+        app.freeFrames();
         return 0;
     }
 
-    manyrows::SpreadsheetController spreadsheet(*table, *model);   // must outlive app.run()
-    spreadsheet.setStatusBar(status);
-    spreadsheet.say("Click a cell; F2 or type to edit; Alt+Up / Alt+Down sort by its column; Ctrl+Shift+F filters to its value; Alt+Backspace resets");
+    auto* spreadsheet = frame->rootView().createOwned<manyrows::SpreadsheetController>(*table, *model);
+    spreadsheet->setStatusBar(status);
+    spreadsheet->say("Click a cell; F2 or type to edit; Alt+Up / Alt+Down sort by its column; Ctrl+Shift+F filters to its value; Alt+Backspace resets");
 
     app.run();
     return 0;

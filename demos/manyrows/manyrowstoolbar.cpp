@@ -6,12 +6,12 @@ namespace manyrows {
 
     ManyRowsToolbar::ManyRowsToolbar(newui::Frame& frame, SpreadsheetController& sheet, std::function<void()> showFilter) : sheet_(sheet) {
         auto find = [&frame](const char* name) { return dynamic_cast<newui::Control*>(frame.rootView().findView(name)); };
-        auto bind = [&find](const char* name, std::function<void()> action) {
+        auto bind = [this, &find](const char* name, std::function<void()> action) {
             if (newui::Control* button = find(name)) {
-                button->onClick += [action](newui::Control&) {
+                connections_.add(button->onClick, [action](newui::Control&) {
                     action();
                     return newui::SyncReturn::Handled;
-                };
+                });
             }
         };
         undo_ = find("tbUndo");
@@ -26,10 +26,10 @@ namespace manyrows {
         bind("tbFilter", showFilter);
         bind("tbGoTo", [this]() { sheet_.focusNameBox(); });
 
-        sheet_.onHistoryChanged += [this](SpreadsheetController&) {
+        connections_.add(sheet_.onHistoryChanged, [this](SpreadsheetController&) {
             syncHistory();
             return newui::SyncReturn::Handled;
-        };
+        });
         syncHistory();
     }
 

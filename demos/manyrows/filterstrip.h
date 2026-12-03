@@ -53,6 +53,7 @@ namespace manyrows {
         newui::DropDownList* op_ = nullptr;
         newui::TextField* value_ = nullptr;
         newui::Label* summary_ = nullptr;
+        newui::Connections connections_;   // its handlers on the strip's views and the sheet
     };
 
 }

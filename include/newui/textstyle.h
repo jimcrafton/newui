@@ -99,24 +99,25 @@ namespace newui {
         CompositeMode overlayComposite_ = CompositeMode::SrcOver;
     };
 
-    // Named TextStyles - a theme, say ("keyword", "string", "comment", ...). Owns its styles the
-    // way a View owns its children.
+    // Named TextStyles - a theme, say ("keyword", "string", "comment", ...). Owns its styles (Component ownership).
     class TextStyleSheet : public Component {
     public:
         TextStyleSheet() = default;
-        ~TextStyleSheet() override;
         TextStyleSheet(const TextStyleSheet&) = delete;
         TextStyleSheet& operator=(const TextStyleSheet&) = delete;
 
         // @reflect collection add=addStyle remove=removeStyle
         const std::vector<TextStyle*>& styles() const { return styles_; }
-        // Takes ownership.
-        void addStyle(TextStyle* style);
-        // Detaches without deleting - the caller owns style again.
+        // Becomes the style's owner (moving it from a previous owner) and returns it; null when refused.
+        TextStyle* addStyle(TextStyle* style);
+        // Takes the style out and gives it up: the caller owns it again.
         void removeStyle(TextStyle* style);
 
         // The style named name, or nullptr (the first, if several share it).
         TextStyle* style(const std::string& name) const;
+
+    protected:
+        void notification(Component& component, Operation operation) override;
 
     private:
         std::vector<TextStyle*> styles_;

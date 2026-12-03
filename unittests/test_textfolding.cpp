@@ -5,6 +5,8 @@
 
 #include <gtest/gtest.h>
 
+#include "testowner.h"
+
 using namespace newui;
 
 namespace {
@@ -25,7 +27,8 @@ namespace {
 }
 
 TEST(TextFoldingControl, ACollapsedFoldIsLaidOutAsOneLine) {
-    TextFoldingControl control;
+    TestOwner owner;
+    auto& control = *owner.make<TextFoldingControl>();
     setUp(control, true);
     control.controller().ensureLayoutUpToDate();
     EXPECT_EQ(control.controller().layoutEngine().lineCount(), 2u);
@@ -36,7 +39,8 @@ TEST(TextFoldingControl, ACollapsedFoldIsLaidOutAsOneLine) {
 }
 
 TEST(TextFoldingControl, APlainTextControlHasNoFolding) {
-    TextControl control;
+    TestOwner owner;
+    auto& control = *owner.make<TextControl>();
     control.setBounds(Rect(0, 0, 300, 200));
     control.setText(L"a {\n  b\n}\nc");
     control.controller().ensureLayoutUpToDate();
@@ -44,7 +48,8 @@ TEST(TextFoldingControl, APlainTextControlHasNoFolding) {
 }
 
 TEST(TextFoldingControl, TextInsertedBeforeAFoldMovesIt) {
-    TextFoldingControl control;
+    TestOwner owner;
+    auto& control = *owner.make<TextFoldingControl>();
     setUp(control, true);
     control.model().insert(0, L"xy");
     ASSERT_EQ(control.folds().size(), 1u);
@@ -57,7 +62,8 @@ TEST(TextFoldingControl, TextInsertedBeforeAFoldMovesIt) {
 }
 
 TEST(TextFoldingControl, TextAfterAFoldLeavesItAlone) {
-    TextFoldingControl control;
+    TestOwner owner;
+    auto& control = *owner.make<TextFoldingControl>();
     setUp(control, true);
     control.model().insert(8, L"!");   // right at its end
     control.model().remove(text::TextRange(10, 2));
@@ -67,7 +73,8 @@ TEST(TextFoldingControl, TextAfterAFoldLeavesItAlone) {
 }
 
 TEST(TextFoldingControl, AnEditInsideAFoldResizesAndExpandsIt) {
-    TextFoldingControl control;
+    TestOwner owner;
+    auto& control = *owner.make<TextFoldingControl>();
     setUp(control, true);
     control.model().insert(6, L"bbb");
     ASSERT_EQ(control.folds().size(), 1u);
@@ -76,21 +83,24 @@ TEST(TextFoldingControl, AnEditInsideAFoldResizesAndExpandsIt) {
 }
 
 TEST(TextFoldingControl, AnEditAcrossAFoldsEdgeDropsIt) {
-    TextFoldingControl control;
+    TestOwner owner;
+    auto& control = *owner.make<TextFoldingControl>();
     setUp(control, false);
     control.model().remove(text::TextRange(1, 4));
     EXPECT_TRUE(control.folds().empty());
 }
 
 TEST(TextFoldingControl, ReplacingAllTheTextDropsEveryFold) {
-    TextFoldingControl control;
+    TestOwner owner;
+    auto& control = *owner.make<TextFoldingControl>();
     setUp(control, true);
     control.setText(L"something else entirely");
     EXPECT_TRUE(control.folds().empty());
 }
 
 TEST(TextFoldingControl, TheCaretNeverRestsInsideACollapsedFold) {
-    TextFoldingControl control;
+    TestOwner owner;
+    auto& control = *owner.make<TextFoldingControl>();
     setUp(control, false);
     control.caret().setPosition(text::TextPosition(6));
 
@@ -113,7 +123,8 @@ TEST(TextFoldingControl, TheCaretNeverRestsInsideACollapsedFold) {
 }
 
 TEST(TextFoldingControl, FoldsAreSortedOutermostFirst) {
-    TextFoldingControl control;
+    TestOwner owner;
+    auto& control = *owner.make<TextFoldingControl>();
     control.setText(L"0123456789");
     text::TextFold inner;
     inner.start = 2;
@@ -160,7 +171,8 @@ namespace {
 
 // Collapsed, the block's lines aren't drawn: nothing red below the first line.
 TEST(TextFoldingControl, ACollapsedFoldHidesItsLinesWhenPainted) {
-    TextFoldingControl control;
+    TestOwner owner;
+    auto& control = *owner.make<TextFoldingControl>();
     control.setBounds(Rect(0, 0, 300, 200));
     control.setText(L"WWW {\nWWWWWW\nWWWWWW\n} WWW");
     control.setTextColor(Color(1.0f, 0.0f, 0.0f, 1.0f));
@@ -178,7 +190,8 @@ TEST(TextFoldingControl, ACollapsedFoldHidesItsLinesWhenPainted) {
 }
 
 TEST(TextFoldingControl, TheGutterSitsLeftOfTheTextAndWidensWithTheLineCount) {
-    TextFoldingControl control;
+    TestOwner owner;
+    auto& control = *owner.make<TextFoldingControl>();
     setUp(control, false);
     const Rect client = control.getClientBounds();
     const Rect area = control.controller().textArea();
@@ -197,7 +210,8 @@ TEST(TextFoldingControl, TheGutterSitsLeftOfTheTextAndWidensWithTheLineCount) {
 }
 
 TEST(TextFoldingControl, LineNumbersCountHiddenLines) {
-    TextFoldingControl control;
+    TestOwner owner;
+    auto& control = *owner.make<TextFoldingControl>();
     setUp(control, true);
     control.controller().ensureLayoutUpToDate();
     const text::TextLayoutEngine& engine = control.controller().layoutEngine();
@@ -209,7 +223,8 @@ TEST(TextFoldingControl, LineNumbersCountHiddenLines) {
 }
 
 TEST(TextFoldingControl, AFoldsMarkerIsOnTheLineItStartsOn) {
-    TextFoldingControl control;
+    TestOwner owner;
+    auto& control = *owner.make<TextFoldingControl>();
     setUp(control, false);
     control.controller().ensureLayoutUpToDate();
     TextFoldingController* folding = control.foldingController();
@@ -234,7 +249,8 @@ TEST(TextFoldingControl, AFoldsMarkerIsOnTheLineItStartsOn) {
 
 // The gutter really draws: ink in it, beyond its plain background.
 TEST(TextFoldingControl, TheGutterPaintsNumbersAndMarkers) {
-    TextFoldingControl control;
+    TestOwner owner;
+    auto& control = *owner.make<TextFoldingControl>();
     setUp(control, false);
     // Left of the gutter's edge lines, so only numbers and markers count.
     const int gutterRight = static_cast<int>(control.controller().textArea().left()) - 6;
@@ -263,17 +279,19 @@ TEST(TextFoldingControl, TheGutterPaintsNumbersAndMarkers) {
 
 // Return inserts a newline only in a multi-line controller - a swapped-in one must be too.
 TEST(TextFoldingControl, ItsControllerIsMultiLine) {
-    TextFoldingControl control;
+    TestOwner owner;
+    auto& control = *owner.make<TextFoldingControl>();
     EXPECT_TRUE(control.controller().isMultiline());
 
-    TextControl plain;
-    plain.setController(std::make_unique<TextController>(plain));
+    auto& plain = *owner.make<TextControl>();
+    plain.setController(new TextController(plain));
     EXPECT_TRUE(plain.controller().isMultiline());
 }
 
 // The gutter is set apart: its own background, not the text's.
 TEST(TextFoldingControl, TheGutterHasItsOwnBackground) {
-    TextFoldingControl control;
+    TestOwner owner;
+    auto& control = *owner.make<TextFoldingControl>();
     control.setBounds(Rect(0, 0, 300, 200));
     control.setText(L"");
     BLImage image(300, 200, BL_FORMAT_PRGB32);
@@ -317,18 +335,20 @@ TEST(FontManagerMonospace, AFamilyIsFoundWithoutItsRegularSuffix) {
 }
 
 TEST(TextFoldingControl, DefaultsToTheMonospaceFont) {
-    TextFoldingControl control;
+    TestOwner owner;
+    auto& control = *owner.make<TextFoldingControl>();
     EXPECT_EQ(control.font().name(), FontManager::monospaceFont().name());
     EXPECT_EQ(control.font().size(), FontManager::monospaceFont().size());
 }
 
 // A multi-line editor types Tab; a single-line field lets it move focus.
 TEST(TextControlTab, TextControlsTakeTabAndTextFieldsDoNot) {
-    TextControl control;
+    TestOwner owner;
+    auto& control = *owner.make<TextControl>();
     EXPECT_TRUE(control.wantsTabKey());
-    TextFoldingControl folding;
+    auto& folding = *owner.make<TextFoldingControl>();
     EXPECT_TRUE(folding.wantsTabKey());
-    TextField field;
+    auto& field = *owner.make<TextField>();
     EXPECT_FALSE(field.wantsTabKey());
 }
 
@@ -349,7 +369,8 @@ TEST(TextControlTab, TabStopsAreCountedInCharacters) {
     EXPECT_NEAR(afterTab(2), 2.0f * digit, 1.0f);
     EXPECT_NEAR(afterTab(8), 8.0f * digit, 1.0f);
 
-    TextControl control;
+    TestOwner owner;
+    auto& control = *owner.make<TextControl>();
     EXPECT_EQ(control.tabWidth(), 4u);
     control.setTabWidth(2);
     EXPECT_EQ(control.controller().tabWidth(), 2u);
@@ -402,7 +423,8 @@ TEST(TextWhitespace, MarksPaintOnlyWhenShown) {
         }
         return pixels;
     };
-    TextControl control;
+    TestOwner owner;
+    auto& control = *owner.make<TextControl>();
     control.setBounds(Rect(0, 0, 300, 60));
     control.setText(L"    \t\n");   // only whitespace: nothing else draws
     const std::vector<std::uint32_t> hidden = ink(control);
@@ -451,7 +473,8 @@ TEST(TextRendererClearType, OpaqueOnWholePixelsGrayscaleOtherwise) {
     if (smoothing != FE_FONTSMOOTHINGCLEARTYPE) {
         GTEST_SKIP() << "ClearType is off on this machine";
     }
-    TextControl control;
+    TestOwner owner;
+    auto& control = *owner.make<TextControl>();
     control.setBounds(Rect(0, 0, 300, 60));
     control.setText(L"meta: { author: \"x\" }");
     control.setTextColor(Color(0.0f, 0.0f, 0.0f, 1.0f));
@@ -481,7 +504,8 @@ TEST(LabelAlignment, LeftAlignedTextStartsAtTheLeft) {
         }
         return 300;
     };
-    Label label;
+    TestOwner owner;
+    auto& label = *owner.make<Label>();
     label.setBounds(Rect(0, 0, 300, 30));
     label.setText("Ln 1, Ch 1");
     label.setTextColor(BLRgba32(0xFF000000u));
@@ -495,7 +519,8 @@ TEST(LabelAlignment, LeftAlignedTextStartsAtTheLeft) {
 
 // Edits carry color runs and decorations along, so they stay on their characters until reset.
 TEST(TextControlRuns, EditsMoveRunsAndDecorations) {
-    TextControl control;
+    TestOwner owner;
+    auto& control = *owner.make<TextControl>();
     control.setText(L"alpha beta gamma");
     const Color red(1.0f, 0.0f, 0.0f, 1.0f);
     control.setColorRuns({ text::TextColorRun{ 0, 5, red }, text::TextColorRun{ 6, 4, red }, text::TextColorRun{ 11, 5, red } });
@@ -638,7 +663,8 @@ TEST(LabelAlignment, VerticalAlignmentPlacesTheTextBlock) {
         }
         return 60;
     };
-    Label label;
+    TestOwner owner;
+    auto& label = *owner.make<Label>();
     label.setBounds(Rect(0, 0, 300, 60));
     label.setText("Hxg");
     label.setTextColor(BLRgba32(0xFF000000u));
@@ -677,7 +703,8 @@ TEST(LabelAlignment, ButtonTextAlignsBothWays) {
             }
         }
     };
-    Button button;
+    TestOwner owner;
+    auto& button = *owner.make<Button>();
     button.setBounds(Rect(0, 0, 300, 60));
     button.setText("Hxg");
     button.setTextColor(BLRgba32(0xFF000000u));
@@ -725,7 +752,8 @@ namespace {
 }
 
 TEST(LabelAlignment, ToolbarButtonTextAlignsBothWays) {
-    ToolbarButton button;
+    TestOwner owner;
+    auto& button = *owner.make<ToolbarButton>();
     button.setBounds(Rect(0, 0, 300, 60));
     button.setText("Hxg");
     button.setTextColor(BLRgba32(0xFF000000u));
@@ -745,7 +773,8 @@ TEST(LabelAlignment, ToolbarButtonTextAlignsBothWays) {
 }
 
 TEST(LabelAlignment, TextFieldTextAlignsBothWays) {
-    TextField field;
+    TestOwner owner;
+    auto& field = *owner.make<TextField>();
     field.setBounds(Rect(0, 0, 300, 60));
     field.setText(L"Hxg");
     int topLeft, topTop, left, top, right;
@@ -795,7 +824,8 @@ TEST(LabelAlignment, ToggleGlyphIsPlacedInsideTheView) {
             }
         }
     };
-    Toggle toggle;
+    TestOwner owner;
+    auto& toggle = *owner.make<Toggle>();
     toggle.setStyle(std::make_unique<FluentCheckBoxStyle>());
     toggle.setBounds(Rect(0, 0, 100, 40));
     toggle.setChecked(true);

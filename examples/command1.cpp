@@ -228,20 +228,20 @@ int main() {
     // Menu bar - one File > Exit, one Edit > Copy/Paste. The Edit items
     // are wired only against RootView and CommandId (via copyAction/
     // pasteAction above), never against a NoteField directly.
-    std::vector<std::unique_ptr<newui::MenuItem>> menuItems;
+    std::vector<newui::MenuItem*> menuItems;
 
-    auto fileMenu = std::make_unique<newui::MenuItem>("File");
-    fileMenu->addChild(std::make_unique<newui::MenuItem>("Exit"))->onClick.add(
+    auto* fileMenu = new newui::MenuItem("File");
+    fileMenu->addChild(new newui::MenuItem("Exit"))->onClick.add(
         [](newui::MenuItem&) {
             if (g_demoFrame != nullptr && g_demoFrame->frameHandle() != nullptr) {
                 ::SendMessage(g_demoFrame->frameHandle(), WM_CLOSE, 0, 0);
             }
             return newui::SyncReturn::Handled;
         });
-    menuItems.push_back(std::move(fileMenu));
+    menuItems.push_back(fileMenu);
 
-    auto editMenu = std::make_unique<newui::MenuItem>("Edit");
-    newui::MenuItem* copyItem = editMenu->addChild(std::make_unique<newui::MenuItem>("Copy"));
+    auto* editMenu = new newui::MenuItem("Edit");
+    newui::MenuItem* copyItem = editMenu->addChild(new newui::MenuItem("Copy"));
     copyItem->setShortcutText("Ctrl+C");
     // setAction() is what makes this item's enabled/grayed-out state
     // track copyAction.onActionUpdated automatically (see the
@@ -252,17 +252,17 @@ int main() {
         root.performCommand(newui::commands::copy);
         return newui::SyncReturn::Handled;
     });
-    newui::MenuItem* pasteItem = editMenu->addChild(std::make_unique<newui::MenuItem>("Paste"));
+    newui::MenuItem* pasteItem = editMenu->addChild(new newui::MenuItem("Paste"));
     pasteItem->setShortcutText("Ctrl+V");
     pasteItem->setAction(&pasteAction);
     pasteItem->onClick.add([&root](newui::MenuItem&) {
         root.performCommand(newui::commands::paste);
         return newui::SyncReturn::Handled;
     });
-    menuItems.push_back(std::move(editMenu));
+    menuItems.push_back(editMenu);
 
     auto* menuBar = new newui::MenuBar();
-    menuBar->setMenuItems(std::move(menuItems));
+    menuBar->setMenuItems(menuItems);
     menuBar->setLayoutParams(std::make_unique<newui::FlexLayoutParams>(0.0f));
     root.addChild(menuBar);
 
