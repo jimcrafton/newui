@@ -605,7 +605,9 @@ namespace newui {
 			result |= kmShift;
 		}
 
-		if (::GetAsyncKeyState(VK_MENU) < 0) {
+		// Mouse messages carry no Alt bit. GetKeyState (state as of the message being handled), not
+		// GetAsyncKeyState: an Alt+click sent in one quick batch has let Alt go by the time it is handled.
+		if (::GetKeyState(VK_MENU) < 0) {
 			result |= kmAlt;
 		}
 

@@ -50,8 +50,8 @@ namespace newui::text {
         void breakCoalescing() override { mergeable_ = false; }
         // Everything until the matching endGroup() is one step. Groups nest; only the outermost
         // counts.
-        void beginGroup();
-        void endGroup();
+        void beginGroup() override;
+        void endGroup() override;
 
         void clearHistory();
         void markClean();

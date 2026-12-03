@@ -1051,6 +1051,17 @@ namespace newui {
 		}
 	}
 
+	bool RootView::isViewSystemKey(WPARAM virtualKey)
+	{
+		switch (virtualKey) {
+			case VK_RETURN: case VK_UP: case VK_DOWN: case VK_LEFT: case VK_RIGHT:
+			case VK_HOME: case VK_END: case VK_PRIOR: case VK_NEXT: case VK_INSERT: case VK_DELETE: case VK_BACK:
+				return true;
+			default:
+				return virtualKey >= VK_F1 && virtualKey <= VK_F24 && virtualKey != VK_F4 && virtualKey != VK_F10;
+		}
+	}
+
 	void RootView::keyEvent(int eventType, std::uint32_t keyMask, int keyCharVal, int repeatCount, std::uint32_t VKeyCode)
 	{
 		// Unfold a repeat count (see keyEvent()'s doc comment, rootview.h) into that many single events.
@@ -1547,6 +1558,28 @@ namespace newui {
 
 				keyEvent(eventType, keyMask, keyCharVal, keyData.repeatCount, keyData.VKeyCode);
 				result = true;
+			}
+			break;
+
+			case WM_SYSKEYDOWN: {
+				if (!isViewSystemKey(wParam)) {
+					break;   // Windows' own: menus, Alt+Space, Alt+F4
+				}
+				KeyboardEventInfo keyData = {};
+				translateKeyEventInfo(viewHwnd_, message, wParam, lParam, keyData);
+				keyData.VKeyCode = translateVirtualKey(wParam, 0);
+				swallowSysChar_ = true;
+				keyEvent(keKeyDown, static_cast<std::uint32_t>(keyData.keyMask), keyData.character, keyData.repeatCount, keyData.VKeyCode);
+				// Not marked handled: Windows still sees a key went down with Alt, so releasing Alt
+				// doesn't open the menu bar. Its only other reaction, a beep, comes from WM_SYSCHAR.
+			}
+			break;
+
+			case WM_SYSCHAR: {
+				if (swallowSysChar_) {
+					swallowSysChar_ = false;
+					result = true;
+				}
 			}
 			break;
 

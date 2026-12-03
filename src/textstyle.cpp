@@ -74,11 +74,7 @@ namespace newui {
     namespace text {
 
         namespace {
-            struct OverlayRange {
-                std::size_t start;
-                std::size_t length;
-                const TextStyle* style;
-            };
+            using OverlayRange = TextOverlayRun;
 
             // Colors for the pieces of [overlay.start, +length): each piece has the color the last-drawn run covering it gives (the
             // base color where none does), with the overlay composited over it. `order` is run indexes sorted by start and
@@ -123,15 +119,14 @@ namespace newui {
                         continue;
                     }
                     runs.push_back(TextColorRun{ from, to - from,
-                                                 composite(overlay.style->overlayColor(), backdrop, overlay.style->overlayComposite()) });
+                                                 composite(overlay.color, backdrop, overlay.mode) });
                 }
             }
         }
 
-        ExpandedTextStyles expandTextStyles(const TextStyleSheet& sheet, const std::vector<TextStyleRange>& ranges, const Color& baseColor) {
-            ExpandedTextStyles out;
+        ExpandedStyleLayer expandStyleLayer(const TextStyleSheet& sheet, const std::vector<TextStyleRange>& ranges) {
+            ExpandedStyleLayer out;
             out.colorRuns.reserve(ranges.size());
-            std::vector<OverlayRange> overlays;
             // A document has thousands of ranges but a handful of style names - look each up once.
             std::unordered_map<std::string, const TextStyle*> resolved;
             for (const TextStyleRange& range : ranges) {
@@ -147,7 +142,7 @@ namespace newui {
                     out.colorRuns.push_back(TextColorRun{ range.start, range.length, style->color() });
                 }
                 if (!style->overlayColor().isNull()) {
-                    overlays.push_back(OverlayRange{ range.start, range.length, style });
+                    out.overlays.push_back(TextOverlayRun{ range.start, range.length, style->overlayColor(), style->overlayComposite() });
                 }
                 if (style->isBold() || style->isItalic() || style->isUnderline() || style->isStrikethrough()
                     || !style->fontName().empty() || style->fontSize() > 0.0f) {
@@ -187,26 +182,47 @@ namespace newui {
                     out.annotations.push_back(std::move(annotation));
                 }
             }
-            // Overlays last, so they are drawn over everything else.
-            if (!overlays.empty()) {
-                const std::size_t plainRuns = out.colorRuns.size();
-                std::vector<std::size_t> order(plainRuns);
-                for (std::size_t i = 0; i < plainRuns; ++i) {
-                    order[i] = i;
-                }
-                std::stable_sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b) {
-                    return out.colorRuns[a].start < out.colorRuns[b].start;
-                });
-                std::vector<std::size_t> maxEnd(plainRuns);
-                std::size_t reach = 0;
-                for (std::size_t k = 0; k < plainRuns; ++k) {
-                    reach = std::max(reach, out.colorRuns[order[k]].start + out.colorRuns[order[k]].length);
-                    maxEnd[k] = reach;
-                }
-                for (const OverlayRange& overlay : overlays) {
-                    appendOverlay(out.colorRuns, plainRuns, order, maxEnd, overlay, baseColor);
-                }
+            return out;
+        }
+
+        void composeOverlays(std::vector<TextColorRun>& runs, const std::vector<TextOverlayRun>& overlays, const Color& baseColor) {
+            if (overlays.empty()) {
+                return;
             }
+            const std::size_t plainRuns = runs.size();
+            std::vector<std::size_t> order(plainRuns);
+            for (std::size_t i = 0; i < plainRuns; ++i) {
+                order[i] = i;
+            }
+            // Usually sorted already (a lexer's runs): skip the sort then.
+            const bool sorted = std::is_sorted(runs.begin(), runs.end(), [](const TextColorRun& a, const TextColorRun& b) {
+                return a.start < b.start;
+            });
+            if (!sorted) {
+                std::stable_sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b) {
+                    return runs[a].start < runs[b].start;
+                });
+            }
+            std::vector<std::size_t> maxEnd(plainRuns);
+            std::size_t reach = 0;
+            for (std::size_t k = 0; k < plainRuns; ++k) {
+                reach = std::max(reach, runs[order[k]].start + runs[order[k]].length);
+                maxEnd[k] = reach;
+            }
+            for (const TextOverlayRun& overlay : overlays) {
+                appendOverlay(runs, plainRuns, order, maxEnd, overlay, baseColor);
+            }
+        }
+
+        ExpandedTextStyles expandTextStyles(const TextStyleSheet& sheet, const std::vector<TextStyleRange>& ranges, const Color& baseColor) {
+            ExpandedStyleLayer layer = expandStyleLayer(sheet, ranges);
+            ExpandedTextStyles out;
+            out.colorRuns = std::move(layer.colorRuns);
+            out.fontRuns = std::move(layer.fontRuns);
+            out.decorations = std::move(layer.decorations);
+            out.annotations = std::move(layer.annotations);
+            // Overlays last, so they are drawn over everything else.
+            composeOverlays(out.colorRuns, layer.overlays, baseColor);
             return out;
         }
     }

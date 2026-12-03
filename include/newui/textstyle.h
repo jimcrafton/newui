@@ -149,5 +149,30 @@ namespace newui {
         // overlay (TextStyle::overlayColor()) has nothing to composite over there and leaves that text alone.
         ExpandedTextStyles expandTextStyles(const TextStyleSheet& sheet, const std::vector<TextStyleRange>& ranges,
                                             const Color& baseColor = Color::null());
+
+        // Text in [start, +length) drawn in `color` composited over the color it would otherwise have.
+        struct TextOverlayRun {
+            std::size_t start = 0;
+            std::size_t length = 0;
+            Color color;
+            CompositeMode mode = CompositeMode::SrcOver;
+        };
+
+        // One layer's ranges resolved in a sheet, its overlays not yet composited (they need every
+        // layer's colors, see composeOverlays()). Only reads the sheet: safe on a worker thread while
+        // nothing edits it.
+        struct ExpandedStyleLayer {
+            std::vector<TextColorRun> colorRuns;
+            std::vector<TextOverlayRun> overlays;
+            std::vector<TextFontRun> fontRuns;
+            std::vector<TextDecoration> decorations;
+            std::vector<LineAnnotation> annotations;
+        };
+        ExpandedStyleLayer expandStyleLayer(const TextStyleSheet& sheet, const std::vector<TextStyleRange>& ranges);
+
+        // Appends a run per overlay piece to `runs` (all plain so far), composited over the last plain run
+        // covering it, or `baseColor` where none does (left alone if that is null).
+        void composeOverlays(std::vector<TextColorRun>& runs, const std::vector<TextOverlayRun>& overlays,
+                             const Color& baseColor);
     }
 }

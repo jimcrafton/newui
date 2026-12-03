@@ -1,4 +1,5 @@
 #include "newui/textfolding.h"
+#include "newui/clipboardmgr.h"
 #include "newui/fontmanager.h"
 #include "newui/uicolormanager.h"
 
@@ -854,4 +855,168 @@ TEST(TextFoldingControl, ClickingTheMarkColumnReportsTheTextLine) {
     // Past the mark column (on the line numbers) it is a line selection, not a margin click.
     control.controller().handleMouseDown(Point(30.0f, y), 1, 0);
     EXPECT_EQ(clicked.size(), 1u);
+}
+
+namespace {
+    // Pixels painting control into a 300x200 image that pass `match` (r, g, b).
+    template <typename Match>
+    std::size_t pixelsWhere(TextFoldingControl& control, Match match) {
+        BLImage image(300, 200, BL_FORMAT_PRGB32);
+        {
+            BLContext ctx(image);
+            ctx.clear_all();
+            control.paint(ctx);
+            ctx.end();
+        }
+        BLImageData data{};
+        image.get_data(&data);
+        std::size_t count = 0;
+        for (int y = 0; y < 200; ++y) {
+            const auto* row = reinterpret_cast<const std::uint32_t*>(static_cast<const std::uint8_t*>(data.pixel_data) + y * data.stride);
+            for (int x = 0; x < 300; ++x) {
+                const std::uint32_t px = row[x];
+                count += match((px >> 16) & 0xFF, (px >> 8) & 0xFF, px & 0xFF) ? 1 : 0;
+            }
+        }
+        return count;
+    }
+}
+
+// The inlay really paints: its text in its own color over its own background (real pixels, not state).
+TEST(TextFoldingControl, AnInlayPaintsItsTextAndBackground) {
+    TextFoldingControl control;
+    control.setBounds(Rect(0, 0, 300, 200));
+    control.setText(L"x = old;");
+    auto red = [](std::uint32_t r, std::uint32_t g, std::uint32_t b) { return r > 150 && g < 80 && b < 80; };
+    auto green = [](std::uint32_t r, std::uint32_t g, std::uint32_t b) { return g > 150 && r < 80 && b < 80; };
+    EXPECT_EQ(pixelsWhere(control, red), 0u);
+    EXPECT_EQ(pixelsWhere(control, green), 0u);
+
+    text::TextInlay inlay;
+    inlay.offset = 7;
+    inlay.text = L"WWWW";
+    inlay.color = Color(1.0f, 0.0f, 0.0f, 1.0f);
+    inlay.background = Color(0.0f, 0.8f, 0.0f, 1.0f);
+    control.setInlays({ inlay });
+    EXPECT_GT(pixelsWhere(control, red), 20u) << "the inlay's text, in its color";
+    EXPECT_GT(pixelsWhere(control, green), 50u) << "its background";
+
+    control.setInlays({});
+    EXPECT_EQ(pixelsWhere(control, red), 0u);
+    EXPECT_EQ(pixelsWhere(control, green), 0u);
+}
+
+// ---- multi-cursor (TextController::setCursors) ----
+
+TEST(TextControllerCursors, SetCursorsMakesTheFirstThePrimaryAndKeepsTheRestInOrder) {
+    TextFoldingControl control;
+    control.setBounds(Rect(0, 0, 300, 200));
+    control.setText(L"aa bb aa cc aa");
+    TextController& c = control.controller();
+    c.setCursors({ { 6, 8 }, { 0, 2 }, { 12, 14 } });
+    ASSERT_TRUE(c.hasExtraCursors());
+    const auto all = c.cursors();
+    ASSERT_EQ(all.size(), 3u);
+    EXPECT_EQ(all[0], (text::TextCursor{ 6, 8 })) << "the primary";
+    EXPECT_EQ(all[1], (text::TextCursor{ 0, 2 }));
+    EXPECT_EQ(all[2], (text::TextCursor{ 12, 14 }));
+    EXPECT_EQ(c.caret().position().offset(), 8u);
+    ASSERT_FALSE(c.selection().isEmpty());
+    EXPECT_EQ(c.selection().ranges()[0].start(), 6u);
+    EXPECT_EQ(c.selection().ranges()[0].length(), 2u);
+
+    c.clearExtraCursors();
+    EXPECT_FALSE(c.hasExtraCursors());
+    EXPECT_EQ(c.caret().position().offset(), 8u) << "the primary stays";
+}
+
+TEST(TextControllerCursors, OverlappingCursorsMergeAndOutOfRangeOnesAreClamped) {
+    TextFoldingControl control;
+    control.setBounds(Rect(0, 0, 300, 200));
+    control.setText(L"0123456789");
+    TextController& c = control.controller();
+    c.setCursors({ { 0, 0 }, { 2, 6 }, { 4, 8 }, { 3, 3 }, { 50, 50 }, { 0, 0 } });
+    const auto all = c.cursors();
+    ASSERT_EQ(all.size(), 3u) << "[2,6) [4,8) and the caret at 3 are one; the two at 0 are one";
+    EXPECT_EQ(all[0], (text::TextCursor{ 0, 0 }));
+    EXPECT_EQ(all[1], (text::TextCursor{ 2, 8 }));
+    EXPECT_EQ(all[2], (text::TextCursor{ 10, 10 }));
+}
+
+TEST(TextControllerCursors, ExtraCursorsMoveWithSomeoneElsesEditAndASetTextDropsThem) {
+    TextFoldingControl control;
+    control.setBounds(Rect(0, 0, 300, 200));
+    control.setText(L"x = a; y = a;");
+    TextController& c = control.controller();
+    c.setCursors({ { 4, 5 }, { 11, 12 } });
+    control.controller().model().insert(0, L"// ");
+    const auto all = c.cursors();
+    ASSERT_EQ(all.size(), 2u);
+    EXPECT_EQ(all[1], (text::TextCursor{ 14, 15 })) << "after the insert, shifted";
+
+    control.setText(L"something else");
+    EXPECT_FALSE(c.hasExtraCursors());
+}
+
+TEST(TextControllerCursors, CtrlDSelectsTheWordThenAddsEachNextWholeWordOccurrenceWrapping) {
+    TextFoldingControl control;
+    control.setBounds(Rect(0, 0, 300, 200));
+    control.setText(L"x = ax + x;\nx++;");
+    TextController& c = control.controller();
+    c.caret().setPosition(text::TextPosition(9));   // at the third "x" ("x = ax + x;": offset 9)
+    ASSERT_TRUE(c.addCursorAtNextMatch());
+    EXPECT_FALSE(c.hasExtraCursors()) << "the first press only selects the word";
+    EXPECT_EQ(c.cursors()[0], (text::TextCursor{ 9, 10 }));
+
+    ASSERT_TRUE(c.addCursorAtNextMatch());
+    EXPECT_EQ(c.cursors()[0], (text::TextCursor{ 12, 13 })) << "the next whole-word x, now the primary";
+    ASSERT_TRUE(c.addCursorAtNextMatch());
+    EXPECT_EQ(c.cursors()[0], (text::TextCursor{ 0, 1 })) << "wrapped to the top; the x inside ax is skipped";
+    EXPECT_FALSE(c.addCursorAtNextMatch()) << "every whole-word x has a cursor";
+    EXPECT_EQ(c.cursors().size(), 3u);
+}
+
+TEST(TextControllerCursors, CtrlDFromASelectionMatchesInsideWordsToo) {
+    TextFoldingControl control;
+    control.setBounds(Rect(0, 0, 300, 200));
+    control.setText(L"ab xab ab");
+    TextController& c = control.controller();
+    c.setCursors({ { 0, 2 } });   // a selection the user made, not a Ctrl+D word
+    ASSERT_TRUE(c.addCursorAtNextMatch());
+    EXPECT_EQ(c.cursors()[0], (text::TextCursor{ 4, 6 })) << "the ab inside xab counts";
+}
+
+TEST(TextControllerCursors, ToggleCursorAtAddsAPrimaryCursorAndTakesAnExtraOneAway) {
+    TextFoldingControl control;
+    control.setBounds(Rect(0, 0, 300, 200));
+    control.setText(L"one\ntwo\nthree");
+    TextController& c = control.controller();
+    c.caret().setPosition(text::TextPosition(1));
+    c.toggleCursorAt(5);
+    ASSERT_EQ(c.cursors().size(), 2u);
+    EXPECT_EQ(c.cursors()[0], (text::TextCursor{ 5, 5 })) << "the new one is primary";
+    c.toggleCursorAt(10);
+    EXPECT_EQ(c.cursors().size(), 3u);
+    c.toggleCursorAt(1);   // the old primary, now an extra cursor: removed
+    const auto all = c.cursors();
+    ASSERT_EQ(all.size(), 2u);
+    EXPECT_EQ(all[0], (text::TextCursor{ 10, 10 }));
+    EXPECT_EQ(all[1], (text::TextCursor{ 5, 5 }));
+}
+
+TEST(TextControllerCursors, APasteWithOneLinePerCursorGivesEachCursorItsLine) {
+    TextFoldingControl control;
+    control.setBounds(Rect(0, 0, 300, 200));
+    control.setText(L"a = _;\nb = _;\nc = _;");
+    TextController& c = control.controller();
+    c.setCursors({ { 4, 5 }, { 11, 12 }, { 18, 19 } });
+    ASSERT_TRUE(newui::ClipboardManager::setText(L"1\r\n2\r\n3\r\n"));
+    ASSERT_TRUE(c.paste());
+    EXPECT_EQ(control.text(), L"a = 1;\nb = 2;\nc = 3;");
+
+    control.setText(L"x x");
+    c.setCursors({ { 0, 1 }, { 2, 3 } });
+    ASSERT_TRUE(newui::ClipboardManager::setText(L"p\nq\nr"));   // three lines, two cursors
+    ASSERT_TRUE(c.paste());
+    EXPECT_EQ(control.text(), L"p\nq\nr p\nq\nr") << "the whole text at each";
 }

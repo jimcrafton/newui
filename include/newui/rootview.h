@@ -486,6 +486,11 @@ namespace newui {
         static constexpr int kMaxKeyRepeats = 64;   // sanity cap on one folded message
         void keyEvent(int eventType, std::uint32_t keyMask, int keyCharVal, int repeatCount, std::uint32_t VKeyCode);
 
+        // Alt + an editing / navigation key (Enter, arrows, Home/End, PgUp/PgDn, Insert/Delete, Backspace,
+        // F-keys but F4 and F10) arrives as WM_SYSKEYDOWN and goes to the views like WM_KEYDOWN. Everything
+        // else Alt does (menu mnemonics, Alt+Space, Alt+F4) is left to Windows.
+        static bool isViewSystemKey(WPARAM virtualKey);
+
         // Which View's cursor() should be shown for a mouse position pt
         // (in this RootView's own local/window-client space).
         // capturedSubView_ takes priority over a fresh hit-test - same
@@ -596,6 +601,7 @@ namespace newui {
         // always safe even if the RootView behind the raw `this` capture
         // is long gone.
         std::shared_ptr<bool> aliveFlag_ = std::make_shared<bool>(true);
+        bool swallowSysChar_ = false;   // a WM_SYSKEYDOWN went to the views: its WM_SYSCHAR must not beep
         void scheduleRepaint();
 
         void resizeImageBuffer(int width, int height);

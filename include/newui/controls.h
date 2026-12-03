@@ -2,6 +2,7 @@
 
 #include <chrono>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <set>
@@ -1573,6 +1574,27 @@ namespace newui {
         text::Caret& caret() { return caret_; }
         const text::Caret& caret() const { return caret_; }
 
+        // Multi-cursor editing. cursors[0] becomes the primary cursor (caret() / selection()); the rest
+        // are extra cursors. Typing, Enter, Tab, Backspace, Delete, cut and paste then act at every
+        // cursor as one undo step, and the arrows, Home and End move them all. Cursors that come to
+        // overlap merge. Esc, a click, select-all, undo / redo and a whole-text replace leave just the
+        // primary. Offsets out of range are clamped.
+        //@reflect ignore=true
+        void setCursors(const std::vector<text::TextCursor>& cursors);
+        // The primary cursor first, then the extra ones in document order.
+        //@reflect ignore=true
+        std::vector<text::TextCursor> cursors() const;
+        bool hasExtraCursors() const { return !extraCursors_.empty(); }
+        void clearExtraCursors();
+        // Ctrl+D: with no selection, selects the word at the caret; otherwise adds a cursor selecting the
+        // next occurrence of the primary selection (after it, wrapping, skipping ones that already have a
+        // cursor) and makes it the primary. Whole-word when it began from a word. False when there's nothing
+        // to add.
+        bool addCursorAtNextMatch();
+        // Alt+click / Ctrl+Alt+click (multi-line only): a new primary cursor at offset - or, on an extra
+        // cursor's caret, removes that cursor.
+        void toggleCursorAt(std::size_t offset);
+
         // Overwrite mode: typing replaces the character after the caret (never a line break)
         // instead of inserting, and the caret is drawn as a block. Insert toggles it.
         bool isOverwriteMode() const { return overwriteMode_; }
@@ -1582,6 +1604,11 @@ namespace newui {
         // status bar shows.
         typedef Delegate<TextController> EditStateChangedDelegate;
         EditStateChangedDelegate onEditStateChanged;
+
+        // Fired after an edit moved the runs, decorations and annotations (start, removed, inserted), so
+        // whoever keeps ranges of its own can move them the same way.
+        typedef Delegate<TextController, std::size_t, std::size_t, std::size_t> RunsAdjustedDelegate;
+        RunsAdjustedDelegate onRunsAdjusted;
 
         text::TextInputTraits& inputTraits() { return traits_; }
         const text::TextInputTraits& inputTraits() const { return traits_; }
@@ -1598,8 +1625,23 @@ namespace newui {
         // pauses.
         //@reflect ignore=true
         const std::vector<text::TextColorRun>& colorRuns() const { return colorRuns_; }
+        // What a disabled control draws with, without copying colorRuns().
+        //@reflect ignore=true
+        static inline const std::vector<text::TextColorRun> kNoColorRuns;
         //@reflect ignore=true
         void setColorRuns(std::vector<text::TextColorRun> runs) { colorRuns_ = std::move(runs); owner_.style().markDirty(); }
+
+        // Colors laid over the color runs (text::composeOverlays()) when drawn, for the visible lines
+        // only, so a large text's overlays cost nothing until they're on screen. Same keep-in-step
+        // contract as setColorRuns().
+        //@reflect ignore=true
+        const std::vector<text::TextOverlayRun>& overlayRuns() const { return overlayRuns_; }
+        //@reflect ignore=true
+        void setOverlayRuns(std::vector<text::TextOverlayRun> runs) { overlayRuns_ = std::move(runs); owner_.style().markDirty(); }
+        // The color runs reaching the lines visible in `visibleHeight` from the scroll offset, with
+        // the overlays there composited over them - what to draw. Up to date layout assumed.
+        //@reflect ignore=true
+        std::vector<text::TextColorRun> visibleColorRuns(float visibleHeight) const;
 
         // Bold / italic / underline / strikethrough ranges (text::TextFontRun) - applied to the
         // one layout that's both drawn and hit-tested, so the caret stays on the glyphs. Same
@@ -1627,7 +1669,14 @@ namespace newui {
         //@reflect ignore=true
         const std::vector<text::LineAnnotation>& lineAnnotations() const { return lineAnnotations_; }
         //@reflect ignore=true
-        void setLineAnnotations(std::vector<text::LineAnnotation> annotations) { lineAnnotations_ = std::move(annotations); owner_.style().markDirty(); }
+        void setLineAnnotations(std::vector<text::LineAnnotation> annotations);
+
+        // Text laid out inline that isn't part of the document (text::TextInlay) - same keep-in-step
+        // contract as setDecorations(). Their backgrounds are filled under the selection and text.
+        //@reflect ignore=true
+        const std::vector<text::TextInlay>& inlays() const { return inlays_; }
+        //@reflect ignore=true
+        void setInlays(std::vector<text::TextInlay> inlays);
 
         // The index into lineAnnotations() of the message shown under localPt (this control's own
         // coordinates), or npos. Same one-per-line rule as drawLineAnnotations().
@@ -1754,6 +1803,8 @@ namespace newui {
         void drawDecorations(BLContext& ctx, bool backgrounds) const;
         // lineAnnotations()' tints: the whole line, behind the text (before the selection too).
         void drawLineBackgrounds(BLContext& ctx, float visibleWidth, float visibleHeight) const;
+        // inlays()' backgrounds, under the selection and text.
+        void drawInlayBackgrounds(BLContext& ctx, float visibleHeight) const;
         // lineAnnotations()' messages: each in a smaller italic after its line's last character, over
         // the text.
         // visibleWidth/visibleHeight: the text area, to skip what's off it.
@@ -1897,6 +1948,27 @@ namespace newui {
         void adjustRunsForEdit(std::size_t start, std::size_t removed, std::size_t inserted);
         SyncReturn handleSelectionChanged(text::TextSelection& sender, const text::TextRange& range);
 
+        // Multi-cursor helpers (see setCursors()). The primary cursor as a TextCursor.
+        text::TextCursor primaryCursor() const;
+        // Sorts and merges cursors (keeping which one is primary), then makes them current.
+        void applyCursors(std::vector<text::TextCursor> cursors, std::size_t primary);
+        // One edit per cursor: replace `range` with `text` and put the caret `caretInText` into it.
+        struct CursorEdit {
+            text::TextRange range;
+            std::wstring text;
+            std::size_t caretInText = 0;
+        };
+        // Applies makeEdit(cursor, index) at every cursor (index: its place in document order), last in the
+        // document first, as one undo step, and
+        // moves each cursor to its edit's caret. False (nothing changed) when read-only.
+        bool editAtCursors(const std::function<CursorEdit(const text::TextCursor&, std::size_t)>& makeEdit);
+        // Moves every cursor's caret to target(caret) - extending its selection with extend.
+        void moveCursors(const std::function<std::size_t(std::size_t)>& target, bool extend);
+        // The offset a line up / down from offset at the same x (offset itself at the first / last line).
+        std::size_t verticalTarget(std::size_t offset, bool up) const;
+        // Handles a key at all cursors while there are extra ones; Ignored for keys it leaves alone.
+        SyncReturn handleKeyDownAtCursors(std::uint32_t keyMask, std::uint32_t VKeyCode);
+
         // traits_ enforcement lives here, not in the key handlers above -
         // subscribing to model_'s own vetoable Before events means every
         // mutation path (typed input, a future paste, even a direct
@@ -1944,9 +2016,18 @@ namespace newui {
         Font font_;
         Color textColor_;
         std::vector<text::TextColorRun> colorRuns_;
+        std::vector<text::TextOverlayRun> overlayRuns_;
         std::vector<text::TextFontRun> fontRuns_;
         std::vector<text::TextDecoration> decorations_;
         std::vector<text::LineAnnotation> lineAnnotations_;
+        // Indices into lineAnnotations_ by offset; edits shift offsets in order, so it stays sorted.
+        std::vector<std::size_t> annotationOrder_;
+        // Indices of the annotations on layout lines [firstLine, lastLine], in list order.
+        std::vector<std::size_t> annotationsOnLines(std::size_t firstLine, std::size_t lastLine) const;
+        std::vector<text::TextInlay> inlays_;
+        std::vector<text::TextCursor> extraCursors_;   // in document order; the primary is caret_ / selection_
+        bool editingAtCursors_ = false;   // editAtCursors() is placing the cursors itself
+        bool nextMatchWholeWord_ = false; // the Ctrl+D run began by selecting a word
         std::size_t hoveredAnnotation_ = npos;
         bool overwriteMode_ = false;
         std::size_t tabWidth_ = 4;
@@ -2176,6 +2257,7 @@ namespace newui {
             // A TextControl is always multi-line - without this a swapped-in controller ignores Return.
             controller_->setMultiline(true);
             controller_->model().onChanged.add(this, &TextControl::handleModelChanged);
+            controller_->onRunsAdjusted.add(this, &TextControl::handleRunsAdjusted);
             style().markDirty();
             onContentSizeChanged(*this);
         }
@@ -2257,14 +2339,32 @@ namespace newui {
         // expanded into color runs, font runs and decorations (text::expandTextStyles()), replacing
         // whatever those held. Swapping the sheet (a light/dark theme, say) restyles the same
         // ranges; so does restyle() after editing a style in place. The sheet may be shared.
+        //
+        // The ranges are kept in layers, drawn as if listed one after another in layer order. Each
+        // layer's expansion is cached, so replacing one layer only rebuilds the kinds of runs it
+        // touches: a few occurrence tints don't re-expand a million syntax colors. Edits move the
+        // layers' ranges along with the text.
         //@reflect ignore=true
         void setStyleSheet(std::shared_ptr<const TextStyleSheet> sheet) { styleSheet_ = std::move(sheet); restyle(); }
         //@reflect ignore=true
         const std::shared_ptr<const TextStyleSheet>& styleSheet() const { return styleSheet_; }
+        // Replaces every layer with one holding `ranges`.
         //@reflect ignore=true
-        void setStyledRanges(std::vector<text::TextStyleRange> ranges) { styledRanges_ = std::move(ranges); restyle(); }
+        void setStyledRanges(std::vector<text::TextStyleRange> ranges);
+        // Every layer's ranges, in order (a copy).
         //@reflect ignore=true
-        const std::vector<text::TextStyleRange>& styledRanges() const { return styledRanges_; }
+        std::vector<text::TextStyleRange> styledRanges() const;
+        // Replaces one layer (adding empty ones before it as needed).
+        //@reflect ignore=true
+        void setStyleLayer(std::size_t layer, std::vector<text::TextStyleRange> ranges);
+        // The same with `expanded` already built from `ranges` (on a worker, say) with `expandedWith`;
+        // expanded again here if that is no longer the sheet.
+        //@reflect ignore=true
+        void setStyleLayer(std::size_t layer, std::vector<text::TextStyleRange> ranges,
+                           text::ExpandedStyleLayer expanded, const TextStyleSheet* expandedWith);
+        //@reflect ignore=true
+        const std::vector<text::TextStyleRange>& styleLayer(std::size_t layer) const;
+        std::size_t styleLayerCount() const { return styleLayers_.size(); }
         void restyle();
 
         // See TextController::setDecorations().
@@ -2279,6 +2379,12 @@ namespace newui {
         const std::vector<text::LineAnnotation>& lineAnnotations() const { return controller_->lineAnnotations(); }
         //@reflect ignore=true
         void setLineAnnotations(std::vector<text::LineAnnotation> annotations) { controller_->setLineAnnotations(std::move(annotations)); }
+
+        // See TextController::setInlays().
+        //@reflect ignore=true
+        const std::vector<text::TextInlay>& inlays() const { return controller_->inlays(); }
+        //@reflect ignore=true
+        void setInlays(std::vector<text::TextInlay> inlays) { controller_->setInlays(std::move(inlays)); }
 
         // Wrapping at the control's width (the default), or - off - one row per line with the view
         // scrolling sideways when hosted in a ScrollView: it reports the longest line's width as its
@@ -2331,8 +2437,39 @@ namespace newui {
         SyncReturn handleModelChanged(Model& sender);
 
         std::unique_ptr<TextController> controller_;
+        // Moves the style layers through an edit, lazily: logged here, applied when a layer is next read.
+        SyncReturn handleRunsAdjusted(TextController& sender, std::size_t start, std::size_t removed, std::size_t inserted);
+
+        struct StyleEdit {
+            std::size_t start;
+            std::size_t removed;
+            std::size_t inserted;
+        };
+        struct StyleLayer {
+            std::vector<text::TextStyleRange> ranges;
+            text::ExpandedStyleLayer expanded;
+            std::size_t editsSeen = 0;   // absolute index into the edit log
+        };
+        // Which of the controller's run lists a layer feeds.
+        static constexpr unsigned kColorKind = 1;
+        static constexpr unsigned kFontKind = 2;
+        static constexpr unsigned kDecorationKind = 4;
+        static constexpr unsigned kAnnotationKind = 8;
+        static constexpr unsigned kAllKinds = 15;
+        static constexpr std::size_t kMaxLoggedEdits = 4096;   // past this every layer catches up
+        static constexpr std::size_t kFreeInBackgroundSize = 50000;   // a replaced layer this big is freed on a thread
+        static unsigned kindsOf(const text::ExpandedStyleLayer& expanded);
+        std::size_t editLogEnd() const { return styleEditsBase_ + styleEdits_.size(); }
+        void catchUp(StyleLayer& layer) const;
+        void trimEditLog();
+        void replaceLayer(std::size_t layer, std::vector<text::TextStyleRange> ranges, text::ExpandedStyleLayer expanded);
+        // Rebuilds the controller's run lists named by `kinds` from every layer.
+        void rebuildStyles(unsigned kinds);
+
         std::shared_ptr<const TextStyleSheet> styleSheet_;
-        std::vector<text::TextStyleRange> styledRanges_;
+        mutable std::vector<StyleLayer> styleLayers_;
+        mutable std::vector<StyleEdit> styleEdits_;
+        mutable std::size_t styleEditsBase_ = 0;
         text::TextRenderer renderer_;
         ThemedEditStyle* editStyle_ = nullptr;
 

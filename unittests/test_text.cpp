@@ -1831,3 +1831,101 @@ TEST(TextLayoutEngine, FontRunsFollowTheTextAroundACollapsedFold) {
     EXPECT_NEAR(boldFold.x, plainFold.x, 0.5f) << "text before the run is unchanged";
     EXPECT_GT(boldEnd.x, plainEnd.x) << "the run lands on the text after the fold";
 }
+
+// ---- inlays: text laid out inline that isn't part of the document ----
+
+namespace {
+    newui::text::TextInlay inlayAt(std::size_t offset, const wchar_t* text) {
+        newui::text::TextInlay inlay;
+        inlay.offset = offset;
+        inlay.text = text;
+        inlay.background = newui::Color(0.5f, 0.5f, 0.5f, 0.25f);
+        return inlay;
+    }
+
+    float caretX(const TextLayoutEngine& engine, std::size_t offset) {
+        newui::Point at;
+        float height = 0.0f;
+        engine.hitTestPosition(TextPosition(offset), at, height);
+        return at.x;
+    }
+}
+
+TEST(TextLayoutEngine, AnInlayPushesWhatFollowsOverButTheTextStaysTheSame) {
+    newui::Font font;
+    font.setSize(16.0f);
+    TextStorage storage(L"int x = old;\nnext");
+    TextLayoutEngine plain;
+    ASSERT_TRUE(plain.update(storage, font, 500.0f, 200.0f, false));
+    TextLayoutEngine withInlay;
+    ASSERT_TRUE(withInlay.update(storage, font, 500.0f, 200.0f, false, {}, {}, 4, { inlayAt(11, L"fresh") }));
+
+    EXPECT_EQ(withInlay.lineCount(), 2u);
+    EXPECT_EQ(withInlay.lineLength(0), 12u) << "the inlay is not text";
+    EXPECT_NEAR(caretX(withInlay, 11), caretX(plain, 11), 0.5f) << "a caret at the inlay's offset sits before it";
+    EXPECT_GT(caretX(withInlay, 12), caretX(plain, 12) + 10.0f) << "what follows moved over";
+    EXPECT_GT(withInlay.contentWidth(), plain.contentWidth());
+    EXPECT_NEAR(caretX(withInlay, 3), caretX(plain, 3), 0.5f) << "before it, nothing moved";
+}
+
+TEST(TextLayoutEngine, AnInlayIsNotSelectedNotAFoldAndAClickOnItLandsAtItsOffset) {
+    newui::Font font;
+    font.setSize(16.0f);
+    TextStorage storage(L"abc def");
+    TextLayoutEngine engine;
+    ASSERT_TRUE(engine.update(storage, font, 500.0f, 200.0f, false, {}, {}, 4, { inlayAt(3, L"XYZXYZ") }));
+
+    const std::vector<newui::text::InlayRect> inlays = engine.inlayRects(0.0f, 1000.0f);
+    ASSERT_EQ(inlays.size(), 1u);
+    EXPECT_FALSE(inlays[0].background.isNull());
+    EXPECT_TRUE(engine.placeholderRects(0.0f, 1000.0f).empty()) << "fold boxes are for folds";
+
+    const newui::Rect& rect = inlays[0].rect;
+    const newui::Point centre(rect.left() + rect.width() / 2.0f, rect.top() + rect.height() / 2.0f);
+    std::size_t foldStart = 0;
+    EXPECT_FALSE(engine.foldAtPoint(centre, foldStart));
+    EXPECT_EQ(engine.hitTestPoint(centre).offset(), 3u);
+
+    // A selection across it covers the text either side, not the inlay.
+    float covered = 0.0f;
+    for (const newui::Rect& r : engine.hitTestRange(TextRange(1, 4))) {
+        covered += r.width();
+    }
+    EXPECT_LT(covered, rect.width()) << "four narrow characters, not the six-character inlay too";
+}
+
+TEST(TextLayoutEngine, InlaysInsideACollapsedFoldAreNotShownAndAnEditKeepsTheOthers) {
+    newui::Font font;
+    font.setSize(16.0f);
+    TextStorage storage(kFoldText);   // "a {\n  b\n}\nc"
+    TextLayoutEngine engine;
+    ASSERT_TRUE(engine.update(storage, font, 500.0f, 200.0f, true, {}, { blockFold(true) }, 4,
+        { inlayAt(6, L"hidden"), inlayAt(11, L"shown") }));
+    EXPECT_EQ(engine.inlayRects(0.0f, 1000.0f).size(), 1u);
+
+    // An edit on another line: the inlay's line keeps its inlay (offsets moved by the caller).
+    storage.insert(0, L"zz");
+    ASSERT_TRUE(engine.update(storage, font, 500.0f, 200.0f, true, {}, { [] { TextFold f = blockFold(true); f.start += 2; return f; }() }, 4,
+        { inlayAt(8, L"hidden"), inlayAt(13, L"shown") }));
+    const auto after = engine.inlayRects(0.0f, 1000.0f);
+    ASSERT_EQ(after.size(), 1u);
+    TextLayoutEngine fresh;
+    ASSERT_TRUE(fresh.update(storage, font, 500.0f, 200.0f, true, {}, { [] { TextFold f = blockFold(true); f.start += 2; return f; }() }, 4,
+        { inlayAt(8, L"hidden"), inlayAt(13, L"shown") }));
+    const auto expected = fresh.inlayRects(0.0f, 1000.0f);
+    ASSERT_EQ(expected.size(), 1u);
+    EXPECT_NEAR(after[0].rect.left(), expected[0].rect.left(), 0.5f);
+    EXPECT_NEAR(after[0].rect.top(), expected[0].rect.top(), 0.5f);
+}
+
+TEST(TextLayoutEngine, ChangingOnlyTheInlaysRelaysTheLine) {
+    newui::Font font;
+    TextStorage storage(L"one\ntwo");
+    TextLayoutEngine engine;
+    ASSERT_TRUE(engine.update(storage, font, 500.0f, 200.0f, false));
+    const float before = caretX(engine, 7);
+    ASSERT_TRUE(engine.update(storage, font, 500.0f, 200.0f, false, {}, {}, 4, { inlayAt(4, L"ghost ") }));
+    EXPECT_GT(caretX(engine, 7), before + 5.0f);
+    ASSERT_TRUE(engine.update(storage, font, 500.0f, 200.0f, false));
+    EXPECT_NEAR(caretX(engine, 7), before, 0.5f) << "and dropping them puts it back";
+}

@@ -4232,6 +4232,21 @@ TEST(TextControlLineAnnotations, TwoOnOneLineDrawOneTint) {
     EXPECT_EQ(colorPixels(textControl, 1), one);
 }
 
+TEST(TextControlLineAnnotations, TheFirstListedWinsItsLineEvenWhenItsOffsetIsLater) {
+    TextControl textControl;
+    decoratedText(textControl);
+    text::LineAnnotation red;
+    red.offset = 9;
+    red.lineBackground = Color(1.0f, 0.0f, 0.0f, 1.0f);
+    text::LineAnnotation green;
+    green.offset = 3;
+    green.lineBackground = Color(0.0f, 1.0f, 0.0f, 1.0f);
+    textControl.setLineAnnotations({ red, green });
+    textControl.model().insert(0, L"abc ");   // shifted, still in step
+    EXPECT_GT(colorPixels(textControl, 0), 3000u);
+    EXPECT_EQ(colorPixels(textControl, 1), 0u);
+}
+
 TEST(TextControlLineAnnotations, AnnotationsMoveWithEditsBeforeThem) {
     TextControl textControl;
     decoratedText(textControl);
@@ -4566,6 +4581,114 @@ TEST(TextStyles, ATextControlStylesItsRangesAndRestylesWhenTheSheetChanges) {
     textControl.setStyleSheet(sampleSheet(Color(0.0f, 0.5f, 0.0f, 1.0f)));   // a different theme
     ASSERT_EQ(textControl.colorRuns().size(), 1u);
     EXPECT_EQ(textControl.colorRuns()[0].color, Color(0.0f, 0.5f, 0.0f, 1.0f));
+}
+
+namespace {
+    // sampleSheet() plus an overlay style that fades whatever color is under it.
+    std::shared_ptr<TextStyleSheet> layeredSheet() {
+        auto sheet = sampleSheet(Color(0.0f, 0.0f, 1.0f, 1.0f));
+        auto* dim = new TextStyle("dim");
+        dim->setOverlayColor(Color(1.0f, 1.0f, 1.0f, 0.5f));
+        sheet->addStyle(dim);
+        auto* note = new TextStyle("note");
+        note->setLineBackgroundColor(Color(0.0f, 1.0f, 0.0f, 0.2f));
+        sheet->addStyle(note);
+        return sheet;
+    }
+
+    bool sameColorRuns(const std::vector<text::TextColorRun>& a, const std::vector<text::TextColorRun>& b) {
+        return std::equal(a.begin(), a.end(), b.begin(), b.end(), [](const text::TextColorRun& x, const text::TextColorRun& y) {
+            return x.start == y.start && x.length == y.length && x.color == y.color;
+        });
+    }
+}
+
+TEST(TextStyles, LayersDrawAsIfTheirRangesWereOneList) {
+    auto sheet = layeredSheet();
+    const std::vector<text::TextStyleRange> colors = { { 0, 4, "keyword" }, { 12, 7, "comment" } };
+    const std::vector<text::TextStyleRange> overlay = { { 2, 6, "dim" }, { 5, 1, "note", "first" } };
+    const std::vector<text::TextStyleRange> tints = { { 9, 2, "error", "second" } };
+    std::vector<text::TextStyleRange> all = colors;
+    all.insert(all.end(), overlay.begin(), overlay.end());
+    all.insert(all.end(), tints.begin(), tints.end());
+
+    TextControl textControl;
+    textControl.setBounds(Rect(0, 0, 300, 40));
+    textControl.setText(L"auto x = 1; // note");
+    textControl.setStyleSheet(sheet);
+    textControl.setStyleLayer(2, tints);
+    textControl.setStyleLayer(0, colors);
+    textControl.setStyleLayer(1, overlay);
+
+    const text::ExpandedTextStyles expected = text::expandTextStyles(*sheet, all, textControl.textColor());
+    textControl.controller().ensureLayoutUpToDate();
+    EXPECT_TRUE(sameColorRuns(textControl.controller().visibleColorRuns(40.0f), expected.colorRuns))
+        << "the overlay fades layer 0's keyword";
+    EXPECT_EQ(textControl.colorRuns().size(), 1u) << "kept apart until drawn";
+    EXPECT_EQ(textControl.fontRuns(), expected.fontRuns);
+    EXPECT_EQ(textControl.decorations().size(), expected.decorations.size());
+    ASSERT_EQ(textControl.lineAnnotations().size(), 2u);
+    EXPECT_EQ(textControl.lineAnnotations()[0].text, "first") << "layer order, not the order they were set in";
+    EXPECT_EQ(textControl.styledRanges().size(), all.size());
+    EXPECT_EQ(textControl.styleLayerCount(), 3u);
+}
+
+TEST(TextStyles, ReplacingATintLayerLeavesTheColorRunsAlone) {
+    TextControl textControl;
+    textControl.setBounds(Rect(0, 0, 300, 40));
+    textControl.setText(L"auto x = 1; // note");
+    textControl.setStyleSheet(layeredSheet());
+    textControl.setStyleLayer(0, { { 0, 4, "keyword" } });
+    const text::TextColorRun* before = textControl.colorRuns().data();
+
+    textControl.setStyleLayer(1, { { 5, 1, "comment" } });   // italic + background: no color
+    EXPECT_EQ(textControl.colorRuns().data(), before) << "not rebuilt";
+    EXPECT_EQ(textControl.decorations().size(), 1u);
+
+    textControl.setStyleLayer(1, {});
+    EXPECT_EQ(textControl.colorRuns().data(), before);
+    EXPECT_TRUE(textControl.decorations().empty()) << "the old tint went with its layer";
+}
+
+TEST(TextStyles, EditsMoveTheLayersAlongWithTheText) {
+    TextControl textControl;
+    textControl.setBounds(Rect(0, 0, 300, 40));
+    textControl.setText(L"auto x = 1; // note");
+    textControl.setStyleSheet(layeredSheet());
+    textControl.setStyleLayer(0, { { 0, 4, "keyword" }, { 12, 7, "comment" } });
+
+    textControl.model().insert(0, L"  ");
+    textControl.model().remove(text::TextRange(14, 2));   // "//" goes: the comment shrinks to 5
+    ASSERT_EQ(textControl.styleLayer(0).size(), 2u);
+    EXPECT_EQ(textControl.styleLayer(0)[0].start, 2u);
+    EXPECT_EQ(textControl.styleLayer(0)[1].start, 14u);
+    EXPECT_EQ(textControl.styleLayer(0)[1].length, 5u);
+
+    // Rebuilding the colors from the moved layer gives what the control moved itself.
+    const std::vector<text::TextColorRun> moved = textControl.colorRuns();
+    textControl.setStyleLayer(1, { { 6, 1, "dim" } });
+    textControl.setStyleLayer(1, {});
+    EXPECT_TRUE(sameColorRuns(textControl.colorRuns(), moved));
+    EXPECT_EQ(textControl.decorations()[0].start, 14u);
+}
+
+TEST(TextStyles, ALayerExpandedWithAnotherSheetIsExpandedAgain) {
+    auto old = layeredSheet();
+    TextControl textControl;
+    textControl.setBounds(Rect(0, 0, 300, 40));
+    textControl.setText(L"auto x = 1;");
+    textControl.setStyleSheet(sampleSheet(Color(0.0f, 0.5f, 0.0f, 1.0f)));
+
+    const std::vector<text::TextStyleRange> ranges = { { 0, 4, "keyword" } };
+    textControl.setStyleLayer(0, ranges, text::expandStyleLayer(*old, ranges), old.get());
+    ASSERT_EQ(textControl.colorRuns().size(), 1u);
+    EXPECT_EQ(textControl.colorRuns()[0].color, Color(0.0f, 0.5f, 0.0f, 1.0f)) << "the control's sheet, not the stale one";
+
+    const std::shared_ptr<const TextStyleSheet>& current = textControl.styleSheet();
+    text::ExpandedStyleLayer prepared = text::expandStyleLayer(*current, ranges);
+    prepared.colorRuns[0].color = Color(1.0f, 0.0f, 1.0f, 1.0f);   // proves it was used as given
+    textControl.setStyleLayer(0, ranges, std::move(prepared), current.get());
+    EXPECT_EQ(textControl.colorRuns()[0].color, Color(1.0f, 0.0f, 1.0f, 1.0f));
 }
 
 TEST(TextStyles, AStyleFontSizeChangesTheLayout) {

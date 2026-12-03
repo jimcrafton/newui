@@ -18,6 +18,7 @@
 #include <cmath>
 #include <cwctype>
 #include <stdexcept>
+#include <thread>
 
 namespace newui {
 
@@ -2616,13 +2617,39 @@ namespace newui {
     void TextController::ensureLayoutUpToDate() {
         Rect clientBounds = textArea();
         layoutEngine_.update(model().storage(), font_, clientBounds.width(), clientBounds.height(),
-            multiline_ && wordWrap_, fontRuns_, layoutFolds(), tabWidth_);
+            multiline_ && wordWrap_, fontRuns_, layoutFolds(), tabWidth_, inlays_);
         if (!multiline_ && (textAlignment_ != TextAlignment::Left || verticalTextAlignment_ != VerticalTextAlignment::Top)) {
             // The shift came from the previous layout; settle it on this one.
             clientBounds = textArea();
             layoutEngine_.update(model().storage(), font_, clientBounds.width(), clientBounds.height(),
-                false, fontRuns_, layoutFolds(), tabWidth_);
+                false, fontRuns_, layoutFolds(), tabWidth_, inlays_);
         }
+    }
+
+    void TextController::setInlays(std::vector<text::TextInlay> inlays) {
+        if (inlays == inlays_) {
+            return;
+        }
+        inlays_ = std::move(inlays);
+        owner_.style().markDirty();
+        owner_.onContentSizeChanged(owner_);   // a line may be wider now
+    }
+
+    void TextController::drawInlayBackgrounds(BLContext& ctx, float visibleHeight) const {
+        if (inlays_.empty()) {
+            return;
+        }
+        const std::vector<text::InlayRect> rects = layoutEngine_.inlayRects(scrollOffsetY_, scrollOffsetY_ + visibleHeight);
+        ctx.save();
+        ctx.translate(0.0f, -scrollOffsetY_);
+        for (const text::InlayRect& inlay : rects) {
+            if (inlay.background.isNull()) {
+                continue;
+            }
+            ctx.set_fill_style(inlay.background.toBLRgba32());
+            ctx.fill_round_rect(BLRoundRect(inlay.rect.left(), inlay.rect.top(), inlay.rect.width(), inlay.rect.height(), 2.0, 2.0));
+        }
+        ctx.restore();
     }
 
     void TextController::setWordWrap(bool wrap) {
@@ -2714,6 +2741,12 @@ namespace newui {
             std::vector<Rect> rangeRects = layoutEngine_.hitTestRange(range);
             selectionRects.insert(selectionRects.end(), rangeRects.begin(), rangeRects.end());
         }
+        for (const text::TextCursor& cursor : extraCursors_) {
+            if (cursor.hasSelection()) {
+                std::vector<Rect> rangeRects = layoutEngine_.hitTestRange(text::TextRange(cursor.start(), cursor.end() - cursor.start()));
+                selectionRects.insert(selectionRects.end(), rangeRects.begin(), rangeRects.end());
+            }
+        }
         selection_.draw(ctx, selectionRects);
         ctx.restore();
     }
@@ -2737,34 +2770,63 @@ namespace newui {
         ctx.restore();
     }
 
+    void TextController::setLineAnnotations(std::vector<text::LineAnnotation> annotations) {
+        lineAnnotations_ = std::move(annotations);
+        annotationOrder_.resize(lineAnnotations_.size());
+        for (std::size_t i = 0; i < annotationOrder_.size(); ++i) {
+            annotationOrder_[i] = i;
+        }
+        std::stable_sort(annotationOrder_.begin(), annotationOrder_.end(), [this](std::size_t a, std::size_t b) {
+            return lineAnnotations_[a].offset < lineAnnotations_[b].offset;
+        });
+        owner_.style().markDirty();
+    }
+
+    std::vector<std::size_t> TextController::annotationsOnLines(std::size_t firstLine, std::size_t lastLine) const {
+        std::vector<std::size_t> found;
+        const std::size_t lines = layoutEngine_.lineCount();
+        if (lines == 0 || lineAnnotations_.empty()) {
+            return found;
+        }
+        lastLine = std::min(lastLine, lines - 1);
+        if (firstLine > lastLine) {
+            return found;
+        }
+        const std::size_t from = layoutEngine_.lineStart(firstLine);
+        const std::size_t to = layoutEngine_.lineStart(lastLine) + layoutEngine_.lineLength(lastLine);
+        auto offsetOf = [this](std::size_t index) { return lineAnnotations_[index].offset; };
+        auto it = std::lower_bound(annotationOrder_.begin(), annotationOrder_.end(), from,
+            [&](std::size_t index, std::size_t offset) { return offsetOf(index) < offset; });
+        for (; it != annotationOrder_.end() && offsetOf(*it) <= to; ++it) {
+            found.push_back(*it);
+        }
+        std::sort(found.begin(), found.end());   // list order: the first listed wins its line
+        return found;
+    }
+
     void TextController::drawLineBackgrounds(BLContext& ctx, float visibleWidth, float visibleHeight) const {
         if (lineAnnotations_.empty()) {
             return;
         }
-        const text::TextStorage& storage = model().storage();
-        const std::size_t length = storage.length();
-        std::vector<std::size_t> tintedLineEnds;
+        const std::size_t length = model().storage().length();
+        std::vector<std::size_t> tintedLines;
 
         // Drawn in layout space, already shifted left by the sideways scroll: reach as far past the view's width.
         visibleWidth += scrollOffsetX_;
         ctx.save();
         ctx.clip_to_rect(BLRect(0.0, 0.0, visibleWidth, visibleHeight));
         ctx.translate(0.0f, -scrollOffsetY_);
-        for (const text::LineAnnotation& annotation : lineAnnotations_) {
+        for (std::size_t index : annotationsOnLines(layoutEngine_.lineAtY(scrollOffsetY_), layoutEngine_.lineAtY(scrollOffsetY_ + visibleHeight))) {
+            const text::LineAnnotation& annotation = lineAnnotations_[index];
             if (annotation.offset > length || annotation.lineBackground.isNull()) {
                 continue;
             }
-            std::size_t lineStart = annotation.offset;
-            while (lineStart > 0 && storage.at(lineStart - 1) != L'\n' && storage.at(lineStart - 1) != L'\r') {
-                --lineStart;
-            }
-            std::size_t lineEnd = annotation.offset;
-            while (lineEnd < length && storage.at(lineEnd) != L'\n' && storage.at(lineEnd) != L'\r') {
-                ++lineEnd;
-            }
-            if (std::find(tintedLineEnds.begin(), tintedLineEnds.end(), lineEnd) != tintedLineEnds.end()) {
+            const std::size_t line = layoutEngine_.lineAt(annotation.offset);
+            if (std::find(tintedLines.begin(), tintedLines.end(), line) != tintedLines.end()) {
                 continue;   // one per line
             }
+            const std::size_t lineStart = layoutEngine_.lineStart(line);
+            const std::size_t lineEnd = lineStart + layoutEngine_.lineLength(line);
 
             // From the line's first row to its last (a wrapped line covers several).
             Point firstTopLeft;
@@ -2783,7 +2845,7 @@ namespace newui {
             }
             ctx.set_fill_style(annotation.lineBackground.toBLRgba32());
             ctx.fill_rect(BLRect(0.0, top, visibleWidth, bottom - top));
-            tintedLineEnds.push_back(lineEnd);
+            tintedLines.push_back(line);
         }
         ctx.restore();
     }
@@ -2802,28 +2864,20 @@ namespace newui {
             return npos;
         }
         const Point pt = toLayoutSpace(localPt);
-        const text::TextStorage& storage = model().storage();
-        const std::size_t length = storage.length();
-        std::vector<std::size_t> seenLineEnds;
-        for (std::size_t i = 0; i < lineAnnotations_.size(); ++i) {
+        const std::size_t length = model().storage().length();
+        const std::size_t line = layoutEngine_.lineAtY(pt.y);
+        for (std::size_t i : annotationsOnLines(line, line)) {
             const text::LineAnnotation& annotation = lineAnnotations_[i];
             if (annotation.offset > length || annotation.text.empty()) {
                 continue;
             }
-            std::size_t lineEnd = annotation.offset;
-            while (lineEnd < length && storage.at(lineEnd) != L'\n' && storage.at(lineEnd) != L'\r') {
-                ++lineEnd;
-            }
-            if (std::find(seenLineEnds.begin(), seenLineEnds.end(), lineEnd) != seenLineEnds.end()) {
-                continue;
-            }
-            seenLineEnds.push_back(lineEnd);
+            const std::size_t lineEnd = layoutEngine_.lineStart(line) + layoutEngine_.lineLength(line);
 
             Point topLeft;
             float height = 0.0f;
             layoutEngine_.hitTestPosition(text::TextPosition(lineEnd), topLeft, height);
             if (height <= 0.0f || pt.y < topLeft.y || pt.y >= topLeft.y + height) {
-                continue;
+                return npos;   // another row of a wrapped line
             }
             const std::size_t newline = annotation.text.find('\n');
             const std::string shown = newline == std::string::npos ? annotation.text : annotation.text.substr(0, newline);
@@ -2834,9 +2888,7 @@ namespace newui {
             blFont->get_text_metrics(glyphs, textMetrics);
             const double x = topLeft.x + kAnnotationGap;
             const double width = textMetrics.advance.x;
-            if (pt.x >= x && pt.x < x + width) {
-                return i;
-            }
+            return pt.x >= x && pt.x < x + width ? i : npos;   // only the line's first is drawn
         }
         return npos;
     }
@@ -2857,25 +2909,23 @@ namespace newui {
         const BLFontMetrics& metrics = blFont->metrics();
         const double textHeight = metrics.ascent + metrics.descent;
 
-        const text::TextStorage& storage = model().storage();
-        const std::size_t length = storage.length();
-        std::vector<std::size_t> drawnLineEnds;
+        const std::size_t length = model().storage().length();
+        std::vector<std::size_t> drawnLines;
 
         visibleWidth += scrollOffsetX_;   // layout space, as in drawLineBackgrounds
         ctx.save();
         ctx.clip_to_rect(BLRect(0.0, 0.0, visibleWidth, visibleHeight));
         ctx.translate(0.0f, -scrollOffsetY_);
-        for (const text::LineAnnotation& annotation : lineAnnotations_) {
+        for (std::size_t index : annotationsOnLines(layoutEngine_.lineAtY(scrollOffsetY_), layoutEngine_.lineAtY(scrollOffsetY_ + visibleHeight))) {
+            const text::LineAnnotation& annotation = lineAnnotations_[index];
             if (annotation.offset > length || annotation.text.empty()) {
                 continue;   // stale, or nothing to say
             }
-            std::size_t lineEnd = annotation.offset;
-            while (lineEnd < length && storage.at(lineEnd) != L'\n' && storage.at(lineEnd) != L'\r') {
-                ++lineEnd;
-            }
-            if (std::find(drawnLineEnds.begin(), drawnLineEnds.end(), lineEnd) != drawnLineEnds.end()) {
+            const std::size_t line = layoutEngine_.lineAt(annotation.offset);
+            if (std::find(drawnLines.begin(), drawnLines.end(), line) != drawnLines.end()) {
                 continue;   // one per line
             }
+            const std::size_t lineEnd = layoutEngine_.lineStart(line) + layoutEngine_.lineLength(line);
 
             Point topLeft;
             float height = 0.0f;
@@ -2893,7 +2943,7 @@ namespace newui {
             ctx.set_fill_style(color.toBLRgba32());
             ctx.fill_utf8_text(BLPoint(x, topLeft.y + (height - textHeight) * 0.5 + metrics.ascent), *blFont,
                                shown.c_str(), shown.size());
-            drawnLineEnds.push_back(lineEnd);
+            drawnLines.push_back(line);
         }
         ctx.restore();
     }
@@ -2920,6 +2970,15 @@ namespace newui {
             }
         }
         caret_.draw(ctx, Point(caretTopLeft.x, caretTopLeft.y - scrollOffsetY_), caretHeight, width);
+        // The extra cursors blink with the primary one.
+        for (const text::TextCursor& cursor : extraCursors_) {
+            Point topLeft;
+            float height = 0.0f;
+            layoutEngine_.hitTestPosition(text::TextPosition(cursor.caret), topLeft, height);
+            if (height > 0.0f) {
+                caret_.draw(ctx, Point(topLeft.x, topLeft.y - scrollOffsetY_), height, width);
+            }
+        }
     }
 
     void TextController::drawWhitespace(BLContext& ctx, float visibleHeight) const {
@@ -3009,6 +3068,7 @@ namespace newui {
 
     void TextController::adjustRunsForEdit(std::size_t start, std::size_t removed, std::size_t inserted) {
         adjustForEdit(colorRuns_, start, removed, inserted);
+        adjustForEdit(overlayRuns_, start, removed, inserted);
         adjustForEdit(fontRuns_, start, removed, inserted);
         adjustForEdit(decorations_, start, removed, inserted);
         // An annotation is a point, not a range: it moves with the text and is never dropped.
@@ -3017,6 +3077,39 @@ namespace newui {
             const std::size_t p = annotation.offset;
             annotation.offset = p < start ? p : p >= editEnd ? p - removed + inserted : start + inserted;
         }
+        // Extra cursors move with someone else's edit the same way (editAtCursors() places them itself).
+        if (!editingAtCursors_ && !extraCursors_.empty()) {
+            auto shifted = [&](std::size_t p) { return p < start ? p : p >= editEnd ? p - removed + inserted : start + inserted; };
+            for (text::TextCursor& cursor : extraCursors_) {
+                cursor.anchor = shifted(cursor.anchor);
+                cursor.caret = shifted(cursor.caret);
+            }
+        }
+        onRunsAdjusted(*this, start, removed, inserted);
+    }
+
+    std::vector<text::TextColorRun> TextController::visibleColorRuns(float visibleHeight) const {
+        std::vector<text::TextColorRun> runs;
+        if (layoutEngine_.lineCount() == 0) {
+            return runs;
+        }
+        const std::size_t last = layoutEngine_.lineAtY(scrollOffsetY_ + visibleHeight);
+        const std::size_t from = layoutEngine_.lineStart(layoutEngine_.lineAtY(scrollOffsetY_));
+        const std::size_t to = layoutEngine_.lineStart(last) + layoutEngine_.lineLength(last) + 1;
+        auto visible = [&](const auto& run) { return run.length != 0 && run.start < to && run.start + run.length > from; };
+        for (const text::TextColorRun& run : colorRuns_) {
+            if (visible(run)) {
+                runs.push_back(run);
+            }
+        }
+        std::vector<text::TextOverlayRun> overlays;
+        for (const text::TextOverlayRun& overlay : overlayRuns_) {
+            if (visible(overlay)) {
+                overlays.push_back(overlay);
+            }
+        }
+        text::composeOverlays(runs, overlays, textColor_);
+        return runs;
     }
 
     SyncReturn TextController::handleModelAfterChar(text::TextModel& /*sender*/, size_t offset, wchar_t /*ch*/, text::CharChangeKind kind) {
@@ -3030,6 +3123,10 @@ namespace newui {
 
     SyncReturn TextController::handleModelAfterRangeChanged(text::TextModel& /*sender*/, const text::TextRange& range, const std::wstring& replacement) {
         adjustRunsForEdit(range.start(), range.length(), replacement.size());
+        // The whole text replaced (setText()): the cursors meant the old text.
+        if (!editingAtCursors_ && range.start() == 0 && range.length() > 0 && model().length() == replacement.size()) {
+            clearExtraCursors();
+        }
         return SyncReturn::Handled;
     }
 
@@ -3049,7 +3146,25 @@ namespace newui {
     }
 
     bool TextController::copy() {
-        if (selection_.isEmpty() || traits_.isSecureTextEntry()) {
+        if (traits_.isSecureTextEntry()) {
+            return false;
+        }
+        if (!extraCursors_.empty()) {
+            // Every cursor's selection, in document order, one per line.
+            std::vector<text::TextCursor> all = cursors();
+            std::sort(all.begin(), all.end(), [](const text::TextCursor& a, const text::TextCursor& b) { return a.start() < b.start(); });
+            std::wstring joined;
+            bool any = false;
+            for (const text::TextCursor& cursor : all) {
+                if (cursor.hasSelection()) {
+                    joined += any ? L"\n" : L"";
+                    joined += model().storage().substring(text::TextRange(cursor.start(), cursor.end() - cursor.start()));
+                    any = true;
+                }
+            }
+            return any && ClipboardManager::setText(joined, &owner_);
+        }
+        if (selection_.isEmpty()) {
             return false;
         }
         return ClipboardManager::setText(model().storage().substring(selection_.ranges()[0]), &owner_);
@@ -3058,6 +3173,11 @@ namespace newui {
     bool TextController::cut() {
         if (traits_.isReadOnly() || !copy()) {
             return false;
+        }
+        if (!extraCursors_.empty()) {
+            return editAtCursors([](const text::TextCursor& c, std::size_t) {
+                return CursorEdit{ text::TextRange(c.start(), c.end() - c.start()), std::wstring(), 0 };
+            });
         }
         const text::TextRange range = selection_.ranges()[0];
         clearSelection();
@@ -3080,6 +3200,29 @@ namespace newui {
                 flat += (pasted[i] == L'\r' || pasted[i] == L'\n') ? L' ' : pasted[i];
             }
             pasted = std::move(flat);
+        }
+        if (!extraCursors_.empty()) {
+            // As many lines as cursors (what a multi-cursor copy puts there): one line each, in document
+            // order. Otherwise the whole text at every cursor.
+            std::vector<std::wstring> lines;
+            std::size_t from = 0;
+            for (std::size_t i = 0; i <= pasted.size(); ++i) {
+                if (i == pasted.size() || pasted[i] == L'\n' || pasted[i] == L'\r') {
+                    lines.push_back(pasted.substr(from, i - from));
+                    if (i + 1 < pasted.size() && pasted[i] == L'\r' && pasted[i + 1] == L'\n') {
+                        ++i;
+                    }
+                    from = i + 1;
+                }
+            }
+            if (lines.size() > 1 && lines.back().empty()) {
+                lines.pop_back();   // a trailing line break ends the last line, it doesn't start one
+            }
+            const bool perCursor = lines.size() == extraCursors_.size() + 1;
+            return editAtCursors([&](const text::TextCursor& c, std::size_t index) {
+                const std::wstring& text = perCursor ? lines[index] : pasted;
+                return CursorEdit{ text::TextRange(c.start(), c.end() - c.start()), text, text.size() };
+            });
         }
         const text::PieceTree before = model().snapshot();
         std::size_t caretAt;
@@ -3105,6 +3248,7 @@ namespace newui {
         if (!model().undo(&affected)) {
             return false;
         }
+        clearExtraCursors();
         moveCaret(affected.end(), false);
         return true;
     }
@@ -3114,12 +3258,14 @@ namespace newui {
         if (!model().redo(&affected)) {
             return false;
         }
+        clearExtraCursors();
         moveCaret(affected.end(), false);
         return true;
     }
 
     void TextController::moveCaret(size_t newOffset, bool extendSelection, bool resetPreferredColumn) {
         model().breakCoalescing();   // moving away ends a typing run
+        nextMatchWholeWord_ = false;
         if (resetPreferredColumn) {
             hasPreferredColumnX_ = false;
         }
@@ -3179,6 +3325,289 @@ namespace newui {
         moveCaret(hitPos.offset(), extendSelection, false);
     }
 
+    // ---- multi-cursor editing ----
+
+    text::TextCursor TextController::primaryCursor() const {
+        const std::size_t length = model().length();
+        std::size_t caret = caret_.position().isValid() ? caret_.position().offset() : length;
+        caret = caret < length ? caret : length;
+        text::TextCursor cursor{ caret, caret };
+        if (!selection_.isEmpty()) {
+            const text::TextRange range = selection_.ranges()[0];
+            cursor.anchor = caret == range.start() ? range.end() : range.start();
+        }
+        return cursor;
+    }
+
+    std::vector<text::TextCursor> TextController::cursors() const {
+        std::vector<text::TextCursor> all;
+        all.reserve(extraCursors_.size() + 1);
+        all.push_back(primaryCursor());
+        all.insert(all.end(), extraCursors_.begin(), extraCursors_.end());
+        return all;
+    }
+
+    void TextController::setCursors(const std::vector<text::TextCursor>& cursors) {
+        if (cursors.empty()) {
+            clearExtraCursors();
+            return;
+        }
+        applyCursors(cursors, 0);
+    }
+
+    void TextController::clearExtraCursors() {
+        if (extraCursors_.empty()) {
+            return;
+        }
+        extraCursors_.clear();
+        owner_.style().markDirty();
+    }
+
+    void TextController::applyCursors(std::vector<text::TextCursor> list, std::size_t primary) {
+        if (list.empty()) {
+            return;
+        }
+        const std::size_t length = model().length();
+        struct Item {
+            text::TextCursor cursor;
+            bool primary;
+        };
+        std::vector<Item> items;
+        items.reserve(list.size());
+        for (std::size_t i = 0; i < list.size(); ++i) {
+            text::TextCursor c = list[i];
+            c.anchor = c.anchor < length ? c.anchor : length;
+            c.caret = c.caret < length ? c.caret : length;
+            items.push_back({ c, i == primary });
+        }
+        std::stable_sort(items.begin(), items.end(), [](const Item& a, const Item& b) {
+            return a.cursor.start() != b.cursor.start() ? a.cursor.start() < b.cursor.start() : a.cursor.end() < b.cursor.end();
+        });
+        // Overlapping cursors, or two carets on one spot, become one.
+        std::vector<Item> merged;
+        for (const Item& item : items) {
+            if (!merged.empty()) {
+                Item& last = merged.back();
+                const bool overlaps = item.cursor.start() < last.cursor.end()
+                    || (item.cursor.start() == last.cursor.start() && item.cursor.end() == last.cursor.end());
+                if (overlaps) {
+                    const std::size_t start = last.cursor.start();
+                    const std::size_t end = item.cursor.end() > last.cursor.end() ? item.cursor.end() : last.cursor.end();
+                    const bool forward = last.cursor.caret >= last.cursor.anchor;
+                    last.cursor = forward ? text::TextCursor{ start, end } : text::TextCursor{ end, start };
+                    last.primary = last.primary || item.primary;
+                    continue;
+                }
+            }
+            merged.push_back(item);
+        }
+        std::size_t primaryAt = 0;
+        for (std::size_t i = 0; i < merged.size(); ++i) {
+            if (merged[i].primary) {
+                primaryAt = i;
+                break;
+            }
+        }
+        const text::TextCursor& p = merged[primaryAt].cursor;
+        if (p.hasSelection()) {
+            selectionAnchor_ = text::TextPosition(p.anchor);
+            selection_.setRange(text::TextRange(p.start(), p.end() - p.start()));
+        } else {
+            clearSelection();
+        }
+        caret_.setPosition(text::TextPosition(p.caret));
+        extraCursors_.clear();
+        for (std::size_t i = 0; i < merged.size(); ++i) {
+            if (i != primaryAt) {
+                extraCursors_.push_back(merged[i].cursor);
+            }
+        }
+        owner_.style().markDirty();
+    }
+
+    bool TextController::editAtCursors(const std::function<CursorEdit(const text::TextCursor&, std::size_t)>& makeEdit) {
+        if (traits_.isReadOnly()) {
+            return false;
+        }
+        std::vector<text::TextCursor> all = cursors();
+        const text::TextCursor primary = all.front();
+        std::stable_sort(all.begin(), all.end(), [](const text::TextCursor& a, const text::TextCursor& b) { return a.start() < b.start(); });
+        std::size_t primaryAt = 0;
+        for (std::size_t i = 0; i < all.size(); ++i) {
+            if (all[i] == primary) {
+                primaryAt = i;
+                break;
+            }
+        }
+        const std::size_t length = model().length();
+        std::vector<CursorEdit> edits;
+        std::vector<bool> applies;
+        edits.reserve(all.size());
+        std::size_t lastEnd = 0;
+        for (std::size_t index = 0; index < all.size(); ++index) {
+            CursorEdit edit = makeEdit(all[index], index);
+            const std::size_t start = edit.range.start() < length ? edit.range.start() : length;
+            const std::size_t end = edit.range.end() < length ? edit.range.end() : length;
+            edit.range = text::TextRange(start, end - start);
+            applies.push_back(edits.empty() || start >= lastEnd);   // one reaching into the edit before it is dropped
+            if (applies.back()) {
+                lastEnd = end;
+            }
+            edits.push_back(std::move(edit));
+        }
+
+        model().breakCoalescing();
+        model().beginGroup();
+        editingAtCursors_ = true;
+        for (std::size_t i = edits.size(); i-- > 0;) {   // last first: the earlier offsets stay put
+            const CursorEdit& edit = edits[i];
+            if (!applies[i]) {
+                continue;
+            }
+            if (edit.range.length() == 0 && !edit.text.empty()) {
+                model().insert(edit.range.start(), edit.text);
+            } else if (edit.range.length() > 0 && edit.text.empty()) {
+                model().remove(edit.range);
+            } else if (edit.range.length() > 0) {
+                model().replace(edit.range, edit.text);
+            }
+        }
+        editingAtCursors_ = false;
+        model().endGroup();
+        model().breakCoalescing();
+
+        std::vector<text::TextCursor> placed;
+        placed.reserve(edits.size());
+        std::ptrdiff_t shift = 0;
+        for (std::size_t i = 0; i < edits.size(); ++i) {
+            const CursorEdit& edit = edits[i];
+            std::size_t at = 0;
+            if (applies[i]) {
+                at = static_cast<std::size_t>(static_cast<std::ptrdiff_t>(edit.range.start()) + shift) + edit.caretInText;
+                shift += static_cast<std::ptrdiff_t>(edit.text.size()) - static_cast<std::ptrdiff_t>(edit.range.length());
+            } else {
+                at = static_cast<std::size_t>(static_cast<std::ptrdiff_t>(all[i].caret) + shift);   // merges with its neighbour
+            }
+            placed.push_back({ at, at });
+        }
+        applyCursors(std::move(placed), primaryAt);
+        return true;
+    }
+
+    void TextController::moveCursors(const std::function<std::size_t(std::size_t)>& target, bool extend) {
+        model().breakCoalescing();
+        std::vector<text::TextCursor> all = cursors();
+        for (text::TextCursor& cursor : all) {
+            cursor.caret = target(cursor.caret);
+            if (!extend) {
+                cursor.anchor = cursor.caret;
+            }
+        }
+        applyCursors(std::move(all), 0);
+    }
+
+    std::size_t TextController::verticalTarget(std::size_t offset, bool up) const {
+        Point topLeft;
+        float height = 0.0f;
+        layoutEngine_.hitTestPosition(text::TextPosition(offset), topLeft, height);
+        if (height <= 0.0f) {
+            return offset;
+        }
+        const float y = up ? topLeft.y - height * 0.5f : topLeft.y + height * 1.5f;
+        const text::TextPosition hit = layoutEngine_.hitTestPoint(Point(topLeft.x, y));
+        return hit.isValid() ? hit.offset() : offset;
+    }
+
+    SyncReturn TextController::handleKeyDownAtCursors(std::uint32_t keyMask, std::uint32_t VKeyCode) {
+        const std::uint32_t modifiers = keyMask & (kmShift | kmCtrl | kmAlt);
+        const bool extend = (keyMask & kmShift) != 0;
+        const std::size_t length = model().length();
+        auto removeOr = [](const text::TextCursor& cursor, text::TextRange otherwise) {
+            return cursor.hasSelection() ? CursorEdit{ text::TextRange(cursor.start(), cursor.end() - cursor.start()), std::wstring(), 0 }
+                                         : CursorEdit{ otherwise, std::wstring(), 0 };
+        };
+        switch (VKeyCode) {
+            case vkEscape:
+                clearExtraCursors();
+                return SyncReturn::Handled;
+            case vkBackSpace:
+                editAtCursors([&](const text::TextCursor& c, std::size_t) {
+                    return removeOr(c, c.caret > 0 ? text::TextRange(c.caret - 1, 1) : text::TextRange(0, 0));
+                });
+                return SyncReturn::Handled;
+            case vkDelete:
+                if (modifiers == kmShift) {
+                    return cut() ? SyncReturn::Handled : SyncReturn::Ignored;
+                }
+                editAtCursors([&](const text::TextCursor& c, std::size_t) {
+                    return removeOr(c, c.caret < length ? text::TextRange(c.caret, 1) : text::TextRange(c.caret, 0));
+                });
+                return SyncReturn::Handled;
+            case vkReturn:
+                if (!multiline_) {
+                    return SyncReturn::Ignored;
+                }
+                editAtCursors([](const text::TextCursor& c, std::size_t) {
+                    return CursorEdit{ text::TextRange(c.start(), c.end() - c.start()), L"\n", 1 };
+                });
+                return SyncReturn::Handled;
+            case vkLeftArrow:
+            case vkRightArrow: {
+                const bool left = VKeyCode == vkLeftArrow;
+                std::vector<text::TextCursor> all = cursors();
+                for (text::TextCursor& c : all) {
+                    if (!extend && c.hasSelection()) {
+                        c.caret = left ? c.start() : c.end();   // a selection collapses to its edge
+                    } else {
+                        c.caret = left ? (c.caret > 0 ? c.caret - 1 : 0) : (c.caret < length ? c.caret + 1 : length);
+                    }
+                    if (!extend) {
+                        c.anchor = c.caret;
+                    }
+                }
+                model().breakCoalescing();
+                applyCursors(std::move(all), 0);
+                return SyncReturn::Handled;
+            }
+            case vkUpArrow:
+            case vkDownArrow: {
+                const bool up = VKeyCode == vkUpArrow;
+                moveCursors([this, up](std::size_t offset) { return verticalTarget(offset, up); }, extend);
+                return SyncReturn::Handled;
+            }
+            case vkHome:
+            case vkEnd: {
+                const bool home = VKeyCode == vkHome;
+                const bool document = (keyMask & kmCtrl) != 0;
+                moveCursors([this, home, document, length](std::size_t offset) {
+                    if (document) {
+                        return home ? std::size_t(0) : length;
+                    }
+                    const text::TextRange line = layoutEngine_.lineRange(text::TextPosition(offset));
+                    return line.isValid() ? (home ? line.start() : line.end()) : offset;
+                }, extend);
+                return SyncReturn::Handled;
+            }
+            case vkLetterC:
+            case vkLetterX:
+            case vkLetterV:
+                if (modifiers != kmCtrl) {
+                    return SyncReturn::Ignored;
+                }
+                return (VKeyCode == vkLetterC ? copy() : VKeyCode == vkLetterX ? cut() : paste()) ? SyncReturn::Handled : SyncReturn::Ignored;
+            case vkInsert:
+                if (modifiers == kmCtrl) {
+                    return copy() ? SyncReturn::Handled : SyncReturn::Ignored;
+                }
+                if (modifiers == kmShift) {
+                    return paste() ? SyncReturn::Handled : SyncReturn::Ignored;
+                }
+                return SyncReturn::Ignored;
+            default:
+                return SyncReturn::Ignored;
+        }
+    }
+
     namespace {
         bool isTextEditingWordChar(wchar_t ch) {
             return std::iswalnum(static_cast<wint_t>(ch)) != 0 || ch == L'_';
@@ -3186,6 +3615,7 @@ namespace newui {
     }
 
     void TextController::selectWordAt(const Point& localPt) {
+        nextMatchWholeWord_ = false;
         text::TextPosition hitPos = layoutEngine_.hitTestPoint(toLayoutSpace(localPt));
         if (!hitPos.isValid()) {
             return;
@@ -3223,6 +3653,7 @@ namespace newui {
     }
 
     void TextController::selectAll() {
+        clearExtraCursors();
         size_t length = model().length();
         if (length == 0) {
             clearSelection();
@@ -3232,7 +3663,94 @@ namespace newui {
             selection_.setRange(text::TextRange(0, length));
             caret_.setPosition(text::TextPosition(length));
         }
+        nextMatchWholeWord_ = false;
         owner_.style().markDirty();
+    }
+
+    bool TextController::addCursorAtNextMatch() {
+        const text::TextStorage& chars = model().storage();
+        const std::size_t length = chars.length();
+        const text::TextCursor primary = primaryCursor();
+        if (!primary.hasSelection()) {
+            // The first press selects the word at the caret.
+            std::size_t start = primary.caret;
+            std::size_t end = primary.caret;
+            while (start > 0 && isTextEditingWordChar(chars.at(start - 1))) {
+                --start;
+            }
+            while (end < length && isTextEditingWordChar(chars.at(end))) {
+                ++end;
+            }
+            if (start == end) {
+                return false;
+            }
+            std::vector<text::TextCursor> all = cursors();
+            all[0] = text::TextCursor{ start, end };
+            applyCursors(std::move(all), 0);
+            nextMatchWholeWord_ = true;
+            return true;
+        }
+
+        const std::wstring text = model().text();
+        const std::size_t size = primary.end() - primary.start();
+        const std::wstring needle = text.substr(primary.start(), size);
+        const std::vector<text::TextCursor> all = cursors();
+        auto usable = [&](std::size_t at) {
+            if (nextMatchWholeWord_ && ((at > 0 && isTextEditingWordChar(text[at - 1]))
+                    || (at + size < text.size() && isTextEditingWordChar(text[at + size])))) {
+                return false;
+            }
+            for (const text::TextCursor& cursor : all) {
+                if (at < cursor.end() && at + size > cursor.start()) {
+                    return false;   // already has a cursor
+                }
+            }
+            return true;
+        };
+        // After the primary, then from the top (wrapping).
+        std::size_t found = std::wstring::npos;
+        for (std::size_t at = text.find(needle, primary.end()); at != std::wstring::npos; at = text.find(needle, at + 1)) {
+            if (usable(at)) {
+                found = at;
+                break;
+            }
+        }
+        if (found == std::wstring::npos) {
+            for (std::size_t at = text.find(needle); at != std::wstring::npos && at < primary.start(); at = text.find(needle, at + 1)) {
+                if (usable(at)) {
+                    found = at;
+                    break;
+                }
+            }
+        }
+        if (found == std::wstring::npos) {
+            return false;
+        }
+        const bool wholeWord = nextMatchWholeWord_;
+        std::vector<text::TextCursor> next = all;
+        next.insert(next.begin(), text::TextCursor{ found, found + size });   // the new one is the primary: the view goes there
+        applyCursors(std::move(next), 0);
+        nextMatchWholeWord_ = wholeWord;
+        return true;
+    }
+
+    void TextController::toggleCursorAt(std::size_t offset) {
+        const std::size_t length = model().length();
+        offset = offset < length ? offset : length;
+        std::vector<text::TextCursor> all = cursors();
+        for (std::size_t i = 1; i < all.size(); ++i) {
+            if (all[i].caret == offset && !all[i].hasSelection()) {
+                all.erase(all.begin() + static_cast<std::ptrdiff_t>(i));
+                applyCursors(std::move(all), 0);
+                return;
+            }
+        }
+        if (all[0].caret == offset && !all[0].hasSelection()) {
+            return;   // the primary is already there
+        }
+        model().breakCoalescing();
+        all.insert(all.begin(), text::TextCursor{ offset, offset });
+        applyCursors(std::move(all), 0);
     }
 
     SyncReturn TextController::handleMouseDown(const Point& pt, std::uint32_t btnMask, std::uint32_t keyMask) {
@@ -3245,6 +3763,12 @@ namespace newui {
         if (!hitPos.isValid()) {
             return SyncReturn::Ignored;
         }
+        // Alt+click / Ctrl+Alt+click: add (or take away) a cursor.
+        if (multiline_ && (keyMask & kmAlt) != 0 && (keyMask & kmShift) == 0) {
+            toggleCursorAt(hitPos.offset());
+            return SyncReturn::Handled;
+        }
+        clearExtraCursors();   // a click is back to one cursor
 
         // Windows has no triple-click message - handleMouseDblClick()
         // (below) already covers click 2 of a rapid sequence, so a plain
@@ -3316,6 +3840,7 @@ namespace newui {
         lastClickTime_ = std::chrono::steady_clock::now();
         lastClickPos_ = pt;
         dragging_ = false;
+        clearExtraCursors();
         selectWordAt(pt);
         return SyncReturn::Handled;
     }
@@ -3329,6 +3854,12 @@ namespace newui {
         // the owner wantsTabKey() (RootView moves focus on Tab otherwise).
         if ((ch < 0x20 && !(ch == L'\t' && multiline_)) || ch == 0x7F) {
             return SyncReturn::Ignored;
+        }
+        if (!extraCursors_.empty()) {
+            editAtCursors([ch](const text::TextCursor& c, std::size_t) {
+                return CursorEdit{ text::TextRange(c.start(), c.end() - c.start()), std::wstring(1, ch), 1 };
+            });
+            return SyncReturn::Handled;
         }
 
         size_t insertAt;
@@ -3358,6 +3889,12 @@ namespace newui {
         // just relocating the caret - see moveCaret()'s own doc comment
         // (controls.h).
         bool extend = (keyMask & kmShift) != 0;
+        if (!extraCursors_.empty()) {
+            const SyncReturn handled = handleKeyDownAtCursors(keyMask, VKeyCode);
+            if (handled == SyncReturn::Handled) {
+                return handled;
+            }
+        }
 
         switch (VKeyCode) {
             case vkBackSpace: {
@@ -3427,6 +3964,14 @@ namespace newui {
                 }
                 text::TextRange line = layoutEngine_.lineRange(caret_.position());
                 moveCaret(line.isValid() ? line.end() : model().length(), extend);
+                return SyncReturn::Handled;
+            }
+            case vkLetterD: {
+                // Ctrl+D: a cursor on the next occurrence of the selection (see addCursorAtNextMatch()).
+                if (!multiline_ || (keyMask & (kmShift | kmCtrl | kmAlt)) != kmCtrl) {
+                    return SyncReturn::Ignored;
+                }
+                addCursorAtNextMatch();
                 return SyncReturn::Handled;
             }
             case vkLetterZ:
@@ -3586,7 +4131,7 @@ namespace newui {
         } else {
             renderer_.render(ctx, static_cast<int>(clientBounds.width()), static_cast<int>(clientBounds.height()),
                 controller_->layoutEngine(), live ? controller_->textColor() : UIColorManager::colorFor(UIColorRole::DisabledText),
-                controller_->scrollOffsetY(), live ? controller_->colorRuns() : std::vector<text::TextColorRun>());
+                controller_->scrollOffsetY(), live ? controller_->colorRuns() : TextController::kNoColorRuns);
         }
         if (live) {
             controller_->drawCaret(ctx);
@@ -3630,17 +4175,169 @@ namespace newui {
         onQueryContentSize.add(this, &TextControl::handleQueryContentSize);
         onScrollOffsetChanged.add(this, &TextControl::handleScrollOffsetChanged);
         controller_->model().onChanged.add(this, &TextControl::handleModelChanged);
+        controller_->onRunsAdjusted.add(this, &TextControl::handleRunsAdjusted);
+    }
+
+    SyncReturn TextControl::handleRunsAdjusted(TextController& /*sender*/, std::size_t start, std::size_t removed, std::size_t inserted) {
+        if (styleLayers_.empty()) {
+            return SyncReturn::Ignored;
+        }
+        styleEdits_.push_back(StyleEdit{ start, removed, inserted });
+        if (styleEdits_.size() > kMaxLoggedEdits) {
+            for (StyleLayer& layer : styleLayers_) {
+                catchUp(layer);
+            }
+            trimEditLog();
+        }
+        return SyncReturn::Ignored;
+    }
+
+    void TextControl::catchUp(StyleLayer& layer) const {
+        for (std::size_t i = layer.editsSeen; i < editLogEnd(); ++i) {
+            const StyleEdit& edit = styleEdits_[i - styleEditsBase_];
+            adjustForEdit(layer.ranges, edit.start, edit.removed, edit.inserted);
+            adjustForEdit(layer.expanded.colorRuns, edit.start, edit.removed, edit.inserted);
+            adjustForEdit(layer.expanded.overlays, edit.start, edit.removed, edit.inserted);
+            adjustForEdit(layer.expanded.fontRuns, edit.start, edit.removed, edit.inserted);
+            adjustForEdit(layer.expanded.decorations, edit.start, edit.removed, edit.inserted);
+            // Points, as in TextController::adjustRunsForEdit(): moved, never dropped.
+            const std::size_t editEnd = edit.start + edit.removed;
+            for (text::LineAnnotation& annotation : layer.expanded.annotations) {
+                const std::size_t p = annotation.offset;
+                annotation.offset = p < edit.start ? p : p >= editEnd ? p - edit.removed + edit.inserted : edit.start + edit.inserted;
+            }
+        }
+        layer.editsSeen = editLogEnd();
+    }
+
+    void TextControl::trimEditLog() {
+        std::size_t oldest = editLogEnd();
+        for (const StyleLayer& layer : styleLayers_) {
+            oldest = std::min(oldest, layer.editsSeen);
+        }
+        styleEdits_.erase(styleEdits_.begin(), styleEdits_.begin() + static_cast<std::ptrdiff_t>(oldest - styleEditsBase_));
+        styleEditsBase_ = oldest;
+    }
+
+    unsigned TextControl::kindsOf(const text::ExpandedStyleLayer& expanded) {
+        unsigned kinds = 0;
+        if (!expanded.colorRuns.empty() || !expanded.overlays.empty()) kinds |= kColorKind;
+        if (!expanded.fontRuns.empty()) kinds |= kFontKind;
+        if (!expanded.decorations.empty()) kinds |= kDecorationKind;
+        if (!expanded.annotations.empty()) kinds |= kAnnotationKind;
+        return kinds;
+    }
+
+    void TextControl::setStyledRanges(std::vector<text::TextStyleRange> ranges) {
+        styleLayers_.clear();
+        styleEdits_.clear();
+        styleEditsBase_ = 0;
+        styleLayers_.emplace_back();
+        styleLayers_[0].ranges = std::move(ranges);
+        restyle();
+    }
+
+    std::vector<text::TextStyleRange> TextControl::styledRanges() const {
+        std::vector<text::TextStyleRange> all;
+        for (StyleLayer& layer : styleLayers_) {
+            catchUp(layer);
+            all.insert(all.end(), layer.ranges.begin(), layer.ranges.end());
+        }
+        return all;
+    }
+
+    const std::vector<text::TextStyleRange>& TextControl::styleLayer(std::size_t layer) const {
+        static const std::vector<text::TextStyleRange> kNone;
+        if (layer >= styleLayers_.size()) {
+            return kNone;
+        }
+        catchUp(styleLayers_[layer]);
+        return styleLayers_[layer].ranges;
+    }
+
+    void TextControl::setStyleLayer(std::size_t layer, std::vector<text::TextStyleRange> ranges) {
+        text::ExpandedStyleLayer expanded;
+        if (styleSheet_ != nullptr) {
+            expanded = text::expandStyleLayer(*styleSheet_, ranges);
+        }
+        replaceLayer(layer, std::move(ranges), std::move(expanded));
+    }
+
+    void TextControl::setStyleLayer(std::size_t layer, std::vector<text::TextStyleRange> ranges,
+                                    text::ExpandedStyleLayer expanded, const TextStyleSheet* expandedWith) {
+        if (expandedWith != styleSheet_.get()) {
+            setStyleLayer(layer, std::move(ranges));
+            return;
+        }
+        replaceLayer(layer, std::move(ranges), std::move(expanded));
+    }
+
+    void TextControl::replaceLayer(std::size_t layer, std::vector<text::TextStyleRange> ranges, text::ExpandedStyleLayer expanded) {
+        while (styleLayers_.size() <= layer) {
+            styleLayers_.emplace_back();
+            styleLayers_.back().editsSeen = editLogEnd();
+        }
+        StyleLayer& target = styleLayers_[layer];
+        const unsigned kinds = kindsOf(target.expanded) | kindsOf(expanded);
+        if (target.ranges.size() > kFreeInBackgroundSize) {
+            // Freeing a million ranges takes a while: not on the UI thread.
+            std::thread([old = std::move(target)]() mutable { StyleLayer dropped = std::move(old); }).detach();
+        }
+        target.ranges = std::move(ranges);
+        target.expanded = std::move(expanded);
+        target.editsSeen = editLogEnd();
+        trimEditLog();
+        if (styleSheet_ != nullptr) {
+            rebuildStyles(kinds);
+        }
     }
 
     void TextControl::restyle() {
         if (styleSheet_ == nullptr) {
             return;
         }
-        text::ExpandedTextStyles expanded = text::expandTextStyles(*styleSheet_, styledRanges_, controller_->textColor());
-        setColorRuns(std::move(expanded.colorRuns));
-        setFontRuns(std::move(expanded.fontRuns));
-        setDecorations(std::move(expanded.decorations));
-        setLineAnnotations(std::move(expanded.annotations));
+        for (StyleLayer& layer : styleLayers_) {
+            catchUp(layer);
+            layer.expanded = text::expandStyleLayer(*styleSheet_, layer.ranges);
+        }
+        trimEditLog();
+        rebuildStyles(kAllKinds);
+    }
+
+    void TextControl::rebuildStyles(unsigned kinds) {
+        // Only the layers that feed a kind being rebuilt need their edits applied.
+        for (StyleLayer& layer : styleLayers_) {
+            if ((kindsOf(layer.expanded) & kinds) != 0) {
+                catchUp(layer);
+            }
+        }
+        trimEditLog();
+        auto gather = [this](auto member) {
+            std::size_t total = 0;
+            for (const StyleLayer& layer : styleLayers_) {
+                total += (layer.expanded.*member).size();
+            }
+            std::decay_t<decltype(styleLayers_[0].expanded.*member)> all;
+            all.reserve(total);
+            for (const StyleLayer& layer : styleLayers_) {
+                all.insert(all.end(), (layer.expanded.*member).begin(), (layer.expanded.*member).end());
+            }
+            return all;
+        };
+        if ((kinds & kColorKind) != 0) {
+            setColorRuns(gather(&text::ExpandedStyleLayer::colorRuns));
+            // Composited over every layer's colors when drawn.
+            controller_->setOverlayRuns(gather(&text::ExpandedStyleLayer::overlays));
+        }
+        if ((kinds & kFontKind) != 0) {
+            setFontRuns(gather(&text::ExpandedStyleLayer::fontRuns));
+        }
+        if ((kinds & kDecorationKind) != 0) {
+            setDecorations(gather(&text::ExpandedStyleLayer::decorations));
+        }
+        if ((kinds & kAnnotationKind) != 0) {
+            setLineAnnotations(gather(&text::ExpandedStyleLayer::annotations));
+        }
     }
 
     void TextControl::paint(BLContext& ctx) {
@@ -3681,14 +4378,25 @@ namespace newui {
         controller_->drawCurrentLineHighlight(ctx);
         controller_->drawLineBackgrounds(ctx, clientBounds.width(), clientBounds.height());
         controller_->drawDecorations(ctx, /*backgrounds=*/true);
+        controller_->drawInlayBackgrounds(ctx, clientBounds.height());
         const bool live = isEnabled();
         if (live) {
             controller_->drawSelection(ctx);
         }
+        // Overlays are composited here, for the visible lines only.
+        std::vector<text::TextColorRun> composed;
+        const std::vector<text::TextColorRun>* runs = &TextController::kNoColorRuns;
+        if (live) {
+            runs = &controller_->colorRuns();
+            if (!controller_->overlayRuns().empty()) {
+                composed = controller_->visibleColorRuns(clientBounds.height());
+                runs = &composed;
+            }
+        }
         renderer_.render(ctx, static_cast<int>(clientBounds.width() + controller_->scrollOffsetX()),
             static_cast<int>(clientBounds.height()),
             controller_->layoutEngine(), live ? controller_->textColor() : UIColorManager::colorFor(UIColorRole::DisabledText),
-            controller_->scrollOffsetY(), live ? controller_->colorRuns() : std::vector<text::TextColorRun>());
+            controller_->scrollOffsetY(), *runs);
         controller_->drawDecorations(ctx, /*backgrounds=*/false);
         controller_->drawLineAnnotations(ctx, clientBounds.width(), clientBounds.height());
         controller_->drawWhitespace(ctx, clientBounds.height());

@@ -573,6 +573,9 @@ namespace newui::text {
         // The next edit starts a new undo step (a caret move, a click, losing focus) - nothing
         // here.
         virtual void breakCoalescing() {}
+        // Everything until the matching endGroup() is one undo step - nothing here (no history).
+        virtual void beginGroup() {}
+        virtual void endGroup() {}
 
         // Fired when what canUndo()/canRedo() answer may have changed: after an edit has been
         // recorded, after undo()/redo(), and when the history is reset. onChanged comes first and
@@ -805,6 +808,42 @@ namespace newui::text {
         bool operator!=(const TextFold& other) const { return !(*this == other); }
     };
 
+    // Text shown inline at offset that is not part of the document (a replace preview, a hint). It is
+    // laid out with its line, so what follows moves over, but it is never text: the caret steps over it,
+    // a selection doesn't cover it, a click on it lands at offset. color: its text (null: the control's
+    // text color); background: filled behind it (null: nothing).
+    struct TextInlay {
+        std::size_t offset = 0;
+        std::wstring text;
+        Color color;
+        Color background;
+
+        bool operator==(const TextInlay& other) const {
+            return offset == other.offset && text == other.text && color == other.color && background == other.background;
+        }
+        bool operator!=(const TextInlay& other) const { return !(*this == other); }
+    };
+
+    // One cursor of a multi-cursor edit: a caret and the anchor its selection runs from (equal: no
+    // selection). Offsets are UTF-16 code units.
+    struct TextCursor {
+        std::size_t anchor = 0;
+        std::size_t caret = 0;
+
+        std::size_t start() const { return anchor < caret ? anchor : caret; }
+        std::size_t end() const { return anchor < caret ? caret : anchor; }
+        bool hasSelection() const { return anchor != caret; }
+        bool operator==(const TextCursor& other) const { return anchor == other.anchor && caret == other.caret; }
+        bool operator!=(const TextCursor& other) const { return !(*this == other); }
+    };
+
+    // Where an inlay was laid out, and the background it asked for.
+    struct InlayRect {
+        Rect rect;
+        Color color;
+        Color background;
+    };
+
     // length characters of the text at textStart, laid out at layoutStart in a line's layout.
     // A whitespace character, or a line's ending, and where it's laid out - what a "show
     // whitespace" view marks. A line ending's rect has no width: it sits just past the line's text.
@@ -889,6 +928,7 @@ namespace newui::text {
             std::size_t layoutLength;
             std::vector<LayoutSegment> segments;
             std::vector<LayoutSegment> placeholders;
+            std::vector<std::pair<LayoutSegment, Color>> inlays;   // drawn in their own color (null: textColor)
         };
         // Both render()s end here: colors each piece's ranges, draws them, and composites the result.
         void drawLayouts(BLContext& ctx, int width, int height, const std::vector<LayoutPiece>& pieces,
@@ -957,9 +997,11 @@ namespace newui::text {
         // fontRuns (optional) bold / italicize / underline / strike ranges of the text. folds
         // (optional): the collapsed ones are laid out as their placeholders. tabWidth: tab stops
         // every that many characters (a digit's width - exact in a monospaced font); 0 leaves
-        // DirectWrite's default (4x the font size).
+        // DirectWrite's default (4x the font size). inlays (optional): extra text laid out inline (TextInlay);
+        // one inside text a collapsed fold hides is not shown.
         bool update(const TextStorage& storage, const Font& font, float maxWidth, float maxHeight, bool wordWrap = true,
-            const std::vector<TextFontRun>& fontRuns = {}, const std::vector<TextFold>& folds = {}, std::size_t tabWidth = 4);
+            const std::vector<TextFontRun>& fontRuns = {}, const std::vector<TextFold>& folds = {}, std::size_t tabWidth = 4,
+            const std::vector<TextInlay>& inlays = {});
 
         // One highlight rect per contiguous visual run range covers (a
         // multi-line selection spans more than one line, hence possibly
@@ -1032,6 +1074,8 @@ namespace newui::text {
 
         // Where collapsed folds' placeholders are, on lines within [top, bottom).
         std::vector<Rect> placeholderRects(float top, float bottom) const;
+        // Where inlays are, on lines within [top, bottom).
+        std::vector<InlayRect> inlayRects(float top, float bottom) const;
         // Whether localPoint is on a collapsed fold's placeholder, and that fold's start.
         bool foldAtPoint(const Point& localPoint, std::size_t& outFoldStart) const;
         // How many line layouts the last rebuilding update() created (the rest were reused).
@@ -1057,6 +1101,7 @@ namespace newui::text {
         bool lastWordWrap_ = true;
         std::vector<TextFontRun> lastFontRuns_;
         std::vector<TextFold> lastFolds_;   // the collapsed ones, sorted
+        std::vector<TextInlay> lastInlays_;   // non-empty ones, sorted by offset
         std::size_t lastTabWidth_ = 4;
     };
 
