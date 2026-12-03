@@ -2,9 +2,292 @@
 #include "newui/utils.h"
 
 #include <algorithm>
+#include <map>
+#include <memory>
 #include <set>
 
 namespace newui::reflection {
+
+    namespace {
+        // True for a type Property::writeValue() can actually emit: a registered Class or Enum, a
+        // string, bool, or an arithmetic type it has a case for. Anything else (a raw BLFont, ...) is
+        // never written, so it can never make a value differ from its default.
+        bool isWritableType(const std::type_index& t) {
+            if (classinfo(t) != nullptr || ReflectionRegistry::getEnum(t) != nullptr) {
+                return true;
+            }
+            for (const std::type_index& known : {
+                     std::type_index(typeid(std::string)), std::type_index(typeid(std::wstring)),
+                     std::type_index(typeid(bool)), std::type_index(typeid(float)),
+                     std::type_index(typeid(double)), std::type_index(typeid(std::uint8_t)),
+                     std::type_index(typeid(std::int8_t)), std::type_index(typeid(char)),
+                     std::type_index(typeid(std::uint16_t)), std::type_index(typeid(std::int16_t)),
+                     std::type_index(typeid(std::uint32_t)), std::type_index(typeid(std::int32_t)),
+                     std::type_index(typeid(std::uint64_t)), std::type_index(typeid(std::int64_t)),
+                     std::type_index(typeid(unsigned long long)), std::type_index(typeid(long long))}) {
+                if (t == known) {
+                    return true;
+                }
+            }
+            return false;
+        }
+    }
+
+    // What a default-constructed instance of one concrete Class looked like - see
+    // Class::isDefaultValue(). Built once per class and then only read.
+    class DefaultSnapshot {
+    public:
+        // Nested objects deeper than this are treated as "can't tell", i.e. always written - a guard
+        // against a getter graph that loops back on itself.
+        static constexpr int kMaxDepth = 8;
+
+        static std::shared_ptr<DefaultSnapshot> capture(const Class* clazz, void* instance, int depth) {
+            auto snap = std::make_shared<DefaultSnapshot>();
+            snap->clazz_ = clazz;
+
+            std::vector<const Field*> fields;
+            clazz->allFields(fields);
+            for (const Field* f : fields) {
+                try {
+                    snap->captureField(f, instance, depth);
+                } catch (...) {
+                    // Left untracked; fieldMatches() then reports "not default" for it.
+                    snap->brokenFields_.insert(f->name());
+                }
+            }
+
+            std::vector<const Property*> props;
+            clazz->allProperties(props);
+            for (const Property* p : props) {
+                try {
+                    snap->captureProperty(p, instance, depth);
+                } catch (...) {
+                    // Left untracked, so the property is simply always written.
+                }
+            }
+            return snap;
+        }
+
+        bool propertyMatches(const Property* p, void* instance) const {
+            try {
+                const std::string& name = p->name();
+                if (auto it = counts_.find(name); it != counts_.end()) {
+                    const auto* pc = dynamic_cast<const PropertyCollection*>(p);
+                    std::any boxed = p->get(instance);
+                    if (pc == nullptr || pc->count(boxed) != it->second) {
+                        return false;
+                    }
+                    if (it->second == 0) {
+                        return true;
+                    }
+                    // Same non-zero count as a default instance (constructor-built children, like a
+                    // Slider's thumb): default only if every element is itself still at its default.
+                    auto el = elements_.find(name);
+                    if (el == elements_.end() || el->second.size() != it->second) {
+                        return false;
+                    }
+                    for (std::size_t i = 0; i < it->second; ++i) {
+                        void* addr = pc->elementAddress(boxed, i);
+                        if (addr == nullptr || pc->elementRuntimeClass(boxed, i) != el->second[i]->clazz_ ||
+                            !el->second[i]->matches(addr)) {
+                            return false;
+                        }
+                    }
+                    return true;
+                }
+                if (auto it = leaves_.find(name); it != leaves_.end()) {
+                    return p->valuesEqual(p->get(instance), it->second);
+                }
+                if (nulls_.count(name) != 0) {
+                    return p->isAddressable() && p->address(instance) == nullptr;
+                }
+                if (opaque_.count(name) != 0) {
+                    return true;
+                }
+                if (auto it = nested_.find(name); it != nested_.end()) {
+                    if (!p->isAddressable()) {
+                        std::any boxed = p->get(instance);
+                        void* addr = boxed.has_value() ? p->boxedValueAddress(boxed) : nullptr;
+                        return addr != nullptr && it->second->matches(addr);
+                    }
+                    void* addr = p->address(instance);
+                    return addr != nullptr && p->getClass(instance) == it->second->clazz_ &&
+                           it->second->matches(addr);
+                }
+            } catch (...) {
+            }
+            return false;
+        }
+
+        bool fieldMatches(const Field* f, void* instance) const {
+            try {
+                if (f->isCollection() || brokenFields_.count(f->name()) != 0) {
+                    return false;
+                }
+                const std::string key = "f:" + f->name();
+                if (auto it = leaves_.find(key); it != leaves_.end()) {
+                    return f->valuesEqual(f->get(instance), it->second);
+                }
+                if (auto it = nested_.find(key); it != nested_.end()) {
+                    void* addr = f->address(instance);
+                    return addr != nullptr && it->second->matches(addr);
+                }
+                // Nothing tracked: a member write() can't emit (a delegate/pointer member), so
+                // there is nothing to differ.
+                return true;
+            } catch (...) {
+            }
+            return false;
+        }
+
+        // True when every property and public field of the object at `instance` is still at its default.
+        bool matches(void* instance) const {
+            std::vector<const Delegate*> delegates;
+            clazz_->allDelegates(delegates);
+            for (const Delegate* d : delegates) {
+                if (!d->describedListeners(instance).empty()) {
+                    return false;
+                }
+            }
+            std::vector<const Field*> fields;
+            clazz_->allFields(fields);
+            for (const Field* f : fields) {
+                if (f->scope() == Scope::Public && !fieldMatches(f, instance)) {
+                    return false;
+                }
+            }
+            std::vector<const Property*> props;
+            clazz_->allProperties(props);
+            for (const Property* p : props) {
+                if (!propertyMatches(p, instance)) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+    private:
+        void captureField(const Field* f, void* instance, int depth) {
+            if (f->scope() != Scope::Public || f->isCollection()) {
+                return;
+            }
+            const std::string key = "f:" + f->name();
+            if (f->canCompareValues()) {
+                if (std::any v = f->get(instance); v.has_value()) {
+                    leaves_[key] = std::move(v);
+                }
+            } else if (depth < kMaxDepth && !f->isStatic() && classinfo(f->type()) != nullptr) {
+                if (void* addr = f->address(instance)) {
+                    nested_[key] = capture(classinfo(f->type()), addr, depth + 1);
+                }
+            }
+        }
+
+        void captureProperty(const Property* p, void* instance, int depth) {
+            const std::string& name = p->name();
+            if (const auto* pc = dynamic_cast<const PropertyCollection*>(p)) {
+                std::any boxed = p->get(instance);
+                const std::size_t n = pc->count(boxed);
+                counts_[name] = n;
+                if (depth < kMaxDepth) {
+                    std::vector<std::shared_ptr<DefaultSnapshot>> elems;
+                    for (std::size_t i = 0; i < n; ++i) {
+                        void* addr = pc->elementAddress(boxed, i);
+                        const Class* rc = pc->elementRuntimeClass(boxed, i);
+                        if (addr == nullptr || rc == nullptr) {
+                            elems.clear();
+                            break;
+                        }
+                        elems.push_back(capture(rc, addr, depth + 1));
+                    }
+                    if (elems.size() == n && n != 0) {
+                        elements_[name] = std::move(elems);
+                    }
+                }
+            } else if (!isWritableType(p->type())) {
+                // A type Property::writeValue() has no case for (e.g. a raw BLFont): nothing is
+                // ever written for it, so there is nothing that could differ from the default.
+                opaque_.insert(name);
+            } else if (p->canCompareValues()) {
+                if (std::any v = p->get(instance); v.has_value()) {
+                    leaves_[name] = std::move(v);
+                }
+            } else if (depth < kMaxDepth) {
+                if (p->isAddressable()) {
+                    void* addr = p->address(instance);
+                    if (addr == nullptr) {
+                        nulls_.insert(name);
+                    } else if (const Class* rc = p->getClass(instance); rc != nullptr) {
+                        nested_[name] = capture(rc, addr, depth + 1);
+                    }
+                } else {
+                    // By-value getter: inspect the returned copy (alive until this returns).
+                    std::any boxed = p->get(instance);
+                    if (void* addr = boxed.has_value() ? p->boxedValueAddress(boxed) : nullptr) {
+                        nested_[name] = capture(classinfo(p->type()), addr, depth + 1);
+                    }
+                }
+            }
+        }
+
+        const Class* clazz_ = nullptr;
+        std::set<std::string> brokenFields_;
+        std::map<std::string, std::any> leaves_;
+        std::map<std::string, std::size_t> counts_;
+        std::set<std::string> nulls_;
+        std::map<std::string, std::vector<std::shared_ptr<DefaultSnapshot>>> elements_;
+        std::set<std::string> opaque_;
+        std::map<std::string, std::shared_ptr<DefaultSnapshot>> nested_;
+    };
+
+    bool Class::isDefaultValue(const Property* property, void* instance) const {
+        try {
+            if (property->canCompareValues() && property->defaultVal().has_value()) {
+                return property->valuesEqual(property->get(instance), property->defaultVal());
+            }
+            ensureDefaults();
+            return defaults_ != nullptr && defaults_->propertyMatches(property, instance);
+        } catch (...) {
+            return false;
+        }
+    }
+
+    bool Class::isDefaultField(const Field* field, void* instance) const {
+        try {
+            if (field->canCompareValues() && field->defaultVal().has_value()) {
+                return field->valuesEqual(field->get(instance), field->defaultVal());
+            }
+            ensureDefaults();
+            return defaults_ != nullptr && defaults_->fieldMatches(field, instance);
+        } catch (...) {
+            return false;
+        }
+    }
+
+    void Class::ensureDefaults() const {
+        if (defaultsTried_) {
+            return;
+        }
+        defaultsTried_ = true;
+        const bool excluded = isSingleton() || isAbstract() ||
+            std::find(tags_.begin(), tags_.end(), "nodefaults") != tags_.end();
+        void* raw = nullptr;
+        if (!excluded) {
+            createInstance(&raw);
+        }
+        if (raw == nullptr) {
+            return;
+        }
+        try {
+            defaults_ = DefaultSnapshot::capture(this, raw, 0);
+        } catch (...) {
+        }
+        // A View's destroy() releases its subtree; everything else just needs deleting.
+        if (const Method* m = method("destroy"); m != nullptr) {
+            m->invoke(raw, {});
+        }
+        deleteInstance(raw);
+    }
 
     // Reads back a "0x..." hex token - the fallback Property::writeValue()
     // (below) emits for a value/leftover bits nothing in the Enum's own
