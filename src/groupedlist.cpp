@@ -72,7 +72,7 @@ namespace newui {
     }
 
     float GroupedListController::itemHeight(std::size_t index) const {
-        return isHeading(index) ? headingHeight_ : defaultItemHeight();
+        return isHeading(index) ? headingHeight_ : resolvedItemHeight();
     }
 
 }

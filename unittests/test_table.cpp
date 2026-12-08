@@ -296,7 +296,7 @@ TEST(TableView, ClickingACellMakesItActive) {
     TableView* view = makeTableView(100, 5);
     const TableController& c = view->controller();
     // Inside the cell at row 2, column 1 - past the header strip and row-number gutter.
-    Point pt(c.rowHeaderWidth() + c.columnWidth(0) + 5.0f, c.headerHeight() + c.rowHeight() * 2.0f + 5.0f);
+    Point pt(c.rowHeaderWidth() + c.columnWidth(0) + 5.0f, c.resolvedHeaderHeight() + c.resolvedRowHeight() * 2.0f + 5.0f);
     view->onMouseDown(*view, pt, 1, 0);
     view->onMouseUp(*view, pt, 1, 0);
     EXPECT_EQ(view->activeRow(), 2u);
@@ -308,7 +308,7 @@ TEST(TableView, ClickingACellMakesItActive) {
 TEST(TableView, ClickingAColumnHeaderSelectsTheWholeColumn) {
     TableView* view = makeTableView(100, 5);
     const TableController& c = view->controller();
-    Point pt(c.rowHeaderWidth() + c.columnWidth(0) + 40.0f, c.headerHeight() * 0.5f);
+    Point pt(c.rowHeaderWidth() + c.columnWidth(0) + 40.0f, c.resolvedHeaderHeight() * 0.5f);
     view->onMouseDown(*view, pt, 1, 0);
     view->onMouseUp(*view, pt, 1, 0);
 
@@ -333,7 +333,7 @@ TEST(TableView, ClickingAColumnHeaderReportsTheColumnAndModifiers) {
         return SyncReturn::Handled;
     });
     const TableController& c = view->controller();
-    Point pt(c.rowHeaderWidth() + c.columnWidth(0) + 40.0f, c.headerHeight() * 0.5f);
+    Point pt(c.rowHeaderWidth() + c.columnWidth(0) + 40.0f, c.resolvedHeaderHeight() * 0.5f);
     view->onMouseDown(*view, pt, 1, kmShift);
     view->onMouseUp(*view, pt, 1, kmShift);
     EXPECT_EQ(calls, 1);
@@ -342,7 +342,7 @@ TEST(TableView, ClickingAColumnHeaderReportsTheColumnAndModifiers) {
     EXPECT_TRUE(view->selectedRange().has_value());   // the column was selected before the event fired
 
     // A click in the cell area is not a header click.
-    Point cell(c.rowHeaderWidth() + 5.0f, c.headerHeight() + 5.0f);
+    Point cell(c.rowHeaderWidth() + 5.0f, c.resolvedHeaderHeight() + 5.0f);
     view->onMouseDown(*view, cell, 1, 0);
     view->onMouseUp(*view, cell, 1, 0);
     EXPECT_EQ(calls, 1);
@@ -353,7 +353,7 @@ TEST(TableView, ClickingAColumnHeaderReportsTheColumnAndModifiers) {
 TEST(TableView, ClickingARowNumberSelectsTheWholeRow) {
     TableView* view = makeTableView(100, 5);
     const TableController& c = view->controller();
-    Point pt(c.rowHeaderWidth() * 0.5f, c.headerHeight() + c.rowHeight() * 3.0f + 5.0f);
+    Point pt(c.rowHeaderWidth() * 0.5f, c.resolvedHeaderHeight() + c.resolvedRowHeight() * 3.0f + 5.0f);
     view->onMouseDown(*view, pt, 1, 0);
     view->onMouseUp(*view, pt, 1, 0);
 
@@ -375,7 +375,7 @@ TEST(TableView, DraggingAColumnBorderResizesTheColumn) {
 
     const TableController& c = view->controller();
     float border = c.rowHeaderWidth() + c.columnWidth(0);
-    Point down(border - 1.0f, c.headerHeight() * 0.5f);
+    Point down(border - 1.0f, c.resolvedHeaderHeight() * 0.5f);
     view->onMouseDown(*view, down, 1, 0);
     view->onMouseMove(*view, Point(down.x + 40.0f, down.y), 1, 0);
     view->onMouseUp(*view, Point(down.x + 40.0f, down.y), 1, 0);
@@ -392,7 +392,7 @@ TEST(TableView, ContentSizeIncludesTheHeadersAndEveryRow) {
     Size size;
     view->onQueryContentSize.syncCallFirst(*view, size);
     const TableController& c = view->controller();
-    EXPECT_FLOAT_EQ(size.height, c.headerHeight() + c.rowHeight() * 1000000.0f);
+    EXPECT_FLOAT_EQ(size.height, c.resolvedHeaderHeight() + c.resolvedRowHeight() * 1000000.0f);
     EXPECT_FLOAT_EQ(size.width, c.rowHeaderWidth() + c.columnWidth(0) * 4.0f);
     view->destroy();
     delete view;

@@ -610,6 +610,9 @@ namespace newui {
         void subscribeToThemeChanges();
         SyncReturn handleThemeChanged(UIColorManager& sender);
         Connection themeConnection_;
+        // FontManager::onUiFontChanged -> refreshUiFonts(), subscribed and removed with the theme connection.
+        SyncReturn handleUiFontChanged(FontManager& sender);
+        Connection uiFontConnection_;
 
         void resizeImageBuffer(int width, int height);
 

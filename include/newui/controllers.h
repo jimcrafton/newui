@@ -60,6 +60,11 @@ namespace newui {
         // delegate.h. Default does nothing and reports Ignored.
         virtual SyncReturn modelChanged(Model&) { return SyncReturn::Ignored; }
 
+        // The effective control size of the view that owns this controller (a list view owns the controller it made; a drop-down
+        // owns the one its popup list shares), Regular when no view owns it: what automatic row heights and item text follow.
+        //@reflect ignore=true
+        ControlSize ownerControlSize() const;
+
     protected:
         void notification(Component& component, Operation operation) override;
         void freeOwnedComponent(Component& component) override;
@@ -617,18 +622,23 @@ namespace newui {
         typedef Delegate<ListController> DataChangedDelegate;
         DataChangedDelegate onDataChanged;
 
+        // The row height as set: 0 (the default) is automatic, which resolvedItemHeight() makes the row height of the UI font at
+        // the control size of the view that owns this controller (FontManager::uiControlHeight()), so rows follow the control
+        // size, the DPI and the text size. The saved value, like ViewStyle::font(): an automatic height is never pinned.
         float defaultItemHeight() const { return defaultItemHeight_; }
-        void setDefaultItemHeight(float height) { defaultItemHeight_ = height; }
+        void setDefaultItemHeight(float height) { defaultItemHeight_ = height > 0.0f ? height : 0.0f; }
+        //@reflect ignore=true
+        float resolvedItemHeight() const;
 
         // The row height for index - default just returns
-        // defaultItemHeight() (a plain, uniform row height) regardless of
+        // resolvedItemHeight() (a plain, uniform row height) regardless of
         // index; a subclass overrides this to vary height per row based
         // on that row's own content (e.g. a taller row for an image, a
         // shorter one for a plain text row) - the ListView (controls.h)
         // painting/scrolling/hit-testing that row consults this, not a
         // fixed constant of its own, so a customized ListController can
         // change it without ListView needing to know why.
-        virtual float itemHeight(std::size_t index) const { return defaultItemHeight_; }
+        virtual float itemHeight(std::size_t index) const { return resolvedItemHeight(); }
 
         // Sum of itemHeight(i) for every i in [0, itemCount()) - the real
         // total content height a ListView needs for its own
@@ -659,7 +669,7 @@ namespace newui {
         }
 
     private:
-        float defaultItemHeight_ = FontManager::getSystemFont(SystemUIFont::Message).controlHeight();
+        float defaultItemHeight_ = 0.0f;
     };
 
     // ItemController for a tree, addressed by path - the sequence of
@@ -788,15 +798,18 @@ namespace newui {
             return std::nullopt;
         }
 
+        // 0 (the default) is automatic - see ListController::defaultItemHeight().
         float defaultItemHeight() const { return defaultItemHeight_; }
-        void setDefaultItemHeight(float height) { defaultItemHeight_ = height; }
+        void setDefaultItemHeight(float height) { defaultItemHeight_ = height > 0.0f ? height : 0.0f; }
+        //@reflect ignore=true
+        float resolvedItemHeight() const;
 
         // The row height for visibleIndex - default just returns
-        // defaultItemHeight() regardless of index; a subclass overrides
+        // resolvedItemHeight() regardless of index; a subclass overrides
         // this to vary height per row (by depth, or by that row's own
         // content) - same idea as ListController::itemHeight(), just
         // keyed by visible row index instead of a flat item index.
-        virtual float itemHeight(std::size_t visibleIndex) const { return defaultItemHeight_; }
+        virtual float itemHeight(std::size_t visibleIndex) const { return resolvedItemHeight(); }
 
         // Sum of itemHeight(i) for every i in [0, visibleCount()) - same
         // O(visibleCount()) plain-loop shape (not cached) as
@@ -846,7 +859,7 @@ namespace newui {
         std::set<std::vector<std::size_t>> expandedPaths_;
         mutable std::vector<std::vector<std::size_t>> visiblePaths_;
         mutable bool visibleListDirty_ = true;
-        float defaultItemHeight_ = FontManager::getSystemFont(SystemUIFont::Message).controlHeight();
+        float defaultItemHeight_ = 0.0f;
     };
 
     // ItemController for a table, addressed by (row, col).
@@ -903,13 +916,20 @@ namespace newui {
         // Rows are uniform height, so row <-> y is O(1) arithmetic, never a loop: a table is
         // expected to hold far more rows than a list (see TableView's own comment), and
         // ListController's O(n) offset scans would not survive a million of them.
+        // As set; 0 (the default) is automatic: 22 px at Regular and 100%, scaled with the UI text size of the owning view's
+        // control size (resolvedRowHeight()). The saved value - an automatic height is never pinned.
         float rowHeight() const { return rowHeight_; }
-        void setRowHeight(float height) { rowHeight_ = height; }
+        void setRowHeight(float height) { rowHeight_ = height > 0.0f ? height : 0.0f; }
+        //@reflect ignore=true
+        float resolvedRowHeight() const;
 
         // Header strip above the first row (and the matching gutter width to the left of the
-        // first column, where row numbers are painted). 0 hides either.
+        // first column, where row numbers are painted). 0 hides either. A negative header height (the default) is automatic:
+        // 24 px at Regular and 100%, scaled like the rows (resolvedHeaderHeight()).
         float headerHeight() const { return headerHeight_; }
         void setHeaderHeight(float height) { headerHeight_ = height; }
+        //@reflect ignore=true
+        float resolvedHeaderHeight() const;
         float rowHeaderWidth() const { return rowHeaderWidth_; }
         void setRowHeaderWidth(float width) { rowHeaderWidth_ = width; }
 
@@ -924,11 +944,11 @@ namespace newui {
         // column's left edge, and the inverse lookups. columnAt()/rowAt() return columnCount()/
         // rowCount() (one past the end) when the coordinate is outside the table.
         float totalWidth() const;
-        float totalHeight() const { return float(double(rowCount()) * double(rowHeight_)); }
+        float totalHeight() const { return float(double(rowCount()) * double(resolvedRowHeight())); }
         float columnOffset(std::size_t column) const;
         std::size_t columnAt(float contentX) const;
         std::size_t rowAt(float contentY) const;
-        float rowOffset(std::size_t row) const { return float(double(row) * double(rowHeight_)); }
+        float rowOffset(std::size_t row) const { return float(double(row) * double(resolvedRowHeight())); }
 
     protected:
         SyncReturn modelChanged(Model& sender) override {
@@ -937,8 +957,8 @@ namespace newui {
         }
 
     private:
-        float rowHeight_ = 22.0f;
-        float headerHeight_ = 24.0f;
+        float rowHeight_ = 0.0f;
+        float headerHeight_ = -1.0f;
         float rowHeaderWidth_ = 56.0f;
         float defaultColumnWidth_ = 100.0f;
         // Only columns whose width was explicitly set are stored - a sparse map, so a table with

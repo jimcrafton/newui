@@ -286,6 +286,64 @@ namespace newui {
 		style().themeChanged();
 	}
 
+	void View::setControlSize(ControlSize size) {
+		if (controlSize_ == size) {
+			return;
+		}
+		const ControlSize before = effectiveControlSize();
+		controlSize_ = size;
+		if (effectiveControlSize() != before) {
+			refreshUiFonts(true);
+		}
+	}
+
+	ControlSize View::effectiveControlSize() const {
+		for (const View* view = this; view != nullptr; view = view->parent()) {
+			if (view->controlSize_ != ControlSize::Inherit) {
+				return view->controlSize_;
+			}
+		}
+		return ControlSize::Regular;
+	}
+
+	void View::uiFontChanged() {
+		style().markDirty();
+	}
+
+	namespace {
+		// stopAtSized: a control size change reaches only the views that inherit it, not a descendant that sets its own.
+		void uiFontChangedIn(View& view, bool stopAtSized) {
+			view.uiFontChanged();
+			for (SubView* child : view.childViews()) {
+				if (!stopAtSized || child->controlSize() == ControlSize::Inherit) {
+					uiFontChangedIn(*child, stopAtSized);
+				}
+			}
+		}
+
+		void relayoutTree(View& view) {
+			view.updateLayout();
+			for (SubView* child : view.childViews()) {
+				relayoutTree(*child);
+			}
+		}
+	}
+
+	void View::refreshUiFonts() {
+		refreshUiFonts(false);
+	}
+
+	void View::refreshUiFonts(bool sizeChangeOnly) {
+		if (isDestroying()) {
+			return;
+		}
+		uiFontChangedIn(*this, sizeChangeOnly);
+		if (parent() != nullptr) {
+			parent()->updateLayout();
+		}
+		relayoutTree(*this);
+	}
+
 	void View::updateLayout() {
 		if (isDestroying()) {
 			return;

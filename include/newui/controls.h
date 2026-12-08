@@ -1615,8 +1615,12 @@ namespace newui {
         text::TextInputTraits& inputTraits() { return traits_; }
         const text::TextInputTraits& inputTraits() const { return traits_; }
 
+        // As ViewStyle::font(): an automatic font (the default) is the UI font at the control's size; lay out and draw with
+        // resolvedFont().
         const Font& font() const { return font_; }
         void setFont(const Font& font) { font_ = font; control_.style().markDirty(); }
+        //@reflect ignore=true
+        const Font& resolvedFont() const;
 
         const Color& textColor() const { return textColor_; }
         void setTextColor(const Color& color) { textColor_ = color; textColorFromRole_ = false; textRole_.clear(); control_.style().markDirty(); }
@@ -1981,6 +1985,7 @@ namespace newui {
 
 
         Font font_;
+        mutable Font uiFont_;   // resolvedFont() of an automatic font_
         Color textColor_;
         std::string textRole_;
         bool textColorFromRole_ = true;   // false once setTextColor() gave it a color of its own
@@ -2093,6 +2098,8 @@ namespace newui {
 
         const Font& font() const { return controller_->font(); }
         void setFont(const Font& font) { controller_->setFont(font); }
+        //@reflect ignore=true
+        const Font& resolvedFont() const { return controller_->resolvedFont(); }
 
         const Color& textColor() const { return controller_->textColor(); }
         void setTextColor(const Color& color) { controller_->setTextColor(color); }
@@ -2236,6 +2243,10 @@ namespace newui {
         // own doc comment (controls.cpp) gives for the same firing on a
         // text change.
         void setFont(const Font& font) { controller_->setFont(font); onContentSizeChanged(*this); }
+        //@reflect ignore=true
+        const Font& resolvedFont() const { return controller_->resolvedFont(); }
+        // An automatic font follows the control size and the UI scale: the wrapped height changes as setFont()'s does.
+        void uiFontChanged() override { Control::uiFontChanged(); onContentSizeChanged(*this); }
 
         // See TextController::showsWhitespace().
         bool showsWhitespace() const { return controller_->showsWhitespace(); }
@@ -2459,9 +2470,14 @@ namespace newui {
         // this class; these two exist purely so the common "one uniform
         // row height" case doesn't need to reach through controller()
         // itself. setRowHeight() fires onContentSizeChanged/repaints,
-        // same as setModel().
+        // same as setModel(). rowHeight() is the height as set (0, the
+        // default, is automatic and follows the control size);
+        // resolvedRowHeight() is the height rows are laid out at.
         float rowHeight() const { return controller_->defaultItemHeight(); }
         void setRowHeight(float height);
+        //@reflect ignore=true
+        float resolvedRowHeight() const { return controller_->resolvedItemHeight(); }
+        void uiFontChanged() override;
 
         // Multi-selection: selectedIndices() is the real source of truth
         // (a set, not just one index) - handleMouseDown() (controls.cpp)
@@ -2696,8 +2712,12 @@ namespace newui {
         std::optional<std::size_t> keyboardHighlightedIndex() const { return keyboardHighlightedIndex_; }
         void setKeyboardHighlightedIndex(std::optional<std::size_t> index);
 
+        // As ListView: the height as set (0 automatic), and the one rows are laid out at.
         float rowHeight() const { return controller_->defaultItemHeight(); }
         void setRowHeight(float height);
+        //@reflect ignore=true
+        float resolvedRowHeight() const { return controller_->resolvedItemHeight(); }
+        void uiFontChanged() override;
 
         // Multi-selection over tree paths - same shape as ListView's own
         // selectedIndices()/isSelected()/selectedIndex()/setSelectedIndex()/
@@ -2879,6 +2899,9 @@ namespace newui {
 
         // Same contract as ListView::setModel().
         void setModel(TableModel* model);
+
+        // Automatic row and header heights follow the control size: the content size changes with it.
+        void uiFontChanged() override;
 
         // Selection is transient UI state, not document data - none of these is a reflected
         // property (activeRow()/activeColumn() would also throw with no active cell, which a

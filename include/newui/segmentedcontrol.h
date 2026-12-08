@@ -40,7 +40,7 @@ public:
     SegmentedControl();
     ~SegmentedControl() override {}
 
-    // As tall as a button (Font::controlHeight() of the UI font); only the width can be set.
+    // As tall as a button of its control size (FontManager::uiFont() at effectiveControlSize()); only the width can be set.
     Size desiredSize() const override;
 
     // Replaces the whole segment list - every segment starts enabled,

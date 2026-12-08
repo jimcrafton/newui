@@ -206,6 +206,24 @@ namespace newui {
         // needs nothing more.
         virtual void themeChanged();
 
+        // How big this view's controls and their text are (see ControlSize). Inherit (the default) takes the parent's: set it on a
+        // panel or a bar to size everything inside. Changing it re-measures and repaints the subtree.
+        ControlSize controlSize() const { return controlSize_; }
+        void setControlSize(ControlSize size);
+
+        // controlSize(), or the nearest ancestor's when this view inherits; Regular when none sets one.
+        //@reflect ignore=true
+        ControlSize effectiveControlSize() const;
+
+        // The UI font of this view changed: its control size (or an ancestor's) was set, or FontManager::uiScale() or the system
+        // font changed. The default repaints the view; a view that keeps anything measured in its font overrides it to drop that
+        // and calls this first.
+        virtual void uiFontChanged();
+
+        // Calls uiFontChanged() on this view and every descendant, then lays the parent and the subtree out again (heights follow
+        // the font). RootView runs it on FontManager::onUiFontChanged; setControlSize() on the view it changed.
+        void refreshUiFonts();
+
         // True while this View's updateLayout() is running. A child's setVisible() re-runs its parent's
         // layout (a hidden child is left out of it), but not from inside a pass that is already
         // positioning it - Layout::arrange() implementations (CardLayout) and ScrollView toggle child
@@ -865,6 +883,10 @@ namespace newui {
         // everything counts as visible, so such a view is never culled by mistake.
         Rect visibleRegion_;
         bool hasVisibleRegion_ = false;
+
+        ControlSize controlSize_ = ControlSize::Inherit;
+        // refreshUiFonts(), or with sizeChangeOnly only the descendants that inherit this view's size (setControlSize()).
+        void refreshUiFonts(bool sizeChangeOnly);
 
         View* parent_ = nullptr;
 

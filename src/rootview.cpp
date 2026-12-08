@@ -172,10 +172,17 @@ namespace newui {
 
 	void RootView::subscribeToThemeChanges() {
 		themeConnection_ = UIColorManager::instance().onThemeChanged.add(this, &RootView::handleThemeChanged);
+		uiFontConnection_ = FontManager::instance().onUiFontChanged.add(this, &RootView::handleUiFontChanged);
 	}
 
 	SyncReturn RootView::handleThemeChanged(UIColorManager&) {
 		refreshThemes();
+		return SyncReturn::Ignored;
+	}
+
+	SyncReturn RootView::handleUiFontChanged(FontManager&) {
+		refreshUiFonts();
+		markDirty();
 		return SyncReturn::Ignored;
 	}
 
@@ -200,6 +207,7 @@ namespace newui {
 
 	RootView::~RootView() {
 		UIColorManager::instance().onThemeChanged.remove(themeConnection_);
+		FontManager::instance().onUiFontChanged.remove(uiFontConnection_);
 		// See aliveFlag_'s own doc comment (rootview.h) - a repaint task
 		// posted via scheduleRepaint() can still be sitting in RunLoop's
 		// idle queue after this point; this is what tells it to no-op

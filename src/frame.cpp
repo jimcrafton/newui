@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <iostream>
 #include "newui/application.h"
+#include "newui/fontmanager.h"
 #include "newui/menus.h"
 #include "newui/runloop.h"
 #include "newui/themedata.h"
@@ -449,6 +450,9 @@ bool Frame::handleMessage(UINT message, WPARAM wParam, LPARAM lParam, LRESULT& o
 				// it already was) if neither file exists.
 				ThemeData::instance().reloadForCurrentMode();
 				UIColorManager::instance().notifyThemeChanged();
+			}
+			if (wParam == SPI_SETNONCLIENTMETRICS) {
+				FontManager::refreshSystemUiFont();
 			}
 
 			Application::instance().onSettingChange(Application::instance(),

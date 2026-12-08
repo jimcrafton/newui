@@ -192,9 +192,7 @@ namespace newui {
         setVisible(true);
         setAcceptsFocus(true);
 
-        auto buttonStyle = std::make_unique<ThemedButtonStyle>();
-        buttonStyle->setFont(FontManager::getSystemFont(SystemUIFont::Message));
-        setStyle(std::move(buttonStyle));
+        setStyle(std::make_unique<ThemedButtonStyle>());
 
         // UIColorManager::colorFor(), not Color::fromSystemColor() - the
         // latter reads GetSysColor(), the legacy Windows 9x/2000-era
@@ -220,7 +218,7 @@ namespace newui {
 
     Size Button::desiredSize() const {
         const float width = hasDesiredSizeOverride() ? View::desiredSize().width : bounds().width();
-        return Size(width, style().font().controlHeight());
+        return Size(width, style().resolvedFont().controlHeight(effectiveControlSize()));
     }
 
     void Button::setText(const std::string& text) {
@@ -335,7 +333,7 @@ namespace newui {
         // throw: skipping the text draw is the graceful degradation; the
         // rest of this Button (its native chrome) still paints normally
         // either way.
-        BLFont* blFont = style().font().blFont();
+        BLFont* blFont = style().resolvedFont().blFont();
         if (blFont == nullptr || !blFont->is_valid()) {
             return;
         }
@@ -666,17 +664,8 @@ namespace newui {
     GroupBox::GroupBox() {
         setVisible(true);
 
-        // setFont() before setStyle() moves on - a freshly constructed
-        // style otherwise has no font at all, which paint() (below)
-        // treats as unresolved and silently skips drawing the caption
-        // for, exactly the same real, live-caught gap Button::Button()'s
-        // own comment already documents (and this class repeated at
-        // first: the caption never appeared in the live example app
-        // until this was added, confirmed via a temporary debug print
-        // showing style().font().blFont() as null).
-        auto groupBoxStyle = std::make_unique<ThemedGroupBoxStyle>();
-        groupBoxStyle->setFont(FontManager::getSystemFont(SystemUIFont::Message));
-        setStyle(std::move(groupBoxStyle));
+        // The style's font is automatic: paint() draws the caption in style().resolvedFont(), the UI font at this box's size.
+        setStyle(std::make_unique<ThemedGroupBoxStyle>());
 
         // Same UIColorManager::colorFor() reasoning as Button::Button()'s
         // own comment above (dark-mode-aware, unlike Color::fromSystemColor()) -
@@ -732,9 +721,7 @@ namespace newui {
             return;
         }
 
-        // style().font() - declared on ViewStyle itself, no cast needed
-        // (same reasoning Button::paint()'s own comment above gives).
-        BLFont* blFont = style().font().blFont();
+        BLFont* blFont = style().resolvedFont().blFont();
         if (blFont == nullptr || !blFont->is_valid()) {
             return;
         }
@@ -809,7 +796,8 @@ namespace newui {
             return View::desiredSize();
         }
         const float width = hasDesiredSizeOverride() ? View::desiredSize().width : bounds().width();
-        return Size(width, FontManager::getSystemFont(SystemUIFont::Message).controlHeight());
+        const ControlSize size = effectiveControlSize();
+        return Size(width, FontManager::uiFont(size).controlHeight(size));
     }
 
     Slider::Slider() {
@@ -2059,9 +2047,9 @@ namespace newui {
         if (!lineStepOverridden_) {
             float step = kDefaultLineStep;
             if (auto* list = dynamic_cast<ListView*>(virtualizedChild)) {
-                step = list->rowHeight();
+                step = list->resolvedRowHeight();
             } else if (auto* tree = dynamic_cast<TreeView*>(virtualizedChild)) {
-                step = tree->rowHeight();
+                step = tree->resolvedRowHeight();
             }
             vBar_->setLineStep(step);
         }
@@ -2245,9 +2233,7 @@ namespace newui {
         setVisible(true);
         setAcceptsFocus(true);
 
-        auto buttonStyle = std::make_unique<ThemedToolbarButtonStyle>();
-        buttonStyle->setFont(FontManager::getSystemFont(SystemUIFont::Message));
-        setStyle(std::move(buttonStyle));
+        setStyle(std::make_unique<ThemedToolbarButtonStyle>());
 
         textColor_ = UIColorManager::colorFor(UIColorRole::ControlText).toBLRgba32();
 
@@ -2376,9 +2362,7 @@ namespace newui {
         double textWidth = 0.0;
         double textHeight = 0.0;
         if (hasText) {
-            // style().font() - no cast needed, font() is declared on
-            // ViewStyle itself (see Button::paint()'s own comment).
-            blFont = style().font().blFont();
+            blFont = style().resolvedFont().blFont();
         }
         // style().font() is a real, Properties-panel-editable property (FontPropertyEditor,
         // cpp_codetools) - see Button::paint()'s own comment on why an unresolved font must
@@ -2553,7 +2537,7 @@ namespace newui {
         }
 
         // See Button::paint()'s own comment on why an unresolved font degrades to "draw nothing".
-        BLFont* blFont = style().font().blFont();
+        BLFont* blFont = style().resolvedFont().blFont();
         if (blFont == nullptr || !blFont->is_valid()) {
             return;
         }
@@ -2628,11 +2612,10 @@ namespace newui {
     // -----------------------------------------------------------------
 
     TextController::TextController(Control& control) : control_(control) {
-        // Same defaults/reasoning as Button's own font_/textColor_ setup
+        // Same defaults/reasoning as Button's own textColor_ setup
         // (see Button::Button() above): UIColorManager::colorFor(), not
         // Color::fromSystemColor(), since only the former tracks the
-        // modern Light/Dark mode setting.
-        font_ = FontManager::getSystemFont(SystemUIFont::Message);
+        // modern Light/Dark mode setting. font_ stays automatic.
         textColor_ = UIColorManager::colorFor(UIColorRole::ControlText);
 
         caret_.onVisibilityChanged.add(this, &TextController::handleCaretVisibilityChanged);
@@ -2800,14 +2783,26 @@ namespace newui {
         control_.style().markDirty();
     }
 
+    const Font& TextController::resolvedFont() const {
+        if (!font_.isAutomatic()) {
+            return font_;
+        }
+        const Font ui = FontManager::resolveAutomatic(font_, control_.effectiveControlSize());
+        uiFont_.setName(ui.name());
+        uiFont_.setSize(ui.size());
+        uiFont_.setBold(ui.bold());
+        uiFont_.setItalic(ui.italic());
+        return uiFont_;
+    }
+
     void TextController::ensureLayoutUpToDate() {
         Rect clientBounds = textArea();
-        layoutEngine_.update(model().storage(), font_, clientBounds.width(), clientBounds.height(),
+        layoutEngine_.update(model().storage(), resolvedFont(), clientBounds.width(), clientBounds.height(),
             multiline_ && wordWrap_, fontRuns_, layoutFolds(), tabWidth_);
         if (!multiline_ && (textAlignment_ != TextAlignment::Left || verticalTextAlignment_ != VerticalTextAlignment::Top)) {
             // The shift came from the previous layout; settle it on this one.
             clientBounds = textArea();
-            layoutEngine_.update(model().storage(), font_, clientBounds.width(), clientBounds.height(),
+            layoutEngine_.update(model().storage(), resolvedFont(), clientBounds.width(), clientBounds.height(),
                 false, fontRuns_, layoutFolds(), tabWidth_);
         }
     }
@@ -2979,7 +2974,7 @@ namespace newui {
         if (lineAnnotations_.empty()) {
             return npos;
         }
-        Font font(font_.name(), font_.size() * kAnnotationFontScale);
+        Font font(resolvedFont().name(), resolvedFont().size() * kAnnotationFontScale);
         font.setItalic(true);
         if (font.blFont() == nullptr) {
             font.setItalic(false);
@@ -3032,7 +3027,7 @@ namespace newui {
         if (lineAnnotations_.empty()) {
             return;
         }
-        Font font(font_.name(), font_.size() * kAnnotationFontScale);
+        Font font(resolvedFont().name(), resolvedFont().size() * kAnnotationFontScale);
         font.setItalic(true);
         if (font.blFont() == nullptr) {
             font.setItalic(false);   // a face with no italic of its own
@@ -3103,7 +3098,7 @@ namespace newui {
                 width = rects.empty() ? 0.0f : rects.front().width();
             }
             if (width <= 0.0f) {
-                width = font_.measureText("0").width;
+                width = resolvedFont().measureText("0").width;
             }
         }
         caret_.draw(ctx, Point(caretTopLeft.x, caretTopLeft.y - scrollOffsetY_), caretHeight, width);
@@ -3118,7 +3113,7 @@ namespace newui {
             return;
         }
         const BLRgba32 color = UIColorManager::colorFor(UIColorRole::DisabledText).toBLRgba32();
-        const Font labelFont(font_.name(), font_.size() * 0.55f);
+        const Font labelFont(resolvedFont().name(), resolvedFont().size() * 0.55f);
         BLFont* labelBlFont = labelFont.blFont();
         const float labelAscent = labelFont.measureText("C").ascent;
 
@@ -3714,7 +3709,7 @@ namespace newui {
 
     Size TextField::desiredSize() const {
         const float width = hasDesiredSizeOverride() ? View::desiredSize().width : bounds().width();
-        return Size(width, font().controlHeight());
+        return Size(width, resolvedFont().controlHeight(effectiveControlSize()));
     }
 
     TextField::TextField() : controller_(createOwned<TextController>(*this)) {
@@ -3781,7 +3776,7 @@ namespace newui {
         }
         if (controller_->model().text().empty() && !placeholder_.empty()) {
             renderer_.render(ctx, static_cast<int>(clientBounds.width()), static_cast<int>(clientBounds.height()),
-                utf8ToWide(placeholder_), controller_->font(), UIColorManager::colorFor(UIColorRole::DisabledText),
+                utf8ToWide(placeholder_), controller_->resolvedFont(), UIColorManager::colorFor(UIColorRole::DisabledText),
                 0.0f, /*wordWrap=*/false);
         } else {
             renderer_.render(ctx, static_cast<int>(clientBounds.width()), static_cast<int>(clientBounds.height()),
@@ -4064,6 +4059,12 @@ namespace newui {
             return;
         }
         controller_->setDefaultItemHeight(height);
+        onContentSizeChanged(*this);
+        style().markDirty();
+    }
+
+    void ListView::uiFontChanged() {
+        Control::uiFontChanged();
         onContentSizeChanged(*this);
         style().markDirty();
     }
@@ -4516,6 +4517,12 @@ namespace newui {
             return;
         }
         controller_->setDefaultItemHeight(height);
+        onContentSizeChanged(*this);
+        style().markDirty();
+    }
+
+    void TreeView::uiFontChanged() {
+        Control::uiFontChanged();
         onContentSizeChanged(*this);
         style().markDirty();
     }
@@ -5003,6 +5010,12 @@ namespace newui {
         style().markDirty();
     }
 
+    void TableView::uiFontChanged() {
+        Control::uiFontChanged();
+        onContentSizeChanged(*this);
+        style().markDirty();
+    }
+
     void TableView::setHeadersVisible(bool value) {
         if (headersVisible_ == value) {
             return;
@@ -5017,7 +5030,7 @@ namespace newui {
     }
 
     float TableView::headerHeight() const {
-        return headersVisible_ ? controller_->headerHeight() : 0.0f;
+        return headersVisible_ ? controller_->resolvedHeaderHeight() : 0.0f;
     }
 
     std::size_t TableView::activeRow() const {
@@ -5155,7 +5168,7 @@ namespace newui {
         float cellLeft = gutter + controller_->columnOffset(column);
         float cellTop = header + controller_->rowOffset(row);
         Rect cellRect(cellLeft - gutter, cellTop - header,
-            controller_->columnWidth(column) + gutter, controller_->rowHeight() + header);
+            controller_->columnWidth(column) + gutter, controller_->resolvedRowHeight() + header);
         onRequestScrollIntoView(*this, cellRect);
     }
 
@@ -5227,9 +5240,9 @@ namespace newui {
         std::size_t columns = controller_->columnCount();
         float gutter = gutterWidth();
         float header = headerHeight();
-        float rowHeight = controller_->rowHeight();
+        float rowHeight = controller_->resolvedRowHeight();
         if (rowHeight <= 0.0f) {
-            throw std::runtime_error("TableView::paint: TableController::rowHeight() must be positive");
+            throw std::runtime_error("TableView::paint: TableController::resolvedRowHeight() must be positive");
         }
 
         float viewWidth = clientBounds.width();
@@ -5507,7 +5520,8 @@ namespace newui {
         std::size_t row = activeRow_.has_value() ? *activeRow_ : 0;
         std::size_t column = activeRow_.has_value() ? activeColumn_ : 0;
         float pageHeight = getClientBounds().height() - headerHeight();
-        std::size_t pageRows = pageHeight > controller_->rowHeight() ? std::size_t(pageHeight / controller_->rowHeight()) : 1;
+        const float rowHeight = controller_->resolvedRowHeight();
+        std::size_t pageRows = pageHeight > rowHeight ? std::size_t(pageHeight / rowHeight) : 1;
 
         switch (VKeyCode) {
             case vkUpArrow:
@@ -5598,7 +5612,8 @@ namespace newui {
 
     Size DropDownList::desiredSize() const {
         const float width = hasDesiredSizeOverride() ? View::desiredSize().width : bounds().width();
-        return Size(width, FontManager::getSystemFont(SystemUIFont::Message).controlHeight());
+        const ControlSize size = effectiveControlSize();
+        return Size(width, FontManager::uiFont(size).controlHeight(size));
     }
 
     DropDownList::DropDownList() : controller_(createOwned<ListController>()) {
@@ -5722,7 +5737,7 @@ namespace newui {
             if (const std::string* s = std::any_cast<std::string>(&value)) {
                 const std::string& text = *s;
                 if (!text.empty()) {
-                    Font font = FontManager::getSystemFont(SystemUIFont::Message);
+                    Font font = FontManager::uiFont(effectiveControlSize());
                     BLFont* blFont = font.blFont();
                     if (blFont == nullptr || !blFont->is_valid()) {
                         throw std::runtime_error("DropDownList::paint: font not resolved to a valid BLFont");
@@ -5889,7 +5904,7 @@ namespace newui {
         float desiredHeight = popupListView_->controller().totalHeight();
         float popupHeight = desiredHeight > 0.0f
             ? (desiredHeight < kMaxPopupHeight ? desiredHeight : kMaxPopupHeight)
-            : controller_->defaultItemHeight();
+            : controller_->resolvedItemHeight();
 
         // Flips the popup above the control (its bottom edge aligned with
         // the control's own top edge) instead of below it, when there

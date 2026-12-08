@@ -351,7 +351,7 @@ namespace {
 class DoubleHeightSecondRowController : public ListController {
 public:
     float itemHeight(std::size_t index) const override {
-        return index == 1 ? defaultItemHeight() * 2.0f : defaultItemHeight();
+        return index == 1 ? resolvedItemHeight() * 2.0f : resolvedItemHeight();
     }
 };
 

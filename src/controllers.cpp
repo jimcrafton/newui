@@ -676,11 +676,40 @@ namespace newui
 
     std::size_t TableController::rowAt(float contentY) const {
         std::size_t count = rowCount();
-        if (contentY < 0.0f || rowHeight_ <= 0.0f) {
+        const float rowHeight = resolvedRowHeight();
+        if (contentY < 0.0f || rowHeight <= 0.0f) {
             return count;
         }
-        double row = std::floor(double(contentY) / double(rowHeight_));
+        double row = std::floor(double(contentY) / double(rowHeight));
         return row < double(count) ? std::size_t(row) : count;
+    }
+
+    ControlSize Controller::ownerControlSize() const {
+        const auto* view = dynamic_cast<const View*>(owner());
+        return view != nullptr ? view->effectiveControlSize() : ControlSize::Regular;
+    }
+
+    namespace {
+        // A table's automatic heights: its Regular size at 100%, scaled with the UI text at the owner's control size.
+        float scaledTableHeight(float regular, const Controller& controller) {
+            return std::round(regular * FontManager::uiFontSize(controller.ownerControlSize()) / FontManager::kUiReferenceSize);
+        }
+    }
+
+    float ListController::resolvedItemHeight() const {
+        return defaultItemHeight_ > 0.0f ? defaultItemHeight_ : FontManager::uiControlHeight(ownerControlSize());
+    }
+
+    float TreeController::resolvedItemHeight() const {
+        return defaultItemHeight_ > 0.0f ? defaultItemHeight_ : FontManager::uiControlHeight(ownerControlSize());
+    }
+
+    float TableController::resolvedRowHeight() const {
+        return rowHeight_ > 0.0f ? rowHeight_ : scaledTableHeight(22.0f, *this);
+    }
+
+    float TableController::resolvedHeaderHeight() const {
+        return headerHeight_ >= 0.0f ? headerHeight_ : scaledTableHeight(24.0f, *this);
     }
 
 } // namespace newui

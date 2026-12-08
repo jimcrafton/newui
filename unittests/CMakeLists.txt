@@ -16,6 +16,7 @@ add_executable(newui_tests
     test_viewstyle.cpp
     test_fontmanager.cpp
     test_font.cpp
+    test_controlsize.cpp
     test_property.cpp
     test_animation.cpp
     test_curveinterpolation.cpp

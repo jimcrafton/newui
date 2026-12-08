@@ -416,9 +416,11 @@ TEST(GroupBox, DefaultConstructedHasAResolvableFontForItsOwnCaption) {
     // caption never appeared at all despite text()/textColor_ both being
     // set correctly. Caught live via a temporary debug print, not by any
     // existing test - this one exists so it can't regress silently again.
+    // The style's own font is automatic now; paint() draws in resolvedFont().
     auto* box = new GroupBox();
 
-    BLFont* blFont = box->style().font().blFont();
+    EXPECT_TRUE(box->style().font().isAutomatic());
+    BLFont* blFont = box->style().resolvedFont().blFont();
     ASSERT_NE(blFont, nullptr);
     EXPECT_TRUE(blFont->is_valid());
 
@@ -2454,7 +2456,7 @@ TEST(ListView, ContentSizeIsItemCountTimesRowHeight) {
 
     Size reported = listView->contentSize();
 
-    EXPECT_FLOAT_EQ(reported.height, float(model.rows.size()) * listView->rowHeight());
+    EXPECT_FLOAT_EQ(reported.height, float(model.rows.size()) * listView->resolvedRowHeight());
 
     listView->destroy();
     delete listView;
@@ -2544,7 +2546,7 @@ TEST(ListView, MouseDownSelectsTheRowUnderThePoint) {
     // Midway through row 1 (0-based), relative to wherever this
     // ListView's own client bounds actually start - not assumed to be
     // exactly (0,0), since its ThemedEditStyle chrome may inset a border.
-    float clickY = listView->getClientBounds().top() + 1.5f * listView->rowHeight();
+    float clickY = listView->getClientBounds().top() + 1.5f * listView->resolvedRowHeight();
     listView->onMouseDown(*listView, Point(10.0f, clickY), 0, 0);
 
     ASSERT_TRUE(listView->selectedIndex().has_value());
@@ -2563,7 +2565,7 @@ TEST(ListView, MouseDownPastTheLastRowDoesNotSelectAnything) {
     model.rows = { "a", "b" };
     listView->setModel(&model);
 
-    float clickY = listView->getClientBounds().top() + 10.0f * listView->rowHeight();
+    float clickY = listView->getClientBounds().top() + 10.0f * listView->resolvedRowHeight();
     listView->onMouseDown(*listView, Point(10.0f, clickY), 0, 0);
 
     EXPECT_FALSE(listView->selectedIndex().has_value());
@@ -2582,7 +2584,7 @@ TEST(ListView, MouseDownPastTheLastRowDoesNotSelectAnything) {
 namespace {
 
 void ClickRow(ListView* listView, std::size_t index, std::uint32_t keyMask) {
-    float clickY = listView->getClientBounds().top() + (float(index) + 0.5f) * listView->rowHeight();
+    float clickY = listView->getClientBounds().top() + (float(index) + 0.5f) * listView->resolvedRowHeight();
     listView->onMouseDown(*listView, Point(10.0f, clickY), 0, keyMask);
 }
 
@@ -2704,7 +2706,7 @@ TEST(ListView, MouseMoveTracksTheHoveredRowAndMouseLeftClearsIt) {
     model.rows = { "a", "b", "c", "d", "e" };
     listView->setModel(&model);
 
-    float row2Y = listView->getClientBounds().top() + 2.5f * listView->rowHeight();
+    float row2Y = listView->getClientBounds().top() + 2.5f * listView->resolvedRowHeight();
     listView->onMouseMove(*listView, Point(10.0f, row2Y), 0, 0);
 
     BLImage image(100, 200, BL_FORMAT_PRGB32);
@@ -2725,7 +2727,7 @@ TEST(ListView, DisablingHoverHighlightClearsAnyCurrentlyHoveredRow) {
     model.rows = { "a", "b", "c", "d", "e" };
     listView->setModel(&model);
 
-    float row2Y = listView->getClientBounds().top() + 2.5f * listView->rowHeight();
+    float row2Y = listView->getClientBounds().top() + 2.5f * listView->resolvedRowHeight();
     listView->onMouseMove(*listView, Point(10.0f, row2Y), 0, 0);
 
     listView->setHoverHighlightEnabled(false);
@@ -2762,7 +2764,7 @@ TEST(ListView, SetKeyboardHighlightedIndexClampsAndIsIndependentOfHover) {
     // highlight set independently of it - see keyboardHighlightedIndex()'s
     // own doc comment (controls.h) for why the two are kept separate.
     listView->setKeyboardHighlightedIndex(1u);
-    float row3Y = listView->getClientBounds().top() + 3.5f * listView->rowHeight();
+    float row3Y = listView->getClientBounds().top() + 3.5f * listView->resolvedRowHeight();
     listView->onMouseMove(*listView, Point(10.0f, row3Y), 0, 0);
     ASSERT_TRUE(listView->keyboardHighlightedIndex().has_value());
     EXPECT_EQ(*listView->keyboardHighlightedIndex(), 1u);
@@ -2957,7 +2959,7 @@ TEST(ListView, WorksInsideAScrollViewSharingItsScrollbarInstead) {
     // child contract TextControl's own equivalent test above verifies.
     EXPECT_TRUE(listView->childViews().empty());
     ASSERT_TRUE(scrollView->vBar()->isVisible());
-    EXPECT_LT(listView->bounds().size().height, float(model.rows.size()) * listView->rowHeight());
+    EXPECT_LT(listView->bounds().size().height, float(model.rows.size()) * listView->resolvedRowHeight());
 
     BLImage image(100, 60, BL_FORMAT_PRGB32);
     BLContext ctx(image);
@@ -2990,7 +2992,7 @@ TEST(Controls, buttonHeightAndListRowHeightFollowTheFont) {
     auto& button = *owner.make<Button>();
     auto& list = *owner.make<ListView>();
     EXPECT_FLOAT_EQ(font.controlHeight(), button.desiredSize().height);
-    EXPECT_FLOAT_EQ(font.controlHeight(), list.rowHeight()) << "a button and a list row of one font are the same height";
+    EXPECT_FLOAT_EQ(font.controlHeight(), list.resolvedRowHeight()) << "a button and a list row of one font are the same height";
 
     auto& field = *owner.make<TextField>();
     auto& dropDown = *owner.make<DropDownList>();
@@ -3049,7 +3051,7 @@ TEST(ListView, SelectingARowBelowTheViewportScrollsDownToRevealIt) {
     // full 60px viewport height (no phantom horizontal bar stealing 16px
     // for a fallback thickness), row 40 must land scrolled so its bottom
     // is flush with the viewport bottom.
-    EXPECT_FLOAT_EQ(value, 41.0f * listView->rowHeight() - 60.0f);
+    EXPECT_FLOAT_EQ(value, 41.0f * listView->resolvedRowHeight() - 60.0f);
 
     scrollView->destroy();
     delete scrollView;
@@ -3081,7 +3083,7 @@ TEST(ListView, ManuallyScrollingAwayFromASelectedRowIsNotForciblyUndoneByTheNext
 
     listView->setSelectedIndex(40u);
     listView->paint(ctx);
-    ASSERT_FLOAT_EQ(scrollView->vBar()->value(), 41.0f * listView->rowHeight() - 60.0f) << "test assumption: paint() scrolled to reveal row 40, same as the sibling test above";
+    ASSERT_FLOAT_EQ(scrollView->vBar()->value(), 41.0f * listView->resolvedRowHeight() - 60.0f) << "test assumption: paint() scrolled to reveal row 40, same as the sibling test above";
 
     // Simulates the user dragging the scrollbar thumb back to the top,
     // away from the still-selected row 40 - same handleVBarValueChanged()
@@ -3295,7 +3297,7 @@ public:
 };
 
 void ClickTreeRow(TreeView* treeView, std::size_t visibleIndex, float xOffsetFromLeft, std::uint32_t keyMask) {
-    float clickY = treeView->getClientBounds().top() + (float(visibleIndex) + 0.5f) * treeView->rowHeight();
+    float clickY = treeView->getClientBounds().top() + (float(visibleIndex) + 0.5f) * treeView->resolvedRowHeight();
     float clickX = treeView->getClientBounds().left() + xOffsetFromLeft;
     treeView->onMouseDown(*treeView, Point(clickX, clickY), 0, keyMask);
 }
@@ -3318,11 +3320,11 @@ TEST(TreeView, ContentSizeReflectsOnlyCurrentlyVisibleRows) {
 
     // Collapsed: just the 2 root children.
     Size collapsedSize = treeView->contentSize();
-    EXPECT_FLOAT_EQ(collapsedSize.height, 2.0f * treeView->rowHeight());
+    EXPECT_FLOAT_EQ(collapsedSize.height, 2.0f * treeView->resolvedRowHeight());
 
     treeView->controller().setExpanded({ 0u }, true);
     Size expandedSize = treeView->contentSize();
-    EXPECT_FLOAT_EQ(expandedSize.height, 4.0f * treeView->rowHeight());
+    EXPECT_FLOAT_EQ(expandedSize.height, 4.0f * treeView->resolvedRowHeight());
 
     treeView->destroy();
     delete treeView;
@@ -3552,7 +3554,7 @@ TEST(TreeView, HoverHighlightIsEnabledByDefaultAndTracksMouseMove) {
     auto& model = *new StubTreeRowModel();
     treeView->setModel(&model);
 
-    float row1Y = treeView->getClientBounds().top() + 1.5f * treeView->rowHeight();
+    float row1Y = treeView->getClientBounds().top() + 1.5f * treeView->resolvedRowHeight();
     treeView->onMouseMove(*treeView, Point(50.0f, row1Y), 0, 0);
 
     BLImage image(100, 200, BL_FORMAT_PRGB32);
@@ -3614,9 +3616,9 @@ TEST(TreeView, RectForPathMatchesTheOnScreenRowWithNoScroll) {
     ASSERT_TRUE(rect.has_value());
     Rect clientBounds = treeView->getClientBounds();
     EXPECT_FLOAT_EQ(rect->left(), clientBounds.left());
-    EXPECT_FLOAT_EQ(rect->top(), clientBounds.top() + treeView->rowHeight());
+    EXPECT_FLOAT_EQ(rect->top(), clientBounds.top() + treeView->resolvedRowHeight());
     EXPECT_FLOAT_EQ(rect->width(), clientBounds.width());
-    EXPECT_FLOAT_EQ(rect->height(), treeView->rowHeight());
+    EXPECT_FLOAT_EQ(rect->height(), treeView->resolvedRowHeight());
 
     treeView->destroy();
     delete treeView;
@@ -3629,13 +3631,13 @@ TEST(TreeView, RectForPathAccountsForTheCurrentScrollOffset) {
     treeView->setModel(&model);
     treeView->controller().setExpanded({ 0u }, true);  // visible: {0}, {0,0}, {0,1}, {1}
 
-    treeView->onScrollOffsetChanged(*treeView, Point(0.0f, treeView->rowHeight()));
+    treeView->onScrollOffsetChanged(*treeView, Point(0.0f, treeView->resolvedRowHeight()));
 
     // {0,1} is visible row 2 - content-space Y is 2*rowHeight, minus the
     // 1*rowHeight scroll offset just applied above.
     std::optional<Rect> rect = treeView->rectForPath({ 0u, 1u });
     ASSERT_TRUE(rect.has_value());
-    EXPECT_FLOAT_EQ(rect->top(), treeView->getClientBounds().top() + treeView->rowHeight());
+    EXPECT_FLOAT_EQ(rect->top(), treeView->getClientBounds().top() + treeView->resolvedRowHeight());
 
     treeView->destroy();
     delete treeView;

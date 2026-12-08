@@ -47,7 +47,7 @@ namespace manyrows {
         if (rows == 0) {
             return 0;
         }
-        std::size_t first = std::size_t(std::floor(double(scrollY_) / double(controller().rowHeight())));
+        std::size_t first = std::size_t(std::floor(double(scrollY_) / double(controller().resolvedRowHeight())));
         return first < rows ? first : rows - 1;
     }
 
@@ -56,9 +56,9 @@ namespace manyrows {
         if (rows == 0) {
             return 0;
         }
-        float header = headersVisible() ? controller().headerHeight() : 0.0f;
+        float header = headersVisible() ? controller().resolvedHeaderHeight() : 0.0f;
         double body = double(bounds().height()) - double(header);
-        std::size_t fit = body > 0.0 ? std::size_t(std::ceil(body / double(controller().rowHeight()))) : 0;
+        std::size_t fit = body > 0.0 ? std::size_t(std::ceil(body / double(controller().resolvedRowHeight()))) : 0;
         std::size_t first = firstVisibleRow();
         return first + fit < rows ? fit : rows - first;
     }
@@ -88,11 +88,11 @@ namespace manyrows {
 
     void TimedTableView::placeEditor() {
         float gutter = headersVisible() ? controller().rowHeaderWidth() : 0.0f;
-        float header = headersVisible() ? controller().headerHeight() : 0.0f;
+        float header = headersVisible() ? controller().resolvedHeaderHeight() : 0.0f;
         // Row y in double: a million rows x 22 px is past what a float holds exactly.
         double x = double(gutter) + double(controller().columnOffset(editColumn_)) - double(scrollX_);
-        double y = double(header) + double(editRow_) * double(controller().rowHeight()) - double(scrollY_);
-        editor_->setBounds(Rect(float(x), float(y), controller().columnWidth(editColumn_), controller().rowHeight()));
+        double y = double(header) + double(editRow_) * double(controller().resolvedRowHeight()) - double(scrollY_);
+        editor_->setBounds(Rect(float(x), float(y), controller().columnWidth(editColumn_), controller().resolvedRowHeight()));
     }
 
     void TimedTableView::beginEdit(const std::string* initialText) {
@@ -193,7 +193,7 @@ namespace manyrows {
 
     SyncReturn TimedTableView::handleDoubleClick(View& /*sender*/, const Point& pt, std::uint32_t /*btnMask*/, std::uint32_t /*keyMask*/) {
         float gutter = headersVisible() ? controller().rowHeaderWidth() : 0.0f;
-        float header = headersVisible() ? controller().headerHeight() : 0.0f;
+        float header = headersVisible() ? controller().resolvedHeaderHeight() : 0.0f;
         if (!editing_ && hasActiveCell() && pt.x >= gutter && pt.y >= header) {
             beginEdit();
             return SyncReturn::Handled;

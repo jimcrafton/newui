@@ -4,6 +4,7 @@
 #include "newui/bundle.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <filesystem>
 #include <unordered_map>
@@ -218,6 +219,113 @@ std::size_t FontManager::addFontDirectory(const std::string& directory) {
         }
     }
     return added;
+}
+
+namespace {
+
+struct UiFontBase {
+    bool read = false;
+    std::string name;
+    float size = 12.0f;
+    float scale = 1.0f;
+    float controlHeights[3] = {0.0f, 0.0f, 0.0f};   // uiControlHeight() per Regular / Small / Mini; 0 until asked
+
+    void forgetHeights() {
+        for (float& height : controlHeights) {
+            height = 0.0f;
+        }
+    }
+};
+
+UiFontBase& uiFontBase() {
+    static UiFontBase base;
+    return base;
+}
+
+// The system message font is read once (SystemParametersInfo is not free and uiFont() runs on every paint);
+// refreshSystemUiFont() reads it again when Windows says it changed.
+void readSystemUiFont(UiFontBase& base) {
+    const Font system = FontManager::getSystemFont(SystemUIFont::Message);
+    base.name = system.name().empty() ? std::string("Segoe UI") : system.name();
+    base.size = system.size() > 0.0f ? system.size() : 12.0f;
+    base.read = true;
+    base.forgetHeights();
+}
+
+const UiFontBase& currentUiFontBase() {
+    UiFontBase& base = uiFontBase();
+    if (!base.read) {
+        readSystemUiFont(base);
+    }
+    return base;
+}
+
+}
+
+float FontManager::uiScale() {
+    return uiFontBase().scale;
+}
+
+void FontManager::setUiScale(float scale) {
+    const float clamped = std::clamp(scale, 0.5f, 3.0f);
+    if (clamped == uiFontBase().scale) {
+        return;
+    }
+    uiFontBase().scale = clamped;
+    uiFontBase().forgetHeights();
+    instance().notifyUiFontChanged();
+}
+
+float FontManager::uiControlHeight(ControlSize size) {
+    currentUiFontBase();
+    const std::size_t slot = size == ControlSize::Small ? 1 : (size == ControlSize::Mini ? 2 : 0);
+    float& height = uiFontBase().controlHeights[slot];
+    if (height <= 0.0f) {
+        const ControlSize resolved = slot == 1 ? ControlSize::Small : (slot == 2 ? ControlSize::Mini : ControlSize::Regular);
+        height = uiFont(resolved).controlHeight(resolved);
+    }
+    return height;
+}
+
+float FontManager::uiFontSize(ControlSize size) {
+    const UiFontBase& base = currentUiFontBase();
+    float factor = 1.0f;
+    if (size == ControlSize::Small) {
+        factor = 11.0f / 12.0f;
+    } else if (size == ControlSize::Mini) {
+        factor = 10.0f / 12.0f;
+    }
+    return std::max(kMinimumUiTextSize, std::round(base.size * base.scale * factor));
+}
+
+Font FontManager::uiFont(ControlSize size, bool bold) {
+    Font font(currentUiFontBase().name, uiFontSize(size));
+    font.setBold(bold);
+    return font;
+}
+
+Font FontManager::resolveAutomatic(const Font& automatic, ControlSize size) {
+    const float relative = automatic.size() > 0.0f ? automatic.size() : kUiReferenceSize;
+    Font font(currentUiFontBase().name, std::max(kMinimumUiTextSize, std::round(uiFontSize(size) * relative / kUiReferenceSize)));
+    font.setBold(automatic.bold());
+    font.setItalic(automatic.italic());
+    font.setUnderlined(automatic.underlined());
+    font.setStrikeThrough(automatic.strikeThrough());
+    return font;
+}
+
+void FontManager::refreshSystemUiFont() {
+    UiFontBase& base = uiFontBase();
+    if (!base.read) {
+        readSystemUiFont(base);
+        return;
+    }
+    const std::string name = base.name;
+    const float size = base.size;
+    readSystemUiFont(base);
+    if (base.name != name || base.size != size) {
+        instance().notifyUiFontChanged();
+    }
 }
 
 Font FontManager::monospaceFont(float size) {
