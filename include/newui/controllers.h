@@ -33,8 +33,10 @@ namespace newui {
     // case: a widget (e.g. a future ListView/TreeView) or a whole screen
     // whose content is driven by real data.
     //
-    // A data-driven Control is expected to *own a Controller as a member*
-    // (composition), not inherit from it - keeps the View-hierarchy class
+    // A data-driven Control is expected to *have a Controller* (composition),
+    // not inherit from it: it owns it as a component through its
+    // setController() (TextField, ListView, ...), never by value or in a
+    // smart pointer, and keeps a plain pointer - keeps the View-hierarchy class
     // (presentation) and the Controller (data mediation) as separate
     // collaborators rather than one class doing both jobs. ViewController
     // is the one place this codebase does inherit from Controller directly:

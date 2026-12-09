@@ -635,7 +635,13 @@ namespace newui {
 
 		HKL keyboardLayout = GetKeyboardLayout(GetWindowThreadProcessId(hwnd, NULL));
 
-		ToAsciiEx(outInfo.VKeyCode, outInfo.scanCode, &keyState[0], &outInfo.character, 1, keyboardLayout);
+		// Looking a key up changes the thread's keyboard state that TranslateMessage composes from: ToAsciiEx (and ToUnicodeEx without
+		// flag 0x4) ate dead keys, and any lookup while Alt is held breaks Alt+number pad codes (Alt+0176 typed a wrong character).
+		if (GetKeyState(VK_MENU) >= 0) {
+			wchar_t typed[4] = {};
+			const int count = ToUnicodeEx(static_cast<UINT>(outInfo.VKeyCode), static_cast<UINT>(outInfo.scanCode), &keyState[0], typed, 4, 0x4, keyboardLayout);
+			outInfo.character = count > 0 ? static_cast<WORD>(typed[0]) : 0;
+		}
 		// GetKeyState, not GetAsyncKeyState: this is the modifier state as of the message being handled. The async
 		// (live) state is already wrong when keys are injected in one quick batch (SendInput: Ctrl down, Z down,
 		// Z up, Ctrl up) because Ctrl has been released again by the time the Z message is processed.

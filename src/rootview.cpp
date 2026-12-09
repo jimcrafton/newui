@@ -1644,7 +1644,16 @@ namespace newui {
 						//eventType = Control::KEYBOARD_PRESSED;
 						eventType = keKeyPress;
 						keyCharVal = (int)wParam;
-						if (isgraph(keyCharVal)) {
+						// The window class is ANSI, so a character outside ASCII arrives as a byte of the ANSI code page, not as its
+						// UTF-16 value (0x80 is the euro sign in code page 1252, not U+0080).
+						if (keyCharVal >= 0x80 && keyCharVal <= 0xFF && !::IsWindowUnicode(viewHwnd_)) {
+							const char byte = static_cast<char>(keyCharVal);
+							wchar_t wide = 0;
+							if (::MultiByteToWideChar(CP_ACP, 0, &byte, 1, &wide, 1) == 1) {
+								keyCharVal = wide;
+							}
+						}
+						if (keyCharVal < 0x80 && isgraph(keyCharVal)) {
 							keyData.VKeyCode = translateCharToVKCode(keyCharVal);
 						}
 					}
