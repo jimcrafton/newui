@@ -3,6 +3,7 @@
 #include "newui/frame.h"
 #include "newui/keyboard_constants.h"
 #include "newui/rootview.h"
+#include "newui/toolframe.h"
 #include "newui/uiinputmanager.h"
 
 #include <gtest/gtest.h>
@@ -33,7 +34,7 @@ namespace {
 
         void SetUp() override {
             input.setContextParent(newui::ActionContext("hotkeyCanvas"), newui::ActionContext::global());
-            asking = input.activeContexts.add([this](newui::UIInputManager&, HWND, std::vector<newui::ActionContext>& contexts) {
+            asking = input.activeContexts.add([this](newui::UIInputManager&, const newui::View*, std::vector<newui::ActionContext>& contexts) {
                 contexts = active;
                 return newui::SyncReturn(newui::SyncReturn::Handled);
             });
@@ -90,8 +91,9 @@ namespace {
             ASSERT_TRUE(second->initialize());
         }
 
-        static HWND windowOf(newui::Frame& frame) {
-            return frame.rootView().windowHandle();
+        // The view a key sent to the frame's window goes to.
+        static const newui::View* rootOf(newui::Frame& frame) {
+            return &frame.rootView();
         }
     };
 
@@ -192,27 +194,28 @@ TEST_F(HotkeyWindowsTest, eachWindowsActionRunsOnlyForKeysSentToThatWindow) {
     const newui::ActionBinding f9{newui::ActionContext::global(), newui::vkF9, 0};
     add(f9, &first->rootView());
     add(f9, &second->rootView());
-    EXPECT_TRUE(input.routeHotkeyDown(windowOf(*second), 0, key(newui::vkF9)));
+    EXPECT_TRUE(input.routeHotkeyDown(rootOf(*second), 0, key(newui::vkF9)));
     EXPECT_EQ(performed, std::vector<int>{1});
-    EXPECT_TRUE(input.routeHotkeyDown(windowOf(*first), 0, key(newui::vkF9)));
+    EXPECT_TRUE(input.routeHotkeyDown(rootOf(*first), 0, key(newui::vkF9)));
     EXPECT_EQ(performed, (std::vector<int>{1, 0}));
     EXPECT_FALSE(input.routeHotkeyDown(nullptr, 0, key(newui::vkF9))) << "a key sent to no window reaches no scoped Action";
 }
 
 TEST_F(HotkeyWindowsTest, aWindowTheScopesFrameOwnsCountsAsItsWindow) {
-    HWND owned = ::CreateWindowExW(0, L"STATIC", L"owned", WS_POPUP, 0, 0, 10, 10, first->frameHandle(), nullptr, nullptr, nullptr);
-    ASSERT_NE(owned, nullptr);
-    EXPECT_TRUE(newui::UIInputManager::inWindowOf(owned, first->rootView()));
-    EXPECT_FALSE(newui::UIInputManager::inWindowOf(owned, second->rootView()));
-    EXPECT_TRUE(newui::UIInputManager::inWindowOf(first->frameHandle(), first->rootView()));
+    newui::ToolFrame* tool = first->createOwned<newui::ToolFrame>();
+    ASSERT_TRUE(tool->initialize(first->frameHandle()));
+    EXPECT_TRUE(newui::UIInputManager::inWindowOf(&tool->rootView(), first->rootView()));
+    EXPECT_FALSE(newui::UIInputManager::inWindowOf(&tool->rootView(), second->rootView()));
+    EXPECT_FALSE(newui::UIInputManager::inWindowOf(&first->rootView(), tool->rootView())) << "the owner is not in the tool's window";
     EXPECT_FALSE(newui::UIInputManager::inWindowOf(nullptr, first->rootView()));
-    ::DestroyWindow(owned);
+    newui::SubView loose;
+    EXPECT_FALSE(newui::UIInputManager::inWindowOf(&loose, first->rootView())) << "a view in no window";
 }
 
 TEST_F(HotkeyWindowsTest, eachListenerAnswersOnlyForItsOwnWindow) {
     auto answerFor = [this](newui::Frame& frame, std::vector<newui::ActionContext> contexts) {
-        return input.activeContexts.add([&frame, contexts](newui::UIInputManager&, HWND window, std::vector<newui::ActionContext>& out) {
-            if (!newui::UIInputManager::inWindowOf(window, frame.rootView())) {
+        return input.activeContexts.add([&frame, contexts](newui::UIInputManager&, const newui::View* target, std::vector<newui::ActionContext>& out) {
+            if (!newui::UIInputManager::inWindowOf(target, frame.rootView())) {
                 return newui::SyncReturn(newui::SyncReturn::Ignored);
             }
             out = contexts;
@@ -222,20 +225,20 @@ TEST_F(HotkeyWindowsTest, eachListenerAnswersOnlyForItsOwnWindow) {
     newui::ScopedConnection firstAnswers = answerFor(*first, {});
     newui::ScopedConnection secondAnswers = answerFor(*second, {newui::ActionContext("hotkeyCanvas")});
     add(newui::ActionBinding{newui::ActionContext("hotkeyCanvas"), newui::vkF9, 0});
-    EXPECT_FALSE(input.routeHotkeyDown(windowOf(*first), 0, key(newui::vkF9))) << "the first window, registered first, has no canvas context";
-    EXPECT_TRUE(input.routeHotkeyDown(windowOf(*second), 0, key(newui::vkF9)));
+    EXPECT_FALSE(input.routeHotkeyDown(rootOf(*first), 0, key(newui::vkF9))) << "the first window, registered first, has no canvas context";
+    EXPECT_TRUE(input.routeHotkeyDown(rootOf(*second), 0, key(newui::vkF9)));
     EXPECT_EQ(performed, std::vector<int>{0});
 }
 
 TEST_F(HotkeyWindowsTest, aKeySequenceStartedInOneWindowIsNotCompletedInAnother) {
     add(newui::ActionBinding{newui::ActionContext::global(), newui::vkLetterK, newui::kmCtrl, newui::vkLetterC, newui::kmCtrl});
-    EXPECT_TRUE(input.routeHotkeyDown(windowOf(*first), newui::kmCtrl, key(newui::vkLetterK)));
+    EXPECT_TRUE(input.routeHotkeyDown(rootOf(*first), newui::kmCtrl, key(newui::vkLetterK)));
     EXPECT_TRUE(input.waitingForSecondKey());
-    EXPECT_FALSE(input.routeHotkeyDown(windowOf(*second), newui::kmCtrl, key(newui::vkLetterC))) << "it ends the wait and goes on as an ordinary key";
+    EXPECT_FALSE(input.routeHotkeyDown(rootOf(*second), newui::kmCtrl, key(newui::vkLetterC))) << "it ends the wait and goes on as an ordinary key";
     EXPECT_FALSE(input.waitingForSecondKey());
     EXPECT_TRUE(performed.empty());
     EXPECT_EQ(waitEvents, (std::vector<bool>{true, false}));
-    EXPECT_TRUE(input.routeHotkeyDown(windowOf(*first), newui::kmCtrl, key(newui::vkLetterK)));
-    EXPECT_TRUE(input.routeHotkeyDown(windowOf(*first), newui::kmCtrl, key(newui::vkLetterC)));
+    EXPECT_TRUE(input.routeHotkeyDown(rootOf(*first), newui::kmCtrl, key(newui::vkLetterK)));
+    EXPECT_TRUE(input.routeHotkeyDown(rootOf(*first), newui::kmCtrl, key(newui::vkLetterC)));
     EXPECT_EQ(performed, std::vector<int>{0}) << "within one window it still completes";
 }

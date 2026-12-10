@@ -186,7 +186,7 @@ loop turn.
 | `connect(delegate, fn)`, inside a component | a subscription that ends when the component starts being freed |
 | `Connections` | the same for several subscriptions held by a non-component |
 | `ScopedConnection` | one subscription that ends with the variable holding it |
-| `Callback<R(Args...)>` ([callback.h](include/newui/callback.h)) | one listener that returns a value, unset once its owner goes |
+| a query `Delegate` (the result is its last parameter, a reference) | asking for a value: the caller fills in the fallback and calls `syncCallFirst`; the first listener that returns Handled answers |
 | `connect(other.onFreeing(), fn)` | being told that another component is going, while it is still whole |
 | `other.onFreeing().add(fn)` | the same for a holder that is not a component; remove the listener if the holder goes first |
 

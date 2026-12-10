@@ -206,7 +206,11 @@ namespace newui {
 
 							keyData.VKeyCode = translateVirtualKey(msg.wParam, 0);
 
-							if (UIInputManager::instance().routeHotkeyDown(msg.hwnd, keyMask, static_cast<std::uint32_t>(keyData.VKeyCode))) {
+							RootView* target = nullptr;
+							for (HWND window = msg.hwnd; window != nullptr && target == nullptr; window = ::GetParent(window)) {
+								target = RootView::fromWindow(window);   // a native control's key belongs to the root view it sits in
+							}
+							if (UIInputManager::instance().routeHotkeyDown(target, keyMask, static_cast<std::uint32_t>(keyData.VKeyCode))) {
 								doTranslateAndDispatch = false;
 							}
 						}

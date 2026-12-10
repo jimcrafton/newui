@@ -130,22 +130,29 @@ namespace newui {
     }
 
     namespace {
-        HWND topLevelOf(HWND window) {
-            if (window == nullptr) {
+        // The top-level window a view is in; null for a view in no window.
+        HWND topLevelOf(const View* view) {
+            if (view == nullptr) {
                 return nullptr;
             }
-            HWND top = ::GetAncestor(window, GA_ROOT);
-            return top != nullptr ? top : window;
+            const RootView* root = dynamic_cast<const RootView*>(view);
+            if (root == nullptr) {
+                root = view->rootView();
+            }
+            if (root == nullptr || root->windowHandle() == nullptr) {
+                return nullptr;
+            }
+            HWND top = ::GetAncestor(root->windowHandle(), GA_ROOT);
+            return top != nullptr ? top : root->windowHandle();
         }
     }
 
-    bool UIInputManager::inWindowOf(HWND window, const View& scope) {
-        const RootView* root = scope.rootView();
-        if (window == nullptr || root == nullptr || root->windowHandle() == nullptr) {
+    bool UIInputManager::inWindowOf(const View* target, const View& scope) {
+        const HWND scopeTop = topLevelOf(&scope);
+        if (scopeTop == nullptr) {
             return false;
         }
-        const HWND scopeTop = topLevelOf(root->windowHandle());
-        for (HWND top = topLevelOf(window); top != nullptr; top = ::GetWindow(top, GW_OWNER)) {
+        for (HWND top = topLevelOf(target); top != nullptr; top = ::GetWindow(top, GW_OWNER)) {
             if (top == scopeTop) {
                 return true;
             }
@@ -168,11 +175,11 @@ namespace newui {
         return waitingForSecondKey_;
     }
 
-    bool UIInputManager::routeHotkeyDown(HWND window, std::uint32_t keyMask, std::uint32_t VKeyCode) {
+    bool UIInputManager::routeHotkeyDown(const View* target, std::uint32_t keyMask, std::uint32_t VKeyCode) {
         std::vector<ActionContext> active;
-        activeContexts.syncCallFirst(*this, window, active);
+        activeContexts.syncCallFirst(*this, target, active);
         const bool modifierOnly = VKeyCode == vkCtrl || VKeyCode == vkShift || VKeyCode == vkAlt;
-        const HWND top = topLevelOf(window);
+        const HWND top = topLevelOf(target);
 
         Action* toPerform = nullptr;
         bool used = false;
@@ -187,7 +194,7 @@ namespace newui {
             std::vector<Action*> candidates;
             candidates.reserve(actions_.size());
             for (const RegisteredAction& registered : actions_) {
-                if (registered.scope == nullptr || inWindowOf(window, *registered.scope)) {
+                if (registered.scope == nullptr || inWindowOf(target, *registered.scope)) {
                     candidates.push_back(registered.action);
                 }
             }

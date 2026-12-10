@@ -275,36 +275,38 @@ namespace newui {
         bool routeDialogKeyDown(RootView& root, std::uint32_t keyMask, int keyCharVal, int repeatCount, std::uint32_t VKeyCode) const;
 
         // Hotkeys. A registered Action's bindings (Action::bindings()) are matched against every key-down RunLoop::run()
-        // takes, before any view sees it. An Action with a scope matches only keys sent to the scope's windows (see
-        // inWindowOf), so two windows of one app keep their hotkeys apart; one without a scope matches keys sent to any
-        // window. Not owned: whoever owns the Action (and the scope) unregisters it before it goes. Registering again
-        // changes the scope; unregistering one that is not registered (or nullptr) does nothing.
+        // takes, before any view sees it. An Action with a scope matches only keys sent to the scope's window (see
+        // inWindowOf), so two windows of one app keep their hotkeys apart; one without a scope matches keys sent anywhere.
+        // Not owned: whoever owns the Action (and the scope) unregisters it before it goes. Registering again changes the
+        // scope; unregistering one that is not registered (or nullptr) does nothing.
         void registerAction(Action* action, const View* scope = nullptr);
         void unregisterAction(Action* action);
         bool isRegistered(const Action* action) const;
 
-        // True when window (one a key was sent to) is scope's window or another window of the same top-level window:
-        // its frame, or a window the frame owns (a floating panel, a popup). False for a null window.
-        static bool inWindowOf(HWND window, const View& scope);
+        // True when target (the view a key was sent to) is in scope's window: the same top-level window, or a window it
+        // owns (a floating panel, a popup). False for a null target or a view in no window.
+        static bool inWindowOf(const View* target, const View& scope);
 
         // The context hierarchy (trace -> canvas -> global) the bindings are matched in; a copy of it.
         ActionContextTree contexts() const;
         void setContextParent(const ActionContext& child, const ActionContext& parent);
 
-        // Asked on every key-down, with the window the key was sent to, for the contexts that are active there now (the
-        // most specific ones; their ancestors count too). A listener answers (returns Handled) only for its own windows
-        // (inWindowOf) and ignores the others; with no answer, only global bindings match.
-        Delegate<UIInputManager, HWND, std::vector<ActionContext>&> activeContexts;
+        // Asked on every key-down, with the view the key was sent to (null when it went to no newui window), for the
+        // contexts that are active there now (the most specific ones; their ancestors count too). A listener answers
+        // (returns Handled) only for its own window (inWindowOf) and ignores the others; with no answer, only global
+        // bindings match.
+        Delegate<UIInputManager, const View*, std::vector<ActionContext>&> activeContexts;
         // The first key of a key sequence was taken (waiting true, with that key and its mask), or the wait for the
         // second key ended (waiting false); an app shows "Ctrl+K, ..." while it waits.
         Delegate<UIInputManager, bool, std::uint32_t, std::uint32_t> onWaitingForSecondKey;
 
-        // One key-down sent to window (keyMask: kmShift/kmCtrl/kmAlt). Runs the Action bound to it in the active
-        // contexts, starts a key sequence, or ends the wait for a second key; true when the key was used and must go no
-        // further. While waiting, every key but a lone modifier ends the wait and is used, whether or not it completed a
-        // sequence (so Escape cancels); a key sent to another top-level window ends the wait and is then routed as usual.
-        // A key combination binding that matches wins over a key sequence that starts with it.
-        bool routeHotkeyDown(HWND window, std::uint32_t keyMask, std::uint32_t VKeyCode);
+        // One key-down sent to target (the root view of the window that got it; null for none; keyMask: kmShift/kmCtrl/
+        // kmAlt). Runs the Action bound to it in the active contexts, starts a key sequence, or ends the wait for a second
+        // key; true when the key was used and must go no further. While waiting, every key but a lone modifier ends the
+        // wait and is used, whether or not it completed a sequence (so Escape cancels); a key sent to another top-level
+        // window ends the wait and is then routed as usual. A key combination binding that matches wins over a key
+        // sequence that starts with it.
+        bool routeHotkeyDown(const View* target, std::uint32_t keyMask, std::uint32_t VKeyCode);
         // A key sequence's first key was taken and the second has not come yet.
         bool waitingForSecondKey() const;
 
