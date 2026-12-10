@@ -1,0 +1,241 @@
+#include "newui/action.h"
+#include "newui/actioncontext.h"
+#include "newui/frame.h"
+#include "newui/keyboard_constants.h"
+#include "newui/rootview.h"
+#include "newui/uiinputmanager.h"
+
+#include <gtest/gtest.h>
+
+#include "testowner.h"
+
+#include <atomic>
+#include <deque>
+#include <thread>
+#include <vector>
+
+namespace {
+
+    constexpr std::uint32_t key(newui::VirtualKeyCode code) {
+        return static_cast<std::uint32_t>(code);
+    }
+
+    // The manager is the process's: every action a test registers is unregistered again, and a wait for a second key is ended.
+    class HotkeyTest : public ::testing::Test {
+    protected:
+        newui::UIInputManager& input = newui::UIInputManager::instance();
+        std::deque<newui::Action> actions;
+        std::vector<int> performed;
+        std::vector<newui::ActionContext> active;
+        std::vector<bool> waitEvents;
+        newui::ScopedConnection asking;
+        newui::ScopedConnection waiting;
+
+        void SetUp() override {
+            input.setContextParent(newui::ActionContext("hotkeyCanvas"), newui::ActionContext::global());
+            asking = input.activeContexts.add([this](newui::UIInputManager&, HWND, std::vector<newui::ActionContext>& contexts) {
+                contexts = active;
+                return newui::SyncReturn(newui::SyncReturn::Handled);
+            });
+            waiting = input.onWaitingForSecondKey.add([this](newui::UIInputManager&, bool started, std::uint32_t, std::uint32_t) {
+                waitEvents.push_back(started);
+                return newui::SyncReturn(newui::SyncReturn::Handled);
+            });
+        }
+
+        void TearDown() override {
+            if (input.waitingForSecondKey()) {
+                input.routeHotkeyDown(nullptr, 0, key(newui::vkEscape));
+            }
+            for (newui::Action& action : actions) {
+                input.unregisterAction(&action);
+            }
+        }
+
+        newui::Action& add(const newui::ActionBinding& binding, const newui::View* scope = nullptr) {
+            newui::Action& action = actions.emplace_back("hotkey test");
+            action.addBinding(binding);
+            const int index = int(actions.size()) - 1;
+            action.onActionPerformed.add([this, index](newui::Action&) {
+                performed.push_back(index);
+                return newui::SyncReturn(newui::SyncReturn::Handled);
+            });
+            input.registerAction(&action, scope);
+            return action;
+        }
+
+        newui::Action& addGlobal(newui::VirtualKeyCode code, std::uint32_t mask = newui::kmUndefined) {
+            return add(newui::ActionBinding{newui::ActionContext::global(), code, mask});
+        }
+
+        // A key that goes to no window: only Actions without a scope see it.
+        bool route(std::uint32_t mask, std::uint32_t vk) {
+            return input.routeHotkeyDown(nullptr, mask, vk);
+        }
+    };
+
+    // Two real top-level windows, the way an app with two workspace windows has them.
+    class HotkeyWindowsTest : public HotkeyTest {
+    protected:
+        TestOwner owner;
+        newui::Frame* first = nullptr;
+        newui::Frame* second = nullptr;
+
+        void SetUp() override {
+            HotkeyTest::SetUp();
+            asking.disconnect();
+            first = owner.make<newui::Frame>();
+            second = owner.make<newui::Frame>();
+            ASSERT_TRUE(first->initialize());
+            ASSERT_TRUE(second->initialize());
+        }
+
+        static HWND windowOf(newui::Frame& frame) {
+            return frame.rootView().windowHandle();
+        }
+    };
+
+}
+
+TEST_F(HotkeyTest, aRegisteredHotkeyRunsItsActionAndTheKeyIsUsed) {
+    addGlobal(newui::vkF9, newui::kmCtrl);
+    EXPECT_TRUE(route(newui::kmCtrl, key(newui::vkF9)));
+    EXPECT_EQ(performed, std::vector<int>{0});
+    EXPECT_FALSE(route(newui::kmUndefined, key(newui::vkF9))) << "another mask is another key";
+    EXPECT_EQ(performed.size(), 1u);
+}
+
+TEST_F(HotkeyTest, registeringTwiceRunsOnceAndAnUnregisteredActionNoLongerRuns) {
+    newui::Action& action = addGlobal(newui::vkF9);
+    input.registerAction(&action);
+    route(0, key(newui::vkF9));
+    EXPECT_EQ(performed.size(), 1u);
+    input.unregisterAction(&action);
+    EXPECT_FALSE(input.isRegistered(&action));
+    EXPECT_FALSE(route(0, key(newui::vkF9)));
+    EXPECT_EQ(performed.size(), 1u);
+}
+
+TEST_F(HotkeyTest, aContextBindingRunsOnlyWhileTheQueryNamesItsContext) {
+    add(newui::ActionBinding{newui::ActionContext("hotkeyCanvas"), newui::vkF9, 0});
+    EXPECT_FALSE(route(0, key(newui::vkF9)));
+    active = {newui::ActionContext("hotkeyCanvas")};
+    EXPECT_TRUE(route(0, key(newui::vkF9)));
+    EXPECT_EQ(performed.size(), 1u);
+    EXPECT_TRUE(input.contexts().inherits(newui::ActionContext("hotkeyCanvas"), newui::ActionContext::global()));
+}
+
+TEST_F(HotkeyTest, aKeySequenceWaitsForItsSecondKeyAndSaysSo) {
+    add(newui::ActionBinding{newui::ActionContext::global(), newui::vkLetterK, newui::kmCtrl, newui::vkLetterC, newui::kmCtrl});
+    EXPECT_TRUE(route(newui::kmCtrl, key(newui::vkLetterK)));
+    EXPECT_TRUE(input.waitingForSecondKey());
+    EXPECT_TRUE(performed.empty());
+    EXPECT_TRUE(route(newui::kmCtrl, key(newui::vkCtrl))) << "a modifier alone keeps waiting";
+    EXPECT_TRUE(input.waitingForSecondKey());
+    EXPECT_TRUE(route(newui::kmCtrl, key(newui::vkLetterC)));
+    EXPECT_FALSE(input.waitingForSecondKey());
+    EXPECT_EQ(performed, std::vector<int>{0});
+    EXPECT_EQ(waitEvents, (std::vector<bool>{true, false}));
+}
+
+TEST_F(HotkeyTest, anyOtherKeyEndsTheWaitAndIsUsedWithoutRunningAnything) {
+    add(newui::ActionBinding{newui::ActionContext::global(), newui::vkLetterK, newui::kmCtrl, newui::vkLetterC, newui::kmCtrl});
+    route(newui::kmCtrl, key(newui::vkLetterK));
+    EXPECT_TRUE(route(0, key(newui::vkEscape)));
+    EXPECT_FALSE(input.waitingForSecondKey());
+    EXPECT_TRUE(performed.empty());
+    EXPECT_EQ(waitEvents, (std::vector<bool>{true, false}));
+}
+
+TEST_F(HotkeyTest, aKeyCombinationBindingWinsOverAKeySequenceThatStartsWithIt) {
+    add(newui::ActionBinding{newui::ActionContext::global(), newui::vkLetterK, newui::kmCtrl, newui::vkLetterC, newui::kmCtrl});
+    addGlobal(newui::vkLetterK, newui::kmCtrl);
+    EXPECT_TRUE(route(newui::kmCtrl, key(newui::vkLetterK)));
+    EXPECT_FALSE(input.waitingForSecondKey());
+    EXPECT_EQ(performed, std::vector<int>{1});
+}
+
+TEST_F(HotkeyTest, anActionMayRegisterAnotherWhileItRuns) {
+    newui::Action& first = addGlobal(newui::vkF9);
+    newui::Action& second = actions.emplace_back("added by the first");
+    first.onActionPerformed.add([this, &second](newui::Action&) {
+        input.registerAction(&second);
+        return newui::SyncReturn(newui::SyncReturn::Handled);
+    });
+    route(0, key(newui::vkF9));
+    EXPECT_TRUE(input.isRegistered(&second));
+}
+
+TEST_F(HotkeyTest, actionsRegisteredFromAnotherThreadWhileKeysAreRoutedAreSafe) {
+    addGlobal(newui::vkF9);
+    std::deque<newui::Action> others(50);
+    std::atomic<bool> stop{false};
+    std::thread registering([this, &others, &stop]() {
+        while (!stop) {
+            for (newui::Action& other : others) {
+                input.registerAction(&other);
+            }
+            for (newui::Action& other : others) {
+                input.unregisterAction(&other);
+            }
+        }
+    });
+    for (int i = 0; i < 2000; ++i) {
+        route(0, key(newui::vkF9));
+    }
+    stop = true;
+    registering.join();
+    EXPECT_EQ(performed.size(), 2000u);
+}
+
+TEST_F(HotkeyWindowsTest, eachWindowsActionRunsOnlyForKeysSentToThatWindow) {
+    const newui::ActionBinding f9{newui::ActionContext::global(), newui::vkF9, 0};
+    add(f9, &first->rootView());
+    add(f9, &second->rootView());
+    EXPECT_TRUE(input.routeHotkeyDown(windowOf(*second), 0, key(newui::vkF9)));
+    EXPECT_EQ(performed, std::vector<int>{1});
+    EXPECT_TRUE(input.routeHotkeyDown(windowOf(*first), 0, key(newui::vkF9)));
+    EXPECT_EQ(performed, (std::vector<int>{1, 0}));
+    EXPECT_FALSE(input.routeHotkeyDown(nullptr, 0, key(newui::vkF9))) << "a key sent to no window reaches no scoped Action";
+}
+
+TEST_F(HotkeyWindowsTest, aWindowTheScopesFrameOwnsCountsAsItsWindow) {
+    HWND owned = ::CreateWindowExW(0, L"STATIC", L"owned", WS_POPUP, 0, 0, 10, 10, first->frameHandle(), nullptr, nullptr, nullptr);
+    ASSERT_NE(owned, nullptr);
+    EXPECT_TRUE(newui::UIInputManager::inWindowOf(owned, first->rootView()));
+    EXPECT_FALSE(newui::UIInputManager::inWindowOf(owned, second->rootView()));
+    EXPECT_TRUE(newui::UIInputManager::inWindowOf(first->frameHandle(), first->rootView()));
+    EXPECT_FALSE(newui::UIInputManager::inWindowOf(nullptr, first->rootView()));
+    ::DestroyWindow(owned);
+}
+
+TEST_F(HotkeyWindowsTest, eachListenerAnswersOnlyForItsOwnWindow) {
+    auto answerFor = [this](newui::Frame& frame, std::vector<newui::ActionContext> contexts) {
+        return input.activeContexts.add([&frame, contexts](newui::UIInputManager&, HWND window, std::vector<newui::ActionContext>& out) {
+            if (!newui::UIInputManager::inWindowOf(window, frame.rootView())) {
+                return newui::SyncReturn(newui::SyncReturn::Ignored);
+            }
+            out = contexts;
+            return newui::SyncReturn(newui::SyncReturn::Handled);
+        });
+    };
+    newui::ScopedConnection firstAnswers = answerFor(*first, {});
+    newui::ScopedConnection secondAnswers = answerFor(*second, {newui::ActionContext("hotkeyCanvas")});
+    add(newui::ActionBinding{newui::ActionContext("hotkeyCanvas"), newui::vkF9, 0});
+    EXPECT_FALSE(input.routeHotkeyDown(windowOf(*first), 0, key(newui::vkF9))) << "the first window, registered first, has no canvas context";
+    EXPECT_TRUE(input.routeHotkeyDown(windowOf(*second), 0, key(newui::vkF9)));
+    EXPECT_EQ(performed, std::vector<int>{0});
+}
+
+TEST_F(HotkeyWindowsTest, aKeySequenceStartedInOneWindowIsNotCompletedInAnother) {
+    add(newui::ActionBinding{newui::ActionContext::global(), newui::vkLetterK, newui::kmCtrl, newui::vkLetterC, newui::kmCtrl});
+    EXPECT_TRUE(input.routeHotkeyDown(windowOf(*first), newui::kmCtrl, key(newui::vkLetterK)));
+    EXPECT_TRUE(input.waitingForSecondKey());
+    EXPECT_FALSE(input.routeHotkeyDown(windowOf(*second), newui::kmCtrl, key(newui::vkLetterC))) << "it ends the wait and goes on as an ordinary key";
+    EXPECT_FALSE(input.waitingForSecondKey());
+    EXPECT_TRUE(performed.empty());
+    EXPECT_EQ(waitEvents, (std::vector<bool>{true, false}));
+    EXPECT_TRUE(input.routeHotkeyDown(windowOf(*first), newui::kmCtrl, key(newui::vkLetterK)));
+    EXPECT_TRUE(input.routeHotkeyDown(windowOf(*first), newui::kmCtrl, key(newui::vkLetterC)));
+    EXPECT_EQ(performed, std::vector<int>{0}) << "within one window it still completes";
+}
