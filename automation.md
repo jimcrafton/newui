@@ -31,7 +31,7 @@ framework itself, and a toolkit without them cannot be tested this way.
 | **Native popup menus answered off the UI thread** (`popupMenu`) | The items of an open menu while its modal loop is running, so a driver can choose them. |
 | **The run loop** (`idle`) | "The UI has nothing pending": the driver waits on this instead of sleeping after every input. |
 | **Framework-side rendering** (`RootView` painted by Blend2D into a bitmap, `screenshot`) | A picture of exactly what the app draws, which cannot be covered by another window. |
-| **The framework's own input path** (Win32 messages through `RootView`, key state read with `GetKeyState` in `src/utils.cpp`) | Real `SendInput` events reach the app like a person's would, including Ctrl/Shift chords injected in one batch. |
+| **The framework's own input path** (Win32 messages through `RootView`, key state read with `GetKeyState` in `src/utils.cpp`) | Real `SendInput` events reach the app like a person's would, including Ctrl/Shift key combinations injected in one batch. |
 
 A command the server does not have (see "Adding a command to the server") is a change to newui, not to the driver. A
 custom control shows up only through what it reflects, so give it reflected properties or a command.
@@ -508,7 +508,7 @@ int main(int argc, char** argv) {
 `tools/guitest/newui_guitest/app.py` is the full version of the sample: an `App` class with typed wrappers for every query
 command, tree rows, scrollbars, segments, native menus (`open_menu` / `choose_menu` / `close_menu`), native file dialogs,
 `drag`, `wheel`, `key`, `reveal`, `screenshot` (with a BMP reader), the user-input guard and the covered-point check.
-`tools/guitest/tests/test_pure.py` tests the parts that need no desktop (key chords, the BMP reader, the Win32 struct
+`tools/guitest/tests/test_pure.py` tests the parts that need no desktop (key combinations, the BMP reader, the Win32 struct
 layouts). `demos/sketch/tests/gui/test_sketch_gui.py` shows it used on a real app (16 tests, `unittest`, one app per test).
 The driver is also described in the skill that ships with it (see the next section).
 
@@ -574,8 +574,8 @@ only its reflected properties. Name the views and add reflected properties (or a
   part clipped away. A click on the clipped edge, or below the parent's visible area, silently does nothing (or hits the
   neighbour). Scroll the parent until the control is fully inside its visible rectangle (`scrollInfo` / the mouse wheel)
   before clicking. A toggle button that is half-clipped looks "dead".
-- **Modifier keys and injected chords.** newui reads Ctrl/Shift/Alt for a key event with `GetKeyState` (the state as of
-  that message). An older version used `GetAsyncKeyState` (the live state), which made a chord sent in one batch (Ctrl down, Z
+- **Modifier keys and injected key combinations.** newui reads Ctrl/Shift/Alt for a key event with `GetKeyState` (the state as of
+  that message). An older version used `GetAsyncKeyState` (the live state), which made a key combination sent in one batch (Ctrl down, Z
   down/up, Ctrl up) arrive as a bare Z, because Ctrl was already released when the message was handled. A driver written
   against a framework that still has that bug has to hold modifiers for a few milliseconds.
 - **Focus decides who gets the keys.** After typing into a text box, Ctrl+Z belongs to the box, not to the canvas or the

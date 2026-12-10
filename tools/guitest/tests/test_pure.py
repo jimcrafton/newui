@@ -1,4 +1,4 @@
-"""Tests of the parts of newui_guitest that need no app and no desktop: key chords, the BMP reader, rectangles and the
+"""Tests of the parts of newui_guitest that need no app and no desktop: key combinations, the BMP reader, rectangles and the
 Win32 structure layouts. Safe to run anywhere (no input is sent, nothing is started):
 
     python -m unittest discover -s D:\\code\\newui-demos\\tools\\guitest\\tests -v
@@ -13,7 +13,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from newui_guitest import _win32 as w                       # noqa: E402
 from newui_guitest.app import Rect                          # noqa: E402
-from newui_guitest.keys import VK, parse_chord              # noqa: E402
+from newui_guitest.keys import VK, parse_key_combination    # noqa: E402
 from newui_guitest.screenshot import ScreenShot, dark, differs  # noqa: E402
 
 
@@ -36,21 +36,21 @@ def make_bmp(width, height, pixels, bpp=32, bottom_up=True):
     return header + info + data
 
 
-class KeyChords(unittest.TestCase):
+class KeyCombinations(unittest.TestCase):
     def test_a_bare_key(self):
-        self.assertEqual(([], VK["enter"]), parse_chord("enter"))
+        self.assertEqual(([], VK["enter"]), parse_key_combination("enter"))
 
     def test_modifiers_are_held_and_the_last_part_is_the_key(self):
-        self.assertEqual(([VK["ctrl"], VK["shift"]], ord("Z")), parse_chord("ctrl+shift+z"))
+        self.assertEqual(([VK["ctrl"], VK["shift"]], ord("Z")), parse_key_combination("ctrl+shift+z"))
 
     def test_case_and_spaces_do_not_matter(self):
-        self.assertEqual(parse_chord("ctrl+z"), parse_chord(" Ctrl + Z "))
+        self.assertEqual(parse_key_combination("ctrl+z"), parse_key_combination(" Ctrl + Z "))
 
     def test_a_modifier_can_be_the_pressed_key(self):
-        self.assertEqual(([], VK["shift"]), parse_chord("shift"))
+        self.assertEqual(([], VK["shift"]), parse_key_combination("shift"))
 
     def test_an_integer_is_a_virtual_key_code(self):
-        self.assertEqual(([], 0x1B), parse_chord(0x1B))
+        self.assertEqual(([], 0x1B), parse_key_combination(0x1B))
 
     def test_function_and_digit_keys(self):
         self.assertEqual(0x74, VK["f5"])
@@ -58,9 +58,9 @@ class KeyChords(unittest.TestCase):
 
     def test_unknown_names_are_rejected(self):
         with self.assertRaises(ValueError):
-            parse_chord("ctrl+banana")
+            parse_key_combination("ctrl+banana")
         with self.assertRaises(ValueError):
-            parse_chord("")
+            parse_key_combination("")
 
 
 class Pictures(unittest.TestCase):

@@ -58,6 +58,7 @@ add_executable(newui_tests
     test_textfolding.cpp
     test_command.cpp
     test_actioncontext.cpp
+    test_hotkeys.cpp
     test_clipboard.cpp
     test_dragndrop.cpp
     test_undostack.cpp

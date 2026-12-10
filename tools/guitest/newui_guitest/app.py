@@ -22,7 +22,7 @@ from dataclasses import dataclass, field
 from typing import Callable, List, Optional, Tuple
 
 from . import _win32 as w
-from .keys import EXTENDED, parse_chord
+from .keys import EXTENDED, parse_key_combination
 from .screenshot import ScreenShot
 
 w.make_dpi_aware()
@@ -468,9 +468,9 @@ class App:
             self._send([self._key(0, unicode_char=c), self._key(0, up=True, unicode_char=c)])
         self.wait_idle()
 
-    def key(self, chord):
+    def key(self, keys):
         """key("ctrl+z"), key("ctrl+shift+s"), key("delete"), key("enter"), or a virtual-key code. One batch."""
-        modifiers, vk = parse_chord(chord)
+        modifiers, vk = parse_key_combination(keys)
         self.bring_to_front()
         events = [self._key(m) for m in modifiers] + [self._key(vk), self._key(vk, up=True)] + \
                  [self._key(m, up=True) for m in reversed(modifiers)]
@@ -619,9 +619,9 @@ class App:
             self._send([self._key(0, unicode_char=c), self._key(0, up=True, unicode_char=c)])
             time.sleep(0.01)
 
-    def key_raw(self, chord):
-        """A key chord to whatever has the focus WITHOUT touching the foreground (for native dialogs)."""
-        modifiers, vk = parse_chord(chord)
+    def key_raw(self, keys):
+        """A key combination to whatever has the focus WITHOUT touching the foreground (for native dialogs)."""
+        modifiers, vk = parse_key_combination(keys)
         self._wait_quiet()
         self._send([self._key(m) for m in modifiers] + [self._key(vk), self._key(vk, up=True)] +
                    [self._key(m, up=True) for m in reversed(modifiers)])

@@ -1,4 +1,5 @@
 #include "newui/uiinputmanager.h"
+#include "newui/action.h"
 #include "newui/controls.h"
 #include "newui/keyboard_constants.h"
 #include "newui/rootview.h"
@@ -96,6 +97,140 @@ namespace newui {
     UIInputManager& UIInputManager::instance() {
         static UIInputManager mgr;
         return mgr;
+    }
+
+    void UIInputManager::registerAction(Action* action, const View* scope) {
+        if (action == nullptr) {
+            return;
+        }
+        std::lock_guard<std::mutex> lock(hotkeyMutex_);
+        for (RegisteredAction& registered : actions_) {
+            if (registered.action == action) {
+                registered.scope = scope;
+                return;
+            }
+        }
+        actions_.push_back(RegisteredAction{action, scope});
+    }
+
+    void UIInputManager::unregisterAction(Action* action) {
+        if (action == nullptr) {
+            return;
+        }
+        std::lock_guard<std::mutex> lock(hotkeyMutex_);
+        actions_.erase(std::remove_if(actions_.begin(), actions_.end(),
+                                      [action](const RegisteredAction& registered) { return registered.action == action; }),
+                       actions_.end());
+    }
+
+    bool UIInputManager::isRegistered(const Action* action) const {
+        std::lock_guard<std::mutex> lock(hotkeyMutex_);
+        return std::any_of(actions_.begin(), actions_.end(),
+                           [action](const RegisteredAction& registered) { return registered.action == action; });
+    }
+
+    namespace {
+        HWND topLevelOf(HWND window) {
+            if (window == nullptr) {
+                return nullptr;
+            }
+            HWND top = ::GetAncestor(window, GA_ROOT);
+            return top != nullptr ? top : window;
+        }
+    }
+
+    bool UIInputManager::inWindowOf(HWND window, const View& scope) {
+        const RootView* root = scope.rootView();
+        if (window == nullptr || root == nullptr || root->windowHandle() == nullptr) {
+            return false;
+        }
+        const HWND scopeTop = topLevelOf(root->windowHandle());
+        for (HWND top = topLevelOf(window); top != nullptr; top = ::GetWindow(top, GW_OWNER)) {
+            if (top == scopeTop) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    ActionContextTree UIInputManager::contexts() const {
+        std::lock_guard<std::mutex> lock(hotkeyMutex_);
+        return contexts_;
+    }
+
+    void UIInputManager::setContextParent(const ActionContext& child, const ActionContext& parent) {
+        std::lock_guard<std::mutex> lock(hotkeyMutex_);
+        contexts_.setParent(child, parent);
+    }
+
+    bool UIInputManager::waitingForSecondKey() const {
+        std::lock_guard<std::mutex> lock(hotkeyMutex_);
+        return waitingForSecondKey_;
+    }
+
+    bool UIInputManager::routeHotkeyDown(HWND window, std::uint32_t keyMask, std::uint32_t VKeyCode) {
+        std::vector<ActionContext> active;
+        activeContexts.syncCallFirst(*this, window, active);
+        const bool modifierOnly = VKeyCode == vkCtrl || VKeyCode == vkShift || VKeyCode == vkAlt;
+        const HWND top = topLevelOf(window);
+
+        Action* toPerform = nullptr;
+        bool used = false;
+        bool waitStarted = false;
+        bool waitEnded = false;
+        std::uint32_t firstKey = 0;
+        std::uint32_t firstMask = 0;
+        std::uint32_t endedKey = 0;
+        std::uint32_t endedMask = 0;
+        {
+            std::lock_guard<std::mutex> lock(hotkeyMutex_);
+            std::vector<Action*> candidates;
+            candidates.reserve(actions_.size());
+            for (const RegisteredAction& registered : actions_) {
+                if (registered.scope == nullptr || inWindowOf(window, *registered.scope)) {
+                    candidates.push_back(registered.action);
+                }
+            }
+
+            if (waitingForSecondKey_ && top != firstWindow_) {
+                waitingForSecondKey_ = false;
+                waitEnded = true;
+                endedKey = firstKey_;
+                endedMask = firstMask_;
+            }
+            if (waitingForSecondKey_) {
+                used = true;
+                if (!modifierOnly) {
+                    waitingForSecondKey_ = false;
+                    waitEnded = true;
+                    endedKey = firstKey_;
+                    endedMask = firstMask_;
+                    toPerform = ActionMatcher::findSequence(candidates, firstKey_, firstMask_, VKeyCode, keyMask, contexts_, active);
+                }
+            } else if (Action* matched = ActionMatcher::find(candidates, VKeyCode, keyMask, contexts_, active)) {
+                used = true;
+                toPerform = matched;
+            } else if (!modifierOnly && ActionMatcher::startsSequence(candidates, VKeyCode, keyMask, contexts_, active)) {
+                used = true;
+                waitingForSecondKey_ = true;
+                firstKey_ = VKeyCode;
+                firstMask_ = keyMask;
+                firstWindow_ = top;
+                waitStarted = true;
+                firstKey = VKeyCode;
+                firstMask = keyMask;
+            }
+        }
+        if (waitEnded) {
+            onWaitingForSecondKey(*this, false, endedKey, endedMask);
+        }
+        if (waitStarted) {
+            onWaitingForSecondKey(*this, true, firstKey, firstMask);
+        }
+        if (toPerform != nullptr) {
+            toPerform->perform();
+        }
+        return used;
     }
 
     SubView* UIInputManager::resolveClickFocusTarget(SubView* hitView) const {

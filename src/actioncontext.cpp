@@ -66,16 +66,16 @@ namespace newui {
                                 std::uint32_t mask,
                                 const ActionContextTree& tree,
                                 const std::vector<ActionContext>& activeContexts) {
-        return findChord(actions, key, mask, static_cast<std::uint32_t>(vkUndefined), kmUndefined, tree, activeContexts);
+        return findSequence(actions, key, mask, static_cast<std::uint32_t>(vkUndefined), kmUndefined, tree, activeContexts);
     }
 
-    Action* ActionMatcher::findChord(const std::vector<Action*>& actions,
-                                     std::uint32_t firstKey,
-                                     std::uint32_t firstMask,
-                                     std::uint32_t secondKey,
-                                     std::uint32_t secondMask,
-                                     const ActionContextTree& tree,
-                                     const std::vector<ActionContext>& activeContexts) {
+    Action* ActionMatcher::findSequence(const std::vector<Action*>& actions,
+                                        std::uint32_t firstKey,
+                                        std::uint32_t firstMask,
+                                        std::uint32_t secondKey,
+                                        std::uint32_t secondMask,
+                                        const ActionContextTree& tree,
+                                        const std::vector<ActionContext>& activeContexts) {
         Action* best = nullptr;
         int bestDepth = -1;
         for (Action* action : actions) {
@@ -83,7 +83,7 @@ namespace newui {
                 if (static_cast<std::uint32_t>(binding.key) != firstKey || binding.mask != firstMask) {
                     continue;
                 }
-                if (static_cast<std::uint32_t>(binding.key2) != secondKey || (binding.isChord() && binding.mask2 != secondMask)) {
+                if (static_cast<std::uint32_t>(binding.secondKey) != secondKey || (binding.isSequence() && binding.secondMask != secondMask)) {
                     continue;
                 }
                 if (!bindingActive(binding, tree, activeContexts)) {
@@ -99,14 +99,14 @@ namespace newui {
         return best;
     }
 
-    bool ActionMatcher::startsChord(const std::vector<Action*>& actions,
-                                    std::uint32_t key,
-                                    std::uint32_t mask,
-                                    const ActionContextTree& tree,
-                                    const std::vector<ActionContext>& activeContexts) {
+    bool ActionMatcher::startsSequence(const std::vector<Action*>& actions,
+                                       std::uint32_t key,
+                                       std::uint32_t mask,
+                                       const ActionContextTree& tree,
+                                       const std::vector<ActionContext>& activeContexts) {
         for (Action* action : actions) {
             for (const ActionBinding& binding : action->bindings()) {
-                if (binding.isChord() && static_cast<std::uint32_t>(binding.key) == key && binding.mask == mask &&
+                if (binding.isSequence() && static_cast<std::uint32_t>(binding.key) == key && binding.mask == mask &&
                     bindingActive(binding, tree, activeContexts)) {
                     return true;
                 }

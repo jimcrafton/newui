@@ -17,15 +17,15 @@ for _i in range(1, 13):
 EXTENDED = {0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x2D, 0x2E}
 
 
-def parse_chord(chord):
-    """"ctrl+shift+z" -> ([VK_CONTROL, VK_SHIFT], VK_Z). An int is a bare virtual-key code. Raises ValueError."""
-    if isinstance(chord, int):
-        return [], chord
-    parts = [p.strip().lower() for p in chord.split("+") if p.strip()]
+def parse_key_combination(keys):
+    """A key combination: "ctrl+shift+z" -> ([VK_CONTROL, VK_SHIFT], VK_Z). An int is a bare virtual-key code. Raises ValueError."""
+    if isinstance(keys, int):
+        return [], keys
+    parts = [p.strip().lower() for p in keys.split("+") if p.strip()]
     if not parts:
-        raise ValueError("empty key chord")
+        raise ValueError("empty key combination")
     for part in parts:
         if part not in VK:
-            raise ValueError("unknown key name %r in %r" % (part, chord))
+            raise ValueError("unknown key name %r in %r" % (part, keys))
     # every part but the last is held down; the last is the key pressed (it may itself be a modifier: "shift")
     return [VK[p] for p in parts[:-1]], VK[parts[-1]]

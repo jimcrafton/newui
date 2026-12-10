@@ -197,8 +197,7 @@ namespace newui {
 
         // Non-owning - see Action's own class comment. Unlike
         // Control::setAction(), setting this also registers action with
-        // the current Application's RunLoop (Application::instance().
-        // runLoop().registerAction() - see RunLoop::registerAction())
+        // UIInputManager::registerAction() (uiinputmanager.h)
         // so action's hotkey(), if any, is matched against real
         // keystrokes - shortcutText above stays purely cosmetic, it's
         // still on the caller to keep it in sync with action's hotkey()

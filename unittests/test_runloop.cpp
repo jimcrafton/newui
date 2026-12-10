@@ -2,6 +2,7 @@
 #include "newui/delegate.h"
 #include "newui/keyboard_constants.h"
 #include "newui/runloop.h"
+#include "newui/uiinputmanager.h"
 #include "newui/utils.h"
 
 #include <gtest/gtest.h>
@@ -704,7 +705,7 @@ TEST(RunLoopRegisterAction, MatchesHotkeyOnRealKeydownWithNoApplicationOrFrame) 
 
     newui::Action action("test action");
     action.setHotkey(newui::vkF1);
-    runLoop.registerAction(&action);
+    newui::UIInputManager::instance().registerAction(&action);
 
     std::atomic<int> performCount{0};
     action.onActionPerformed.add([&](newui::Action&) {
@@ -751,7 +752,7 @@ TEST(RunLoopRegisterAction, MatchesHotkeyOnRealKeydownWithNoApplicationOrFrame) 
 
     EXPECT_EQ(performCount.load(), 1);
 
-    runLoop.unregisterAction(&action);
+    newui::UIInputManager::instance().unregisterAction(&action);
     runLoop.quit();
     loopThread.join();
 }

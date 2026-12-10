@@ -26,7 +26,7 @@ implementation of the "what a driver has to do" table there.
 | **`popupMenu`**, answered off the UI thread | The items of an open native menu while its modal loop runs. |
 | **The run loop's `idle`** | "Nothing pending": the driver waits on it instead of sleeping. |
 | **Framework-side `screenshot`** (RootView painted by Blend2D) | A picture of what the app draws, which another window cannot cover. |
-| **The framework's input path** (`GetKeyState` in `src/utils.cpp`) | Injected Ctrl/Shift chords arrive like a person's. |
+| **The framework's input path** (`GetKeyState` in `src/utils.cpp`) | Injected Ctrl/Shift key combinations arrive like a person's. |
 
 Details: `D:\code\newui-demos\automation.md`, "What newui provides that makes this possible".
 
@@ -94,7 +94,7 @@ it once for its own helpers: see `D:\code\newui-demos\demos\sketch\tests\gui\tes
 | Input | `click(target)`, `double_click`, `click_at(point, to_front=True, settle=True, button="left")`, `type(text)`, `key("ctrl+shift+z")`, `wheel(target, notches)` (+ is up), `drag(start, end, steps=10)`, `drag_by(name, dx, dy)`. A target is a view name or an `(x, y)` screen point. Every call ends by waiting for `idle`. |
 | Controls | `click_segment`, `click_row`, `double_click_row`, `toggle_row`, `reveal(name, scroller)` (scrolls a half-clipped control into view) |
 | Menus | `open_menu(bar, menu)`, `choose_menu(bar, "Object", "Clipping Mask", "Make")` (nested), `close_menu()` |
-| Dialogs | `wait_for_dialog()`, `type_raw(text)`, `key_raw(chord)` for a native file dialog, which is a separate top-level window |
+| Dialogs | `wait_for_dialog()`, `type_raw(text)`, `key_raw(keys)` for a native file dialog, which is a separate top-level window |
 | Window | `bring_to_front()`, `foreground_class()` |
 
 `ScreenShot` (from `app.screenshot()`) reads the BMP itself: `pixel(x, y)` in **screen** coordinates, `count(x0, y0, x1, y1, test)`,
@@ -183,11 +183,11 @@ not that the app is broken. Rerun when the machine is idle.
 newui_guitest/
     app.py          App: pipe, process, window, input, menus, dialogs
     screenshot.py   ScreenShot (BMP reader), differs, dark
-    keys.py         key names and chord parsing
+    keys.py         key names and key combination parsing
     testing.py      AppTestCase (unittest)
     _win32.py       the ctypes declarations
     runner.py       the command line: options, test discovery, newui_guitest.main()
     __main__.py     python -m newui_guitest check | test
-tests/test_pure.py  no-app tests: chords, BMP reader, Win32 struct sizes
+tests/test_pure.py  no-app tests: key combinations, BMP reader, Win32 struct sizes
 skill/              reference copy of the Claude Code skill (SKILL.md, reference.md, templates) + how to install it
 ```

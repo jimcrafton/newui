@@ -32,6 +32,7 @@
 #include "newui/runloop.h"
 #include "newui/subview.h"
 #include "newui/uicolormanager.h"
+#include "newui/uiinputmanager.h"
 #include "newui/view.h"
 #include "newui/viewstyle.h"
 
@@ -211,7 +212,7 @@ int main() {
         root.performCommand(newui::commands::copy);
         return newui::SyncReturn::Handled;
     });
-    app.runLoop().registerAction(&copyAction);
+    newui::UIInputManager::instance().registerAction(&copyAction);
 
     newui::Action pasteAction(newui::commands::paste, "Paste");
     pasteAction.setHotkey(newui::vkLetterV, newui::kmCtrl);
@@ -223,7 +224,7 @@ int main() {
         root.performCommand(newui::commands::paste);
         return newui::SyncReturn::Handled;
     });
-    app.runLoop().registerAction(&pasteAction);
+    newui::UIInputManager::instance().registerAction(&pasteAction);
 
     // Menu bar - one File > Exit, one Edit > Copy/Paste. The Edit items
     // are wired only against RootView and CommandId (via copyAction/
