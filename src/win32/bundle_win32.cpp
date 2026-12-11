@@ -1,0 +1,38 @@
+// The Windows half of Bundle: where the executable is, and the application's name.
+#include "../bundle_platform.h"
+#include "newui/application.h"
+#include "newui/win32/winheaders.h"
+
+#include <vector>
+
+namespace newui {
+namespace detail {
+
+    // GetModuleFileNameA's buffer-too-small signal is "returned length ==
+    // buffer size" (and, since Vista, ERROR_INSUFFICIENT_BUFFER) - grow
+    // and retry rather than guessing a size upfront.
+    std::string executablePath() {
+        std::vector<char> buffer(MAX_PATH);
+
+        for (;;) {
+            DWORD len = ::GetModuleFileNameA(nullptr, buffer.data(), DWORD(buffer.size()));
+            if (len == 0) {
+                return std::string();
+            }
+            if (len < buffer.size()) {
+                return std::string(buffer.data(), len);
+            }
+            if (buffer.size() > 32768) {
+                return std::string();  // pathological - bail rather than growing forever
+            }
+            buffer.resize(buffer.size() * 2);
+        }
+    }
+
+
+    std::string applicationName() {
+        return Application::instance().getName();
+    }
+
+}  // namespace detail
+}  // namespace newui
