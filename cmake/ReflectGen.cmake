@@ -46,12 +46,31 @@ else()
     set(NEWUI_REFLECTGEN_PYTHON ${NEWUI_REFLECTGEN_DIR}/.venv/bin/python3)
 endif()
 
+# Create the venv automatically on first configure (a fresh checkout/worktree
+# never has it: .venv is untracked). Uses whatever Python 3 CMake finds on
+# the host; set Python3_EXECUTABLE to pick a specific one.
 if(NOT EXISTS ${NEWUI_REFLECTGEN_PYTHON})
-    message(FATAL_ERROR
-        "reflectgen: '${NEWUI_REFLECTGEN_PYTHON}' not found - run the setup steps in "
-        "tools/reflectgen/README.md ('python -m venv .venv' then 'pip install -r requirements.txt' "
-        "with that venv's pip, from tools/reflectgen) "
-        "before configuring.")
+    find_package(Python3 COMPONENTS Interpreter)
+    if(NOT Python3_FOUND)
+        message(FATAL_ERROR
+            "reflectgen: no Python 3 found to create ${NEWUI_REFLECTGEN_DIR}/.venv - install Python 3 "
+            "or pass -DPython3_EXECUTABLE=<path>.")
+    endif()
+    message(STATUS "reflectgen: creating venv in ${NEWUI_REFLECTGEN_DIR}/.venv (first configure only)")
+    execute_process(
+        COMMAND ${Python3_EXECUTABLE} -m venv ${NEWUI_REFLECTGEN_DIR}/.venv
+        RESULT_VARIABLE _rg_venv_result)
+    if(_rg_venv_result EQUAL 0)
+        execute_process(
+            COMMAND ${NEWUI_REFLECTGEN_PYTHON} -m pip install -r ${NEWUI_REFLECTGEN_DIR}/requirements.txt
+            RESULT_VARIABLE _rg_pip_result)
+    endif()
+    if(NOT _rg_venv_result EQUAL 0 OR NOT _rg_pip_result EQUAL 0)
+        file(REMOVE_RECURSE ${NEWUI_REFLECTGEN_DIR}/.venv)
+        message(FATAL_ERROR
+            "reflectgen: automatic venv setup failed (see output above). Manual steps are in "
+            "tools/reflectgen/README.md.")
+    endif()
 endif()
 
 # Directories newui's own newui_add_reflectgen_output(newui) call (below, in

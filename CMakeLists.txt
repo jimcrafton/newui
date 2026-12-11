@@ -110,6 +110,7 @@ add_library(newui STATIC
     "include/newui/utils.h" "src/stringutils.cpp"
     "include/newui/displayunit.h" "src/displayunit.cpp"
     "src/compositing.cpp"
+    "src/fontmanager.cpp" "src/uicolormanager.cpp"
     "include/newui/mouse_constants.h"
     "include/newui/color.h" "src/color.cpp"
     "include/newui/color_constants.h"
@@ -125,7 +126,7 @@ add_library(newui STATIC
     "include/newui/curveinterpolation.h"
     "include/newui/layout.h"
     "src/layout.cpp"
-    "include/newui/bundle.h"
+    "include/newui/bundle.h" "src/bundle.cpp"
     "include/newui/viewpath.h" "src/viewpath.cpp"
     "include/newui/namemanager.h" "src/namemanager.cpp"
     "include/newui/filewatcher.h"
@@ -180,20 +181,21 @@ if(WIN32)
         "include/newui/gdipresentsurface.h" "src/gdipresentsurface.cpp"
         "include/newui/dxgipresentsurface.h" "src/dxgipresentsurface.cpp"
         "src/presentsurface.cpp"
-        src/fontmanager.cpp
+        "src/win32/fontmanager_win32.cpp"
         "src/runloop.cpp"
         "src/utils.cpp"
         "src/win32/view_win32.cpp"
         "src/win32/displaymetrics_win32.cpp"
         "src/win32/themedstyles.cpp"
-        "src/bundle.cpp"
+        "src/bundle_frames.cpp"
+        "src/win32/bundle_win32.cpp"
         "src/filewatcher.cpp"
         "src/win32/cursor_win32.cpp"
         "src/win32/graphics_win32.cpp"
         "src/menus.cpp"
         "src/dialogs.cpp"
         "src/popupframe.cpp"
-        "src/uicolormanager.cpp"
+        "src/win32/uicolormanager_win32.cpp"
         "src/controllers.cpp"
         "src/controls.cpp"
         "src/themedata.cpp"
@@ -212,7 +214,13 @@ endif()
 if(APPLE)
     target_sources(newui PRIVATE
         "src/apple/cursor_stub.cpp"
-        "src/apple/view_stub.cpp")
+        "src/apple/view_stub.cpp"
+        "src/apple/displaymetrics_stub.cpp"
+        "src/apple/fontmanager_apple.cpp"
+        "src/apple/uicolormanager_apple.cpp"
+        "src/apple/graphics_apple.cpp"
+        "src/apple/bundle_apple.cpp")
+    target_link_libraries(newui PUBLIC "-framework CoreText" "-framework CoreFoundation")
 endif()
 
 add_dependencies(newui newui_version)

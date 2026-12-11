@@ -2,6 +2,7 @@
 #include "newui/font.h"
 #include "newui/newui.h"
 #include "newui/bundle.h"
+#include "fontmanager_platform.h"
 
 #include <algorithm>
 #include <cstring>
@@ -22,75 +23,14 @@ std::string toLowerAscii(const std::string& s) {
     return result;
 }
 
-bool isAbsolutePath(const std::string& path) {
-    return (path.size() >= 2 && path[1] == ':')
-        || (path.size() >= 2 && path[0] == '\\' && path[1] == '\\');
-}
-
-std::string getFontsDirectory() {
-    char windowsDir[MAX_PATH] = {};
-    UINT len = ::GetWindowsDirectoryA(windowsDir, MAX_PATH);
-    std::string dir = (len > 0 && len < MAX_PATH) ? std::string(windowsDir) : "C:\\Windows";
-    return dir + "\\Fonts";
-}
-
-// Reads name/filename pairs out of the Windows font registry key under
-// rootKey (HKEY_LOCAL_MACHINE for system-wide fonts, HKEY_CURRENT_USER for
-// per-user ones), resolving each filename against fontsDir if it isn't
-// already an absolute path, and appends the results to candidates. This
-// only reads the registry - it doesn't verify the files are actually
-// loadable fonts; that happens later, once, via BLFontFace.
-void enumerateRegistryFonts(HKEY rootKey, const std::string& fontsDir, std::vector<SystemFontInfo>& candidates) {
-    HKEY fontsKey;
-    if (::RegOpenKeyExA(rootKey, "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Fonts", 0, KEY_READ, &fontsKey) != ERROR_SUCCESS) {
-        return;
-    }
-
-    DWORD index = 0;
-    char valueName[512];
-    BYTE valueData[MAX_PATH * 2];
-
-    for (;;) {
-        DWORD valueNameSize = sizeof(valueName);
-        DWORD valueDataSize = sizeof(valueData);
-        DWORD type = 0;
-
-        LONG result = ::RegEnumValueA(fontsKey, index, valueName, &valueNameSize, nullptr, &type, valueData, &valueDataSize);
-        if (result == ERROR_NO_MORE_ITEMS) {
-            break;
-        }
-        ++index;
-
-        if (result != ERROR_SUCCESS || type != REG_SZ || valueDataSize == 0) {
-            continue;
-        }
-
-        std::string displayName(valueName, strnlen(valueName, valueNameSize));
-        std::string fileName(reinterpret_cast<char*>(valueData), strnlen(reinterpret_cast<char*>(valueData), valueDataSize));
-        if (displayName.empty() || fileName.empty()) {
-            continue;
-        }
-
-        // Registry display names look like "Segoe UI (TrueType)" or
-        // "Cambria & Cambria Math (TrueType)" - strip the trailing
-        // " (...)" to get the proper name.
-        size_t parenPos = displayName.rfind(" (");
-        std::string properName = (parenPos != std::string::npos) ? displayName.substr(0, parenPos) : displayName;
-
-        std::string fullPath = isAbsolutePath(fileName) ? fileName : (fontsDir + "\\" + fileName);
-
-        candidates.push_back(SystemFontInfo{properName, fullPath});
-    }
-
-    ::RegCloseKey(fontsKey);
-}
-
-// Where a name's font is: installed in Windows, registered by the application, or both. A registered one is used.
+// Where a name's font is: installed on the system, registered by the application, or both. A registered one is used.
 struct FontEntry {
     std::string systemPath;
     std::string bundledPath;
+    unsigned systemFaceIndex = 0;   // which face of a collection file (.ttc) systemPath names
 
     const std::string& path() const { return bundledPath.empty() ? systemPath : bundledPath; }
+    unsigned faceIndex() const { return bundledPath.empty() ? systemFaceIndex : 0; }
 };
 
 struct FontIndex {
@@ -100,6 +40,15 @@ struct FontIndex {
 
 // Fonts are read memory-mapped: only the tables blend2d touches are paged in, so scanning hundreds of files is cheap.
 constexpr BLFileReadFlags kReadFlags = BL_FILE_READ_MMAP_ENABLED;
+
+BLResult loadFace(BLFontFace& face, const std::string& path, unsigned faceIndex) {
+    if (faceIndex == 0) {
+        return face.create_from_file(path.c_str(), kReadFlags);
+    }
+    BLFontData data;
+    const BLResult result = data.create_from_file(path.c_str(), kReadFlags);
+    return result != BL_SUCCESS ? result : face.create_from_data(data, faceIndex);
+}
 
 std::vector<std::string>& registeredFiles() {
     static std::vector<std::string> files;
@@ -115,22 +64,25 @@ FontIndex& fontIndex() {
     static FontIndex index = [] {
         FontIndex idx;
 
-        std::string fontsDir = getFontsDirectory();
+        std::vector<detail::SystemFontCandidate> candidates;
+        detail::enumerateSystemFonts(candidates);
 
-        std::vector<SystemFontInfo> candidates;
-        enumerateRegistryFonts(HKEY_LOCAL_MACHINE, fontsDir, candidates);
-        enumerateRegistryFonts(HKEY_CURRENT_USER, fontsDir, candidates);
-
-        for (const SystemFontInfo& candidate : candidates) {
+        for (const detail::SystemFontCandidate& candidate : candidates) {
             // The actual TrueType/OpenType filter: only keep entries
             // blend2d can load. See FontManager::listFonts()'s doc comment.
             BLFontFace face;
-            if (face.create_from_file(candidate.filePath.c_str(), kReadFlags) != BL_SUCCESS) {
+            if (loadFace(face, candidate.info.filePath, candidate.info.faceIndex) != BL_SUCCESS) {
                 continue;
             }
 
-            idx.byLowerName.emplace(toLowerAscii(candidate.name), FontEntry{ candidate.filePath, std::string() });
-            idx.fonts.push_back(candidate);
+            const FontEntry entry{ candidate.info.filePath, std::string(), candidate.info.faceIndex };
+            idx.byLowerName.emplace(toLowerAscii(candidate.info.name), entry);
+            for (const std::string& alias : candidate.aliases) {
+                idx.byLowerName.emplace(toLowerAscii(alias), entry);
+            }
+            if (!candidate.hidden) {
+                idx.fonts.push_back(candidate.info);
+            }
         }
 
         return idx;
@@ -202,7 +154,7 @@ bool FontManager::addFontFile(const std::string& path) {
             add(family);
         }
     }
-    idx.fonts.push_back(SystemFontInfo{ fullName, path, true });
+    idx.fonts.push_back(SystemFontInfo{ fullName, path, true, 0 });
     registeredFiles().push_back(path);
     ++registeredVersion();
     return true;
@@ -221,7 +173,7 @@ std::size_t FontManager::addFontDirectory(const std::string& directory) {
 }
 
 Font FontManager::monospaceFont(float size) {
-    static const char* const kPreferred[] = { "Cascadia Mono", "Consolas", "Lucida Console", "Courier New" };
+    static const char* const kPreferred[] = { "Cascadia Mono", "Consolas", "Lucida Console", "Menlo", "Monaco", "Courier New" };
     for (const char* name : kPreferred) {
         if (isAvailable(name)) {
             return Font(name, size);
@@ -239,7 +191,7 @@ bool FontManager::createFont(const std::string& nameOrPath, float size, BLFont& 
     const std::string& path = known != nullptr ? known->path() : nameOrPath;
 
     BLFontFace face;
-    if (face.create_from_file(path.c_str(), kReadFlags) != BL_SUCCESS) {
+    if (loadFace(face, path, known != nullptr ? known->faceIndex() : 0) != BL_SUCCESS) {
         // Neither a known system font name nor a directly-loadable path -
         // last resort, try it as a Bundle-relative resource
         // (Resources/Fonts/<nameOrPath>).
@@ -256,36 +208,6 @@ bool FontManager::createFont(const std::string& nameOrPath, float size, BLFont& 
 
     outFont = font;
     return true;
-}
-
-Font FontManager::getSystemFont(SystemUIFont which) {
-    NONCLIENTMETRICSA ncm = {};
-    ncm.cbSize = sizeof(ncm);
-    if (!::SystemParametersInfoA(SPI_GETNONCLIENTMETRICS, sizeof(ncm), &ncm, 0)) {
-        return Font();
-    }
-
-    const LOGFONTA* logFont;
-    switch (which) {
-        case SystemUIFont::Caption:      logFont = &ncm.lfCaptionFont; break;
-        case SystemUIFont::SmallCaption: logFont = &ncm.lfSmCaptionFont; break;
-        case SystemUIFont::Menu:         logFont = &ncm.lfMenuFont; break;
-        case SystemUIFont::Status:       logFont = &ncm.lfStatusFont; break;
-        case SystemUIFont::Message:      default: logFont = &ncm.lfMessageFont; break;
-    }
-
-    // lfHeight is negative for a character height (the common case) or
-    // positive for a cell height including internal leading; either way,
-    // its magnitude is the pixel size blend2d's BLFont::create_from_face()
-    // expects.
-    float size = float(logFont->lfHeight < 0 ? -logFont->lfHeight : logFont->lfHeight);
-
-    Font font(logFont->lfFaceName, size);
-    font.setBold(logFont->lfWeight >= FW_BOLD);
-    font.setItalic(logFont->lfItalic != 0);
-    font.setStrikeThrough(logFont->lfStrikeOut != 0);
-    font.setUnderlined(logFont->lfUnderline != 0);
-    return font;
 }
 
 FontManager& FontManager::instance() {

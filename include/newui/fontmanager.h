@@ -20,6 +20,7 @@ namespace newui {
         std::string name;
         std::string filePath;
         bool bundled = false;   // registered with addFontFile()/addFontDirectory(), not installed in Windows
+        unsigned faceIndex = 0; // which face of a collection file (.ttc); 0 for a single-face file
     };
 
     // Which of Windows' standard UI fonts to fetch via

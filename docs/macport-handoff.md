@@ -227,9 +227,18 @@ with their Windows halves in new `src/win32/graphics_win32.cpp` and `displaymetr
 piecetree, enumserialization, delegateserialization (106 total at time of writing: check ctest). Remaining link blockers: `FontManager`
 (property, shapes, font, displayunit), `View`/`Cursor`/`RootView` (layout, viewpath, splitter, proxies, segmentedcontrol), `UIColorManager`, `RunLoop`.
 
-Round 1 of the `view.cpp` split (2026-11-26), Windows build pending. `view.cpp`, `viewstyle.cpp`, `cursor.cpp` are shared; Windows halves are
+Round 1 of the `view.cpp` split (2026-11-26), Windows build OK. `view.cpp`, `viewstyle.cpp`, `cursor.cpp` are shared; Windows halves are
 `src/win32/view_win32.cpp` (screen conversions), `themedstyles.cpp` (Themed*/Fluent* + their pixel helpers), `cursor_win32.cpp`; Apple
 placeholders in `src/apple/` (`view_stub.cpp` aborts, `cursor_stub.cpp` returns no handle). Seam: new `View::asRootView()` replaces the
 `dynamic_cast<RootView*>`; `RootView::markDirty(view, rect)`, `notifySubViewRemoved`, `generateDefaultName` are virtual. Mac: build OK, ctest 106.
 Round 2 (agreed): Core Text `FontManager` + fixed-palette `UIColorManager` on Apple, `forDpi` into shared code, and an Apple `gfx::Image` backing (`createDibBackedImage`, `releaseGdiResources`). Full `rootview.cpp` split is
 left to Phase 1.
+
+Round 2 (2026-11-26), Windows build pending. Mac: build OK, ctest 213/213. `FontManager` and `UIColorManager` are shared with a per-platform hook
+(`src/fontmanager_platform.h`, `uicolormanager_platform.h`; Windows halves in `src/win32/*`, Core Text and a fixed palette in `src/apple/*`).
+`SystemFontInfo` gained `faceIndex` (.ttc faces). `forDpi` is shared; Apple `forWindow` is a stub; Apple `gfx::Image` is plain Blend2D memory.
+`bundle.cpp` is shared (std::filesystem; `bundle_platform.h` for executable path / app name); Frame/Dialog/RootView load-save moved to
+`src/bundle_frames.cpp` (Windows list for now); removed a duplicate explicit instantiation. Apple UI font is Helvetica Neue (TODO: San Francisco).
+Next blockers for the reflection tests (property, shapes, reflectionio): the generated registration covers every class, so linking it needs either
+excluding unported headers from the Apple scan (tried: leaves 18 missing symbols) or porting those: `RunLoop`, `Frame` binding lookups,
+`Controller`/`ItemController`/`ListController`, `SpecialFolders`.
