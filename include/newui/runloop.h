@@ -11,6 +11,7 @@
 #include <deque>
 #include <functional>
 #include <future>
+#include <memory>
 #include <mutex>
 #include <stdexcept>
 #include <thread>
@@ -238,6 +239,15 @@ private:
 
     void postTaskMsg() const ;
     void postQuitMsg() const ;
+
+    // Platform hooks, implemented in src/win32/runloop_win32.cpp and src/apple/runloop_apple.cpp. Everything else in
+    // RunLoop (task/idle queues, timer bookkeeping, actions) is shared in src/runloop.cpp.
+    static size_t currentThreadId();                                       // id of the calling thread, as threadId_ stores it
+    TimerHandle startTimer(std::chrono::milliseconds interval);            // periodic; returns kInvalidTimerHandle on failure
+    void stopTimer(TimerHandle handle);
+
+    // Opaque per-platform state, created by the constructor on the loop's own thread (null on Windows).
+    std::shared_ptr<void> platform_;
 
     // Runs a single queued idle task, if any - not the whole queue at
     // once. run()'s idle loop calls this repeatedly (see hasIdleTasks()),

@@ -219,7 +219,8 @@ if(APPLE)
         "src/apple/fontmanager_apple.cpp"
         "src/apple/uicolormanager_apple.cpp"
         "src/apple/graphics_apple.cpp"
-        "src/apple/bundle_apple.cpp")
+        "src/apple/bundle_apple.cpp"
+        "src/apple/specialfolders_apple.cpp")
     target_link_libraries(newui PUBLIC "-framework CoreText" "-framework CoreFoundation")
 endif()
 

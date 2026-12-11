@@ -257,3 +257,17 @@ excluding unported headers from the Apple scan (tried: leaves 18 missing symbols
 * Next: (1) user's Windows rebuild/errors; (2) Mac reflection-test link blockers: `RunLoop`, `Frame` binding lookups,
   `Controller`/`ItemController`/`ListController`, `SpecialFolders` (Apple stubs/ports; 18 missing symbols).
 * Reminder: `git checkout VERSION.state` after each build; CMake is at `/Applications/CMake.app/Contents/bin`.
+
+## Round 2 verified on Windows; reflection-test blockers re-examined (2026-12-11)
+
+* Windows build OK with Round 2 (after the `uicolormanager_win32.cpp` duplicate-namespace fix). Mac: build OK, ctest 213/213.
+* Added `src/apple/specialfolders_apple.cpp` (`roamingAppData` = `~/Library/Application Support`, `programData` = `/Users/Shared`).
+* `.clangd` (repo root, untracked) points clangd at `out/clangd/compile_commands.json` (configure-only Makefiles tree:
+  `cmake -S . -B out/clangd -G "Unix Makefiles" -DCMAKE_EXPORT_COMPILE_COMMANDS=ON`).
+* Tried adding `test_property/test_shapes/test_reflectionio` to the Mac tests. Without registration they segfault (`classinfo<T>()` is null):
+  they need `registerReflectionData()` run first (`test_reflection.cpp` does it via a global gtest Environment, but includes `controls.h`; a small
+  Apple-only Environment file works for that part). Linking `registerReflectionData` then needs every registered class, and stubbing does NOT
+  converge: even `Controller`/`ViewController` stubs pull `Frame`, `Dialog`, `MenuBar`, `RunLoop`, `DocumentController`, `FrameController`, the whole
+  `text::` layer (`TextStorage/Selection/Layout/Caret/Renderer`). Excluding `popupframe.h`/`popuptool.h` from the scan doesn't help either.
+  Reverted; tree is back to the 213-test state. Decision needed: port `RunLoop`, `Frame`/`Dialog` (headless parts) and `text.cpp` for real (Phase 1),
+  or scan only a curated subset of headers on Apple so registration covers the portable classes.
