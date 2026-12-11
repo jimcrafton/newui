@@ -158,8 +158,6 @@ namespace {
 
 namespace newui {
 
-namespace newui {
-
 	namespace detail {
 
 	bool systemIsDarkMode() {

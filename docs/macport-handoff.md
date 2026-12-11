@@ -242,3 +242,18 @@ Round 2 (2026-11-26), Windows build pending. Mac: build OK, ctest 213/213. `Font
 Next blockers for the reflection tests (property, shapes, reflectionio): the generated registration covers every class, so linking it needs either
 excluding unported headers from the Apple scan (tried: leaves 18 missing symbols) or porting those: `RunLoop`, `Frame` binding lookups,
 `Controller`/`ItemController`/`ListController`, `SpecialFolders`.
+
+## Session state (2026-12-11), saved before restart
+
+* Mac: Round 2 builds, ctest 213/213 (re-verified this session). Everything is still uncommitted (user commits).
+* Windows checkout is `D:\code\newui-macport`. Round 2 Windows build in progress:
+  * `cmake/ReflectGen.cmake` now creates `tools/reflectgen/.venv` and pip-installs `requirements.txt` automatically on first
+    configure (a fresh checkout has no venv). Confirmed working: configure succeeded and the build reached object 286/547.
+  * Fixed `src/win32/uicolormanager_win32.cpp`: duplicated `namespace newui {` (C2039/C1075). Windows rebuild result not yet reported:
+    expect further errors one file at a time (MSVC stops at the first failing file); the other new files' braces/namespaces look sane.
+* clangd-lsp plugin: `/plugin` reported "Not installed: clangd-lsp". After restart check `/plugin` Installed tab / `/reload-plugins`.
+  `clangd` exists on this Mac (`/usr/bin/clangd`) but there is no `compile_commands.json` (Xcode generator doesn't make one; would need a
+  Ninja tree with `-DCMAKE_EXPORT_COMPILE_COMMANDS=ON`).
+* Next: (1) user's Windows rebuild/errors; (2) Mac reflection-test link blockers: `RunLoop`, `Frame` binding lookups,
+  `Controller`/`ItemController`/`ListController`, `SpecialFolders` (Apple stubs/ports; 18 missing symbols).
+* Reminder: `git checkout VERSION.state` after each build; CMake is at `/Applications/CMake.app/Contents/bin`.
