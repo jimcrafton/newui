@@ -25,8 +25,6 @@
 // popup is open.
 
 #include "newui/newui.h"
-#include "newui/win32/winheaders.h"
-#include "newui/win32/nativehandles.h"
 #include "newui/application.h"
 #include "newui/bundle.h"
 #include "newui/controls.h"
@@ -63,17 +61,17 @@ namespace {
     //
     // Creates+initializes a fresh T (PopupTool, or a subclass of it - e.g.
     // CalloutTool, popuptool.h - the constructor shape is the same for
-    // any of them) centered over ownerHwnd. Callers still need to fill in
+    // any of them) centered over frame. Callers still need to fill in
     // underlay()'s actual content and call present() themselves.
     template<typename T>
-    T* OpenPopupNear(HWND ownerHwnd) {
-        RECT ownerRect{};
-        ::GetWindowRect(ownerHwnd, &ownerRect);
-        int x = ownerRect.left + ((ownerRect.right - ownerRect.left) - int(kPopupWidth)) / 2;
-        int y = ownerRect.top + ((ownerRect.bottom - ownerRect.top) - int(kPopupHeight)) / 2;
+    T* OpenPopupNear(newui::Frame& frame) {
+        const newui::Point origin = frame.rootView().localToScreen(newui::Point(0.0f, 0.0f));
+        const newui::Size client = frame.rootView().bounds().size();
+        const float x = float(int(origin.x + (client.width - kPopupWidth) / 2.0f));
+        const float y = float(int(origin.y + (client.height - kPopupHeight) / 2.0f));
 
-        auto* popup = new T(ownerHwnd, newui::Application::instance().instanceHandle(),
-            newui::Rect(float(x), float(y), kPopupWidth, kPopupHeight), "popupToolDemo");
+        auto* popup = new T(frame.frameHandle(), newui::Application::instance().instanceHandle(),
+            newui::Rect(x, y, kPopupWidth, kPopupHeight), "popupToolDemo");
 
         if (!popup->initialize()) {
             printf("PopupTool::initialize() failed.\n");
@@ -114,8 +112,8 @@ namespace {
     // Version 1: the popup's shape comes straight from an SVG file -
     // Underlay::loadImageFile() rasterizes it at the popup's own size, and
     // its own transparent background becomes the popup's silhouette.
-    void ShowSvgPopup(HWND ownerHwnd) {
-        newui::PopupTool* popup = OpenPopupNear<newui::PopupTool>(ownerHwnd);
+    void ShowSvgPopup(newui::Frame& frame) {
+        newui::PopupTool* popup = OpenPopupNear<newui::PopupTool>(frame);
         if (popup == nullptr) {
             return;
         }
@@ -134,8 +132,8 @@ namespace {
     // shapes::CalloutRoundRect (shapes.h) into the Underlay, tail
     // pointing up out of the top edge, centered (tailPosition()'s default
     // of 0.5), toward the "Shape Popup" button that opened it.
-    void ShowShapePopup(HWND ownerHwnd) {
-        newui::CalloutTool* popup = OpenPopupNear<newui::CalloutTool>(ownerHwnd);
+    void ShowShapePopup(newui::Frame& frame) {
+        newui::CalloutTool* popup = OpenPopupNear<newui::CalloutTool>(frame);
         if (popup == nullptr) {
             return;
         }
@@ -145,7 +143,7 @@ namespace {
     }
 
     newui::SyncReturn FrameClosed(newui::Frame& frame) {
-        printf("Frame (%p, hwnd: %p) closed, exiting application.\n", &frame, newui::win32::toHWND(frame.frameHandle()));
+        printf("Frame (%p) closed, exiting application.\n", static_cast<void*>(&frame));
         return newui::SyncReturn::Handled;
     }
 
@@ -153,7 +151,7 @@ namespace {
 
 int main() {
     printf("newui %s - PopupTool/Underlay example\n", newui::version());
-    printf("Two buttons, two ways to shape the same real WS_POPUP + WS_EX_LAYERED popup:\n");
+    printf("Two buttons, two ways to shape the same transparent popup window:\n");
     printf("an SVG file (Underlay::loadImageFile()) or code (Underlay::shapeLayer()).\n");
     printf("Esc, or the button again, closes it.\n");
 
@@ -183,7 +181,7 @@ int main() {
     svgButton->setDesiredSize(newui::Size(0.0f, 28.0f));
     svgButton->onClick.add(std::function<newui::SyncReturn(newui::Control&)>(
         [&frame](newui::Control&) -> newui::SyncReturn {
-            ShowSvgPopup(newui::win32::toHWND(frame.frameHandle()));
+            ShowSvgPopup(frame);
             return newui::SyncReturn::Handled;
         }));
     root.addChild(svgButton);
@@ -194,7 +192,7 @@ int main() {
     shapeButton->setDesiredSize(newui::Size(0.0f, 28.0f));
     shapeButton->onClick.add(std::function<newui::SyncReturn(newui::Control&)>(
         [&frame](newui::Control&) -> newui::SyncReturn {
-            ShowShapePopup(newui::win32::toHWND(frame.frameHandle()));
+            ShowShapePopup(frame);
             return newui::SyncReturn::Handled;
         }));
     root.addChild(shapeButton);

@@ -4,9 +4,22 @@
 #include "newui/frame.h"
 #include "newui/rootview.h"
 
+@class NSView;
+
 namespace newui {
 
     namespace detail {
+
+        // Destroys a PopupFrame's panel, and with it the popup's views, at once; null: nothing (popupframe_macos.mm).
+        void closePopupPanel(NativeWindowHandle handle);
+
+        // A PopupTool's panel (popuptool_macos.mm), for RootView::initialize()/releaseWindow(). view is its content view.
+        void attachPopupToolPanel(NSView* view, NativeWindowHandle owner, const Rect& bounds);
+        void showPopupToolPanel(NSView* view);
+        void closePopupToolPanel(NSView* view);  // nothing for a view without one
+
+        // Makes image the contents of the view's layer (presentsurface_macos.mm).
+        void setLayerImage(NSView* view, const BLImage& image);
 
         struct MacAccess {
             // RootView

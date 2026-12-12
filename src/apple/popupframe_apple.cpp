@@ -1,6 +1,5 @@
-// Apple placeholder for PopupFrame. The native popup window (borderless, topmost,
-// non-activating) and the outside-click dismissal hook are not ported yet.
-// TODO: NSPanel (nonactivating) / UIKit presentation + NSEvent local/global monitor.
+// iOS placeholder for PopupFrame (macOS: src/macos/popupframe_macos.mm).
+// TODO(macport): UIKit presentation.
 #include "newui/popupframe.h"
 
 namespace newui {

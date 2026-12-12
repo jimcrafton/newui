@@ -1,5 +1,5 @@
-// The Apple half of controls.cpp's native-window touchpoints (see src/controls_platform.h).
-// TODO(macport): NSEvent.doubleClickInterval, the NSScreen visibleFrame of the owner, makeFirstResponder.
+// The drawing half of controls.cpp's platform hooks on Apple (see src/controls_platform.h). The native-window hooks are in
+// src/macos/controls_macos.mm and controls_ios_stub.cpp.
 #include "../controls_platform.h"
 #include "newui/rootview.h"
 #include "newui/uicolormanager.h"
@@ -7,19 +7,6 @@
 #include <algorithm>
 
 namespace newui::detail {
-
-    unsigned doubleClickMilliseconds() { return 500; }
-    float doubleClickSlopX() { return 2.0f; }
-    float doubleClickSlopY() { return 2.0f; }
-
-    void destroyPopupWindow(NativeWindowHandle) {}
-
-    // No native windows yet, so no popup owner: DropDownList::openPopup() quietly does nothing.
-    NativeWindowHandle popupOwnerWindow(RootView&) { return nullptr; }
-
-    bool workAreaAround(NativeWindowHandle, float&, float&) { return false; }
-
-    void focusNativeWindow(RootView&) {}
 
     BLRgba32 buttonLabelColor(const ThemedButtonStyle* style, BLRgba32 normal) {
         return style != nullptr && style->defaulted && style->enabled ? BLRgba32(0xFFFFFFFFu) : normal;

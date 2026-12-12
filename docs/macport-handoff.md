@@ -501,3 +501,37 @@ User direction: the Mac port follows Apple conventions (no in-window menu bar; `
 * Mac: build OK, ctest 742/742. Not verified by hand: clicking the menus, Command shortcuts, launching the `.app`s from Finder.
 
 Next: popups (NSPanel) so `DropDownList` and tooltips work; custom cursors (`themes1` reports `loadPath()` failing).
+
+## Popups: DropDownList on the Mac (2026-12-12)
+
+The menu bar and `.app` bundle work is committed (`f6808c6`).
+
+`src/macos/popupframe_macos.mm` backs `PopupFrame`: a borderless non-activating `NSPanel`, a child window of its owner, never key (so
+arrow keys, Return and Escape stay with the `DropDownList`). Local/global event monitors and owner notifications dismiss it (click
+elsewhere, which is swallowed; owner resize/close/resign key; app deactivation). `src/macos/controls_macos.mm` implements the
+native-window hooks of `controls_platform.h` (the drawing hooks stay in `apple/controls_apple.cpp`; iOS gets `controls_ios_stub.cpp`).
+Popup panels get hover tracking although never key, and Quit ignores them. No shared C++ changed; CMake edits are in the non-Windows
+branches. Mac: build OK, ctest 748 (6 new in `test_popup_macos.mm`). Not verified by hand: how it looks, hover, wheel scrolling in a
+long list, clicks in another application, a drop-down near the bottom of the screen.
+
+Still stubs on the Mac: `ToolFrame`, `PopupTool`/`CalloutTool` (needs a transparent panel), dialogs. Custom cursors (`themes1` reports
+`loadPath()` failing).
+
+`mvc1` (it has a `DropDownList`) now builds on the Mac as `out/macos/Debug/mvc1.app`; its two Windows includes are guarded and the
+closed-frame `printf` no longer prints the HWND. Windows build of that edit pending.
+
+User hand-tested (2026-12-12): `mvc1`, its `DropDownList` popup and keyboard input all seem OK.
+
+## PopupTool and ToolFrame on the Mac (2026-12-12), Windows build pending
+
+`PopupTool`/`CalloutTool`: `src/apple/popuptool_apple.cpp` keeps the shared model (underlay, compositing, dismiss); the window is
+behind `src/apple/popuptool_platform.h` (`src/macos/popuptool_macos.mm`: transparent borderless `NSPanel`, child of its owner,
+takes the keyboard, resigning key = lost focus; iOS: `popuptool_ios_stub.cpp`). `RootView::initialize()` on macOS asks
+`preCreateHints()` for `kTopLevelPopupStyle`. `ToolFrame`: `src/macos/toolframe_macos.mm` (utility `NSPanel`, close hides,
+key only if `activatesOnClick()`); `src/apple/toolframe_apple.cpp` is iOS only now.
+`popuptool1` builds on the Mac (`popuptool1.app`) and no longer uses Win32 calls (it centres on the frame's client area through
+`localToScreen`): Windows build of that example pending. Mac: build OK, ctest 754 (6 new in `test_toolwindows_macos.mm`).
+Not verified by hand: how popups look (shadow, shape), clicking in them, dismissal by clicking elsewhere, ToolFrame dragging and
+resizing (no example uses it). `ToolFrame::setMinimumSize()` takes effect at the next `show()` on the Mac.
+
+Next: dialogs, custom cursors.

@@ -9,6 +9,7 @@
 #include "newui/mouse_constants.h"
 #include "newui/subview.h"
 #include "../rootview_platform.h"
+#include "../apple/popuptool_platform.h"
 #include "coordinates.h"
 #include "macaccess.h"
 
@@ -151,14 +152,22 @@ namespace {
     }
 }
 
+- (void)viewDidMoveToWindow {
+    [super viewDidMoveToWindow];
+    [self updateTrackingAreas];  // the options depend on the kind of window
+}
+
 - (void)updateTrackingAreas {
     [super updateTrackingAreas];
     if (_tracking != nil) {
         [self removeTrackingArea:_tracking];
     }
+    // A popup's panel is never key, yet its rows still need hover (and AppKit allows no cursor updates for that case).
+    const NSTrackingAreaOptions activity = [self.window isKindOfClass:NSPanel.class]
+        ? NSTrackingActiveAlways
+        : NSTrackingActiveInKeyWindow | NSTrackingCursorUpdate;
     _tracking = [[NSTrackingArea alloc] initWithRect:NSZeroRect
-        options:NSTrackingMouseMoved | NSTrackingMouseEnteredAndExited | NSTrackingCursorUpdate |
-                NSTrackingActiveInKeyWindow | NSTrackingInVisibleRect
+        options:NSTrackingMouseMoved | NSTrackingMouseEnteredAndExited | NSTrackingInVisibleRect | activity
         owner:self userInfo:nil];
     [self addTrackingArea:_tracking];
 }
@@ -323,6 +332,16 @@ namespace newui {
             return false;
         }
 
+        // A PopupTool asks for a window of its own, owned by parent, through preCreateHints().
+        size_t classFlags = 0, styleFlags = 0, exStyleFlags = 0;
+        if (parentFrame_ == nullptr) {
+            preCreateHints(classFlags, styleFlags, exStyleFlags);
+        }
+        const bool popup = (styleFlags & detail::kTopLevelPopupStyle) != 0;
+        if (popup && NSApp == nil) {
+            return false;
+        }
+
         NUIRootView* view = [[NUIRootView alloc] initWithFrame:NSZeroRect];
         view.owner = this;
         MacAccess::setViewHandle(*this, (void*)CFBridgingRetain(view));
@@ -331,6 +350,8 @@ namespace newui {
             NSWindow* window = (__bridge NSWindow*)parent;
             window.contentView = view;
             view.layer.contentsScale = window.backingScaleFactor;
+        } else if (popup) {
+            detail::attachPopupToolPanel(view, parent, bounds_);
         } else {
             // Hosted: the caller owns the parent view.
             NSView* host = (__bridge NSView*)parent;
@@ -348,6 +369,9 @@ namespace newui {
         postCreate();
 
         [view.window makeFirstResponder:view];
+        if (popup) {
+            detail::showPopupToolPanel(view);
+        }
 
         return View::initialize();
     }
@@ -363,6 +387,7 @@ namespace newui {
         }
         NUIRootView* view = CFBridgingRelease(viewHandle_);
         view.owner = nullptr;
+        detail::closePopupToolPanel(view);
         if (view != view.window.contentView) {
             [view removeFromSuperview];
         }

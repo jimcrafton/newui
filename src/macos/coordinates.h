@@ -3,6 +3,8 @@
 // measured from the bottom-left of the primary screen.
 #import <AppKit/AppKit.h>
 
+#include "newui/geometry.h"
+
 namespace newui {
 
     namespace detail {
@@ -18,6 +20,13 @@ namespace newui {
         inline CGFloat primaryScreenHeight() {
             NSScreen* primary = NSScreen.screens.firstObject;
             return primary != nil ? NSMaxY(primary.frame) : 0.0;
+        }
+
+        // A rect in screen pixels as an AppKit screen rect.
+        inline NSRect screenRectFrom(const Rect& pixels, CGFloat scale) {
+            const CGFloat height = pixels.size().height / scale;
+            return NSMakeRect(pixels.left() / scale, primaryScreenHeight() - pixels.top() / scale - height,
+                              pixels.size().width / scale, height);
         }
 
     }

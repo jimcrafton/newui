@@ -18,7 +18,8 @@
 // loop returns into Application::run() rather than the process exiting underneath it.
 - (NSApplicationTerminateReply)applicationShouldTerminate:(NSApplication*)application {
     for (NSWindow* window in [application.windows copy]) {
-        if (window.visible || window.miniaturized) {
+        // Popup panels go with the window that owns them.
+        if (![window isKindOfClass:NSPanel.class] && (window.visible || window.miniaturized)) {
             [window performClose:nil];
         }
     }

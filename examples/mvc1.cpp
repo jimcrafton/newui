@@ -8,8 +8,10 @@
 // Model::size()/TreeModel::childCount().
 
 #include "newui/newui.h"
+#ifdef _WIN32
 #include "newui/win32/winheaders.h"
 #include "newui/win32/nativehandles.h"
+#endif
 #include "newui/application.h"
 #include "newui/controls.h"
 #include "newui/frame.h"
@@ -43,7 +45,7 @@
 extern void registerReflectionData();
 
 newui::SyncReturn FrameClosed(newui::Frame& frame) {
-    printf("Frame (%p, hwnd: %p) closed, exiting application.\n", &frame, newui::win32::toHWND(frame.frameHandle()));
+    printf("Frame (%p) closed, exiting application.\n", static_cast<void*>(&frame));
     return newui::SyncReturn::Handled;
 }
 
