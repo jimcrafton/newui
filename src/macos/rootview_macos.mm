@@ -1,6 +1,6 @@
 // The macOS half of RootView: one NSView (NUIRootView) per RootView, which does what RootView's WndProc does on Windows -
 // turns native input into mouseDown()/mouseMove()/keyEvent() and so on. Everything else is src/rootview.cpp.
-// TODO(macport): NSTextInputClient (dead keys, emoji, IME), drag and drop, pen/tablet data, custom cursors.
+// TODO(macport): NSTextInputClient (dead keys, emoji, IME), drag and drop, pen/tablet data.
 #include "newui/rootview.h"
 #include "newui/application.h"
 #include "newui/cursor.h"
@@ -76,17 +76,8 @@ namespace {
         return plain.length > 0 ? characterKeyCode([plain characterAtIndex:0]) : newui::vkUndefined;
     }
 
-    NSCursor* nativeCursor(newui::CursorKind kind) {
-        switch (kind) {
-            case newui::CursorKind::IBeam: return NSCursor.IBeamCursor;
-            case newui::CursorKind::Cross: return NSCursor.crosshairCursor;
-            case newui::CursorKind::Hand: return NSCursor.pointingHandCursor;
-            case newui::CursorKind::SizeNS: return NSCursor.resizeUpDownCursor;
-            case newui::CursorKind::SizeWE: return NSCursor.resizeLeftRightCursor;
-            case newui::CursorKind::SizeAll: return NSCursor.openHandCursor;
-            case newui::CursorKind::No: return NSCursor.operationNotAllowedCursor;
-            default: return NSCursor.arrowCursor;
-        }
+    NSCursor* nativeCursor(const newui::Cursor& cursor) {
+        return (__bridge NSCursor*)cursor.handle() ?: NSCursor.arrowCursor;
     }
 
 }
@@ -175,7 +166,7 @@ namespace {
 - (void)cursorUpdate:(NSEvent*)event {
     if (_owner != nullptr) {
         newui::View* target = MacAccess::cursorTargetAt(*_owner, [self pixelPoint:event]);
-        [nativeCursor(target->cursor().kind()) set];
+        [nativeCursor(target->cursor()) set];
     }
 }
 
@@ -308,7 +299,7 @@ namespace newui {
         }
 
         void applyCursor(const Cursor& cursor) {
-            [nativeCursor(cursor.kind()) set];
+            [nativeCursor(cursor) set];
         }
 
         void releaseNativeThemes(View&) {}

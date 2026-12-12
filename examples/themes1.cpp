@@ -59,6 +59,7 @@
 #include "newui/keyboard_constants.h"
 #include "newui/font.h"
 #include "newui/fontmanager.h"
+#include <filesystem>
 #include <blend2d/blend2d.h>
 
 #include <iostream>
@@ -413,6 +414,15 @@ newui::SubView* MakePanel(const std::string& name, const std::string& background
 // would just ship a hand-authored cursor PNG under Resources/Cursors/
 // instead and reference it by name alone (see Bundle, bundle.h -
 // loadCursorFromFile() already falls back to that location).
+std::string DotCursorPath() {
+#ifdef __APPLE__
+    // An app opened from the Finder runs in "/", which it can't write to.
+    return (std::filesystem::temp_directory_path() / "themes1_dot_cursor.png").string();
+#else
+    return "themes1_dot_cursor.png";
+#endif
+}
+
 void WriteDotCursorPNG(const std::string& path) {
     const int size = 32;
     BLImage image(size, size, BL_FORMAT_PRGB32);
@@ -693,8 +703,8 @@ int main() {
     content1->setLayoutParams(std::make_unique<newui::FlexLayoutParams>(1.0f));
     // View::cursor().loadPath() demo - a real 32x32 PNG with alpha,
     // generated at runtime by WriteDotCursorPNG() above (see its comment).
-    WriteDotCursorPNG("themes1_dot_cursor.png");
-    if (!content1->cursor().loadPath("themes1_dot_cursor.png")) {
+    WriteDotCursorPNG(DotCursorPath());
+    if (!content1->cursor().loadPath(DotCursorPath())) {
         std::cerr << "cursor().loadPath() failed for content1's cursor\n";
     }
     mainRow->addChild(content1);
@@ -930,7 +940,7 @@ int main() {
     // PNG (WriteDotCursorPNG(), already generated above) as a repeating
     // pattern fill (BLPattern's own default extend mode) in place of
     // content3's plain "mediumseagreen" solid color from MakePanel().
-    if (!content3->style().setBackgroundImage("themes1_dot_cursor.png")) {
+    if (!content3->style().setBackgroundImage(DotCursorPath())) {
         std::cerr << "setBackgroundImage() failed for content3's background\n";
     }
     mainRow->addChild(content3);

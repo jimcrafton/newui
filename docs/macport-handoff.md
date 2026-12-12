@@ -561,3 +561,11 @@ Possible Windows bug seen while reading (not touched): `Dialog::show()` only cal
 Not done: the async dialog APIs of plan 4.8 (needed for iOS).
 
 Next: custom cursors.
+
+## Custom cursors on the Mac (2026-12-12), Windows build pending (themes1 only)
+
+`src/macos/cursor_macos.mm` backs `Cursor` (`apple/cursor_stub.cpp` is iOS only now): `handle()` is an `NSCursor`; PNG/SVG files and
+`BLImage`s load as on Windows (same size limits, `Resources/Cursors/` fallback), one point per pixel, SVG rasterized at 2x for Retina.
+macOS has no public wait, app-starting or help cursor (arrow); diagonal resize shapes need macOS 15. `themes1` writes its demo cursor
+PNG to the temp directory on Apple (a Finder-launched app runs in `/`). Mac: build OK, ctest 764. Not verified by hand: how the
+cursors look and change on hover.

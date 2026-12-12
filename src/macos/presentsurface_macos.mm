@@ -11,10 +11,10 @@ namespace newui {
 
     namespace detail {
 
-        void setLayerImage(NSView* view, const BLImage& image) {
+        CGImageRef createCGImage(const BLImage& image) {
             BLImageData data;
             if (image.get_data(&data) != BL_SUCCESS || data.stride <= 0) {
-                return;
+                return nullptr;
             }
             CFDataRef pixels = CFDataCreate(kCFAllocatorDefault, static_cast<const UInt8*>(data.pixel_data),
                                             CFIndex(data.stride) * data.size.h);
@@ -22,8 +22,19 @@ namespace newui {
             CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
             const CGBitmapInfo info = kCGBitmapByteOrder32Little |
                 (data.format == BL_FORMAT_PRGB32 ? kCGImageAlphaPremultipliedFirst : kCGImageAlphaNoneSkipFirst);
-            CGImageRef frame = CGImageCreate(size_t(data.size.w), size_t(data.size.h), 8, 32, size_t(data.stride),
-                                             space, info, provider, nullptr, false, kCGRenderingIntentDefault);
+            CGImageRef result = CGImageCreate(size_t(data.size.w), size_t(data.size.h), 8, 32, size_t(data.stride),
+                                              space, info, provider, nullptr, false, kCGRenderingIntentDefault);
+            CGColorSpaceRelease(space);
+            CGDataProviderRelease(provider);
+            CFRelease(pixels);
+            return result;
+        }
+
+        void setLayerImage(NSView* view, const BLImage& image) {
+            CGImageRef frame = createCGImage(image);
+            if (frame == nullptr) {
+                return;
+            }
 
             [CATransaction begin];
             [CATransaction setDisableActions:YES];  // no cross-fade between frames
@@ -31,9 +42,6 @@ namespace newui {
             [CATransaction commit];
 
             CGImageRelease(frame);
-            CGColorSpaceRelease(space);
-            CGDataProviderRelease(provider);
-            CFRelease(pixels);
         }
 
     }

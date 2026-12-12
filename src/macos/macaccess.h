@@ -5,6 +5,7 @@
 #include "newui/rootview.h"
 
 @class NSView;
+typedef struct CGImage* CGImageRef;
 
 namespace newui {
 
@@ -17,6 +18,9 @@ namespace newui {
         void attachPopupToolPanel(NSView* view, NativeWindowHandle owner, const Rect& bounds);
         void showPopupToolPanel(NSView* view);
         void closePopupToolPanel(NSView* view);  // nothing for a view without one
+
+        // A copy of image's pixels (PRGB32 or XRGB32), for the caller to release; null if it has none.
+        CGImageRef createCGImage(const BLImage& image);
 
         // Makes image the contents of the view's layer (presentsurface_macos.mm).
         void setLayerImage(NSView* view, const BLImage& image);

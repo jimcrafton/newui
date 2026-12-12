@@ -226,7 +226,6 @@ endif()
 # Placeholders for what has no Apple implementation yet.
 if(APPLE)
     target_sources(newui PRIVATE
-        "src/apple/cursor_stub.cpp"
         "src/apple/fontmanager_apple.cpp"
         "src/apple/uicolormanager_apple.cpp"
         "src/apple/graphics_apple.cpp"
@@ -259,6 +258,7 @@ if(APPLE)
             "src/apple/controls_ios_stub.cpp"
             "src/apple/popuptool_ios_stub.cpp"
             "src/apple/dialogs_apple.cpp"
+            "src/apple/cursor_stub.cpp"
             "src/apple/toolframe_apple.cpp")
     else()
         set(newui_macos_sources
@@ -274,7 +274,8 @@ if(APPLE)
             "src/macos/controls_macos.mm"
             "src/macos/popuptool_macos.mm"
             "src/macos/toolframe_macos.mm"
-            "src/macos/dialogs_macos.mm")
+            "src/macos/dialogs_macos.mm"
+            "src/macos/cursor_macos.mm")
         target_sources(newui PRIVATE ${newui_macos_sources})
         set_source_files_properties(${newui_macos_sources} PROPERTIES COMPILE_FLAGS "-fobjc-arc")
         target_link_libraries(newui PUBLIC "-framework AppKit" "-framework QuartzCore"
