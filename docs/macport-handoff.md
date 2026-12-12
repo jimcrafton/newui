@@ -324,3 +324,12 @@ common controls, buffered paint, the hidden helper window), `stopPlatform()`, `d
 manifest pragma and the dummy window's WndProc, now a file-local `dummyWndProc` (the private static `Application::DummyWndProc` declaration was
 removed from `application.h`). Apple: no native setup yet, so `Application::run()` throws "Failed to initialize frame" (TODO NSApplication/UIApplicationMain).
 Mac: build OK, ctest 226/226. Remaining link blockers for `registerReflectionData()`: `Dialog` (12 symbols), `PopupFrame` (6), `PopupTool/CalloutTool` (14), and the 47 `text::`.
+
+## Application verified on Windows; dialogs split (2026-12-11), Windows build pending
+
+`dialogs.cpp` shared: `Dialog()`/`~Dialog()`, result/closed state, `show`, `showModal` (x3), `close`, `ensureInitialized`, `handleFrameClosed`.
+Hooks in `src/dialogs_platform.h`: `destroyNativeWindow`, `requestNativeClose` (Windows: DestroyWindow / PostMessage WM_CLOSE).
+`win32/dialogs_win32.cpp` = the static `showMessageBox/showOpenFile/showOpenFileMulti/showSaveFile/showBrowseForFolder` (IFileDialog), the
+anchor/centering helpers, `Dialog::initialize()`, `Dialog::handleMessage()`. `apple/dialogs_apple.cpp`: native dialogs report cancelled/false
+(TODO NSAlert/NSOpenPanel/NSSavePanel, UIKit equivalents), `initialize()` false. Mac: build OK, ctest 226/226.
+Remaining link blockers for `registerReflectionData()`: `PopupFrame` (6), `PopupTool/CalloutTool` (14), `text::` (47).
