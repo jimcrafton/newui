@@ -111,6 +111,7 @@ add_library(newui STATIC
     "include/newui/displayunit.h" "src/displayunit.cpp"
     "src/compositing.cpp"
     "src/fontmanager.cpp" "src/uicolormanager.cpp"
+    "include/newui/runloop.h" "src/runloop.cpp"
     "include/newui/mouse_constants.h"
     "include/newui/color.h" "src/color.cpp"
     "include/newui/color_constants.h"
@@ -182,7 +183,7 @@ if(WIN32)
         "include/newui/dxgipresentsurface.h" "src/dxgipresentsurface.cpp"
         "src/presentsurface.cpp"
         "src/win32/fontmanager_win32.cpp"
-        "src/runloop.cpp"
+        "src/win32/runloop_win32.cpp"
         "src/utils.cpp"
         "src/win32/view_win32.cpp"
         "src/win32/displaymetrics_win32.cpp"
@@ -220,7 +221,8 @@ if(APPLE)
         "src/apple/uicolormanager_apple.cpp"
         "src/apple/graphics_apple.cpp"
         "src/apple/bundle_apple.cpp"
-        "src/apple/specialfolders_apple.cpp")
+        "src/apple/specialfolders_apple.cpp"
+        "src/apple/runloop_apple.cpp")
     target_link_libraries(newui PUBLIC "-framework CoreText" "-framework CoreFoundation")
 endif()
 

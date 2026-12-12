@@ -271,3 +271,17 @@ excluding unported headers from the Apple scan (tried: leaves 18 missing symbols
   `text::` layer (`TextStorage/Selection/Layout/Caret/Renderer`). Excluding `popupframe.h`/`popuptool.h` from the scan doesn't help either.
   Reverted; tree is back to the 213-test state. Decision needed: port `RunLoop`, `Frame`/`Dialog` (headless parts) and `text.cpp` for real (Phase 1),
   or scan only a curated subset of headers on Apple so registration covers the portable classes.
+
+## Option 1 chosen: real ports, in dependency order (2026-12-11)
+
+Order: **RunLoop** (done, below) -> headless `Frame`/`Dialog`/`MenuBar`/`Application` pieces -> `text.cpp` (+ `TextStorage/Selection/Layout/Caret/Renderer`)
+-> `controllers.cpp` (needs Frame/Dialog) -> then add `test_property/test_shapes/test_reflectionio` and an Apple global Environment calling
+`registerReflectionData()` (see the previous section for why those need every registered class to link).
+
+RunLoop split (Windows build pending): shared `src/runloop.cpp` (queues, timers, actions, thread map); `src/win32/runloop_win32.cpp` = the old
+pump (`run`, `runModal`, `runTillNotified`, wake-ups) moved verbatim plus `currentThreadId/startTimer/stopTimer/initPlatform`;
+`src/apple/runloop_apple.cpp` = CFRunLoop (version-0 source for post/quit, CFRunLoopTimer for postDelayed, idle between slices, quit veto via
+`onEnding`). `runloop.h` gained only private members: `initPlatform()`, `currentThreadId()`, `startTimer()`, `stopTimer()`,
+`std::shared_ptr<void> platform_`. `newui_app` still lists `src/runloop.cpp` itself (pre-existing duplication, harmless).
+Apple gaps (TODO in the file): hotkey `Action` matching in the pump, `runModal` owner disabling/close/Escape, cooperation with NSApplication.
+New `unittests/test_runloop_apple.cpp` (13 tests). Mac: build OK, ctest 226/226, RunLoop tests stable over 5 repeats.

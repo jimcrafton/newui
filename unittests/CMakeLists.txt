@@ -18,6 +18,7 @@ if(NOT WIN32)
         test_layout.cpp
         test_segmentedcontrol.cpp
         test_splitter.cpp
+        test_runloop_apple.cpp
     )
     target_link_libraries(newui_tests PRIVATE newui GTest::gtest_main Threads::Threads)
     include(GoogleTest)
