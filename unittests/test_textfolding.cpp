@@ -447,11 +447,15 @@ namespace {
 // On whole pixels the text is drawn opaque, over what's under it, with ClearType (when the system
 // uses it); off them it falls back to grayscale over a transparent bitmap.
 TEST(TextRendererClearType, OpaqueOnWholePixelsGrayscaleOtherwise) {
+#ifdef _WIN32
     UINT smoothing = 0;
     ::SystemParametersInfo(SPI_GETFONTSMOOTHINGTYPE, 0, &smoothing, 0);
     if (smoothing != FE_FONTSMOOTHINGCLEARTYPE) {
         GTEST_SKIP() << "ClearType is off on this machine";
     }
+#else
+    GTEST_SKIP() << "ClearType is a Windows text mode";
+#endif
     TextControl control;
     control.setBounds(Rect(0, 0, 300, 60));
     control.setText(u"meta: { author: \"x\" }");

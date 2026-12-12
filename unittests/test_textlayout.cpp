@@ -136,3 +136,33 @@ TEST(TextLayoutEngine, LineLengthExcludesTheLineBreak) {
     EXPECT_EQ(e.lineLength(0), 2u);
     EXPECT_EQ(e.lineStart(1), 4u);
 }
+
+TEST(TextRenderer, DrawsInTheGivenColourAndColourRunsOverrideIt) {
+    newui::Font font = testFont(20.0f);
+    auto redAndBlue = [&](std::vector<newui::text::TextColorRun> runs) {
+        BLImage image(160, 40, BL_FORMAT_PRGB32);
+        BLContext ctx(image);
+        ctx.clear_all();
+        newui::text::TextRenderer renderer;
+        renderer.render(ctx, 160, 40, std::u16string(u"WWWW WWWW"), font, newui::Color(1.0f, 0.0f, 0.0f, 1.0f), 0.0f, true, runs);
+        ctx.end();
+        BLImageData data{};
+        image.get_data(&data);
+        std::pair<int, int> counts{ 0, 0 };
+        for (int y = 0; y < 40; ++y) {
+            const auto* row = reinterpret_cast<const std::uint32_t*>(static_cast<const std::uint8_t*>(data.pixel_data) + y * data.stride);
+            for (int x = 0; x < 160; ++x) {
+                const std::uint32_t r = (row[x] >> 16) & 0xFF, b = row[x] & 0xFF;
+                counts.first += (r > 100 && b < 40) ? 1 : 0;
+                counts.second += (b > 100 && r < 40) ? 1 : 0;
+            }
+        }
+        return counts;
+    };
+    auto plain = redAndBlue({});
+    EXPECT_GT(plain.first, 20);
+    EXPECT_EQ(plain.second, 0);
+    auto mixed = redAndBlue({ newui::text::TextColorRun{ 0, 4, newui::Color(0.0f, 0.0f, 1.0f, 1.0f) } });
+    EXPECT_GT(mixed.second, 20);
+    EXPECT_GT(mixed.first, 20);
+}

@@ -128,7 +128,8 @@ namespace newui::text {
             std::size_t length = 0;      // its span of the text (hidden text included), not counting the line break
             std::size_t terminator = 0;  // the break's length: 0 (the last line), 1 or 2
             bool terminatorIsCr = false;
-            std::size_t textLine = 0;
+            std::size_t textLine = 0;    // the line of the text it starts on
+            std::size_t textLines = 1;   // how many lines of the text it shows (a collapsed fold joins several)
             float top = 0.0f;
             float height = 0.0f;         // all rows
             std::u16string text;         // what's laid out: the visible text with placeholders
@@ -167,6 +168,7 @@ namespace newui::text {
             }
         };
         std::map<std::string, Cf<CTFontRef>> fonts;
+        std::string lastFontKey;
         std::vector<Line> lines;
         float contentWidth = 0.0f;
         float contentHeight = 0.0f;
@@ -234,10 +236,9 @@ namespace newui::text {
     bool TextLayoutEngine::update(const TextStorage& storage, const Font& font, float maxWidth, float maxHeight, bool wordWrap,
             const std::vector<TextFontRun>& fontRuns, const std::vector<TextFold>& folds, std::size_t tabWidth) {
         Impl& impl = *impl_;
-        impl.lines.clear();
-        impl.contentWidth = 0.0f;
 
-        const std::size_t textSize = storage.length();
+        const PieceTree snapshot = storage.snapshot();
+        const std::size_t textSize = snapshot.length();
         // Only collapsed folds matter, outermost first where they start together.
         std::vector<TextFold> collapsed;
         for (const TextFold& fold : folds) {
@@ -248,6 +249,13 @@ namespace newui::text {
         });
 
         const FontKey baseKey{ font.name(), font.size(), font.bold(), font.italic() };
+        const std::string baseKeyString = keyString(baseKey);
+        const bool sameShape = baseKeyString == impl.lastFontKey && lastMaxWidth_ == maxWidth && lastMaxHeight_ == maxHeight
+            && lastWordWrap_ == wordWrap && lastTabWidth_ == tabWidth && !impl.lines.empty();
+        if (sameShape && snapshot.equals(lastText_) && lastFontRuns_ == fontRuns && lastFolds_ == collapsed) {
+            return true;
+        }
+
         CTFontRef baseFont = impl.fontFor(baseKey);
         const float baseAscent = static_cast<float>(CTFontGetAscent(baseFont));
         const float baseDescent = static_cast<float>(CTFontGetDescent(baseFont));
@@ -281,8 +289,6 @@ namespace newui::text {
             if (run.length > 0) { sortedRuns.push_back(&run); }
         }
         std::sort(sortedRuns.begin(), sortedRuns.end(), [](const TextFontRun* a, const TextFontRun* b) { return a->start < b->start; });
-        std::size_t nextRun = 0;
-        std::vector<const TextFontRun*> activeRuns;
 
         auto decorationFor = [](CTFontRef f, std::size_t from, std::size_t to, bool underline, bool strike) {
             Impl::Decoration d;
@@ -293,9 +299,10 @@ namespace newui::text {
             return d;
         };
 
-        float top = 0.0f;
-        // Lays out one line (segments/placeholders/text already filled in).
-        auto finish = [&](Impl::Line& line) {
+        // Lays out one line (segments / placeholders / text already filled in): its rows, and the runs on it.
+        std::size_t nextRun = 0;
+        std::vector<const TextFontRun*> activeRuns;
+        auto finish = [&](Impl::Line& line, std::vector<Impl::Line>& out) {
             const std::size_t n = line.text.size();
             Cf<CFStringRef> str(CFStringCreateWithCharacters(nullptr, reinterpret_cast<const UniChar*>(line.text.data()), static_cast<CFIndex>(n)));
             Cf<CFMutableAttributedStringRef> as(CFAttributedStringCreateMutable(nullptr, 0));
@@ -303,6 +310,8 @@ namespace newui::text {
             if (n > 0) {
                 CFAttributedStringSetAttribute(as.get(), CFRangeMake(0, n), kCTFontAttributeName, baseFont);
                 CFAttributedStringSetAttribute(as.get(), CFRangeMake(0, n), kCTParagraphStyleAttributeName, paragraph.get());
+                // Draw in the context's fill colour (set per colour-run piece), not Core Text's default black.
+                CFAttributedStringSetAttribute(as.get(), CFRangeMake(0, n), kCTForegroundColorFromContextAttributeName, kCFBooleanTrue);
                 if (font.underlined() || font.strikeThrough()) {
                     line.decorations.push_back(decorationFor(baseFont, 0, n, font.underlined(), font.strikeThrough()));
                 }
@@ -346,59 +355,132 @@ namespace newui::text {
                     width = CTLineGetTypographicBounds(row.line.get(), &ascent, &descent, &leading);
                     width -= CTLineGetTrailingWhitespaceWidth(row.line.get());
                 }
-                row.ascent = std::max(static_cast<float>(ascent), baseAscent);
-                row.height = row.ascent + std::max(static_cast<float>(descent), baseDescent) + std::max(static_cast<float>(leading), baseLeading);
+                // Whole pixels, so baselines and row edges land on pixel boundaries (crisp lines, decorations).
+                row.ascent = std::ceil(std::max(static_cast<float>(ascent), baseAscent));
+                row.height = row.ascent + std::ceil(std::max(static_cast<float>(descent), baseDescent))
+                    + std::round(std::max(static_cast<float>(leading), baseLeading));
                 row.top = rowTop;
                 row.width = static_cast<float>(std::max(0.0, width));
-                impl.contentWidth = std::max(impl.contentWidth, row.width);
                 rowTop += row.height;
                 line.rows.push_back(std::move(row));
                 at += count;
             } while (at < n);
             line.height = rowTop;
-            top += line.height;
-            impl.lines.push_back(std::move(line));
+            out.push_back(std::move(line));
         };
 
-        std::size_t pos = 0, textLine = 0, nextFold = 0;
-        bool done = false;
-        while (!done) {
-            Impl::Line line;
-            line.start = pos;
-            line.textLine = textLine;
-            line.top = top;
-            while (true) {
-                std::size_t breakLength = 0;
-                const std::size_t lineBreak = storage.findLineBreak(pos, &breakLength);
-                const std::size_t end = lineBreak == TextStorage::npos ? textSize : lineBreak;
-                while (nextFold < collapsed.size() && collapsed[nextFold].start < pos) { ++nextFold; }   // inside hidden text
-                if (nextFold < collapsed.size() && collapsed[nextFold].start <= end) {
-                    const TextFold& fold = collapsed[nextFold++];
-                    const std::size_t foldEnd = std::min(fold.start + fold.length, textSize);
-                    line.segments.push_back({ pos, line.text.size(), fold.start - pos });
-                    storage.appendTo(TextRange(pos, fold.start - pos), line.text);
-                    line.placeholders.push_back({ line.text.size(), fold.placeholder.size(), fold.start, foldEnd });
-                    line.text += fold.placeholder;
-                    textLine += storage.countLineBreaks(TextRange(fold.start, foldEnd - fold.start));
-                    pos = foldEnd;
-                    continue;
-                }
-                line.segments.push_back({ pos, line.text.size(), end - pos });
-                storage.appendTo(TextRange(pos, end - pos), line.text);
-                line.length = end - line.start;
-                line.terminator = lineBreak == TextStorage::npos ? 0 : breakLength;
-                line.terminatorIsCr = lineBreak != TextStorage::npos && storage.at(lineBreak) == u'\r';
-                done = lineBreak == TextStorage::npos;
-                pos = done ? textSize : lineBreak + breakLength;
-                break;
+        // Lays out the lines from text offset from (a line's start) until one would start at stopAt or past it, or the text ends.
+        auto build = [&](std::size_t from, std::size_t stopAt, std::vector<Impl::Line>& out) {
+            std::size_t nextFold = static_cast<std::size_t>(std::lower_bound(collapsed.begin(), collapsed.end(), from,
+                [](const TextFold& fold, std::size_t offset) { return fold.start < offset; }) - collapsed.begin());
+            nextRun = static_cast<std::size_t>(std::lower_bound(sortedRuns.begin(), sortedRuns.end(), from,
+                [](const TextFontRun* run, std::size_t offset) { return run->start < offset; }) - sortedRuns.begin());
+            activeRuns.clear();
+            for (std::size_t i = 0; i < nextRun; ++i) {
+                if (sortedRuns[i]->start + sortedRuns[i]->length > from) { activeRuns.push_back(sortedRuns[i]); }   // began earlier
             }
-            ++textLine;
-            finish(line);
-        }
-        impl.contentHeight = top;
-        impl.lastBuilt = impl.lines.size();
+            std::size_t pos = from;
+            bool done = false;
+            while (!done && pos < stopAt) {
+                Impl::Line line;
+                line.start = pos;
+                while (true) {
+                    std::size_t breakLength = 0;
+                    const std::size_t lineBreak = storage.findLineBreak(pos, &breakLength);
+                    const std::size_t end = lineBreak == TextStorage::npos ? textSize : lineBreak;
+                    while (nextFold < collapsed.size() && collapsed[nextFold].start < pos) { ++nextFold; }   // inside hidden text
+                    if (nextFold < collapsed.size() && collapsed[nextFold].start <= end) {
+                        const TextFold& fold = collapsed[nextFold++];
+                        const std::size_t foldEnd = std::min(fold.start + fold.length, textSize);
+                        line.segments.push_back({ pos, line.text.size(), fold.start - pos });
+                        storage.appendTo(TextRange(pos, fold.start - pos), line.text);
+                        line.placeholders.push_back({ line.text.size(), fold.placeholder.size(), fold.start, foldEnd });
+                        line.text += fold.placeholder;
+                        line.textLines += storage.countLineBreaks(TextRange(fold.start, foldEnd - fold.start));
+                        pos = foldEnd;
+                        continue;
+                    }
+                    line.segments.push_back({ pos, line.text.size(), end - pos });
+                    storage.appendTo(TextRange(pos, end - pos), line.text);
+                    line.length = end - line.start;
+                    line.terminator = lineBreak == TextStorage::npos ? 0 : breakLength;
+                    line.terminatorIsCr = lineBreak != TextStorage::npos && storage.at(lineBreak) == u'\r';
+                    done = lineBreak == TextStorage::npos;
+                    pos = done ? textSize : lineBreak + breakLength;
+                    break;
+                }
+                finish(line, out);
+            }
+        };
 
-        lastText_ = storage.snapshot();
+        // An edit re-lays out only the lines it touched: the lines wholly before the changed span, and the ones after it
+        // (moved by the edit's delta), are kept - provided nothing else about the layout changed.
+        std::vector<Impl::Line> old = std::move(impl.lines);
+        std::vector<Impl::Line> fresh;
+        std::size_t keepHead = 0, keepTailFrom = old.size();
+        std::ptrdiff_t delta = 0;
+        if (sameShape && lastFontRuns_ == fontRuns && lastFolds_ == collapsed) {
+            const std::size_t oldSize = lastText_.length();
+            const std::size_t shorter = std::min(oldSize, textSize);
+            const std::size_t prefix = snapshot.commonPrefixLength(lastText_);
+            const std::size_t suffix = snapshot.commonSuffixLength(lastText_, shorter - std::min(prefix, shorter));
+            delta = static_cast<std::ptrdiff_t>(textSize) - static_cast<std::ptrdiff_t>(oldSize);
+            // Lines ending (break included) strictly inside the unchanged prefix: a following char is unchanged too, so a
+            // "\r" still can't have become half of a new "\r\n".
+            while (keepHead < old.size() && old[keepHead].terminator > 0
+                    && old[keepHead].end() + old[keepHead].terminator < prefix) {
+                ++keepHead;
+            }
+            // Lines starting past the unchanged suffix's first char (so the break before them is unchanged as well). Their
+            // text moves by delta, which folds or runs reaching past the edit would not follow - so those block it.
+            bool movable = delta == 0;
+            if (!movable) {
+                movable = true;
+                for (const TextFold& f : collapsed) { movable = movable && f.start + f.length <= prefix; }
+                for (const TextFontRun& r : fontRuns) { movable = movable && r.start + r.length <= prefix; }
+            }
+            if (movable) {
+                std::size_t j = old.size();
+                while (j > keepHead && old[j - 1].start > oldSize - suffix) { --j; }
+                keepTailFrom = j;
+            }
+        }
+        std::vector<Impl::Line> lines;
+        lines.reserve(old.size() + 4);
+        for (std::size_t i = 0; i < keepHead; ++i) { lines.push_back(std::move(old[i])); }
+        const std::size_t from = keepHead == 0 ? 0 : lines.back().end() + lines.back().terminator;
+        const std::size_t stopAt = keepTailFrom < old.size()
+            ? static_cast<std::size_t>(static_cast<std::ptrdiff_t>(old[keepTailFrom].start) + delta) : textSize + 1;
+        build(from, stopAt, fresh);
+        impl.lastBuilt = fresh.size();
+        for (auto& line : fresh) { lines.push_back(std::move(line)); }
+        for (std::size_t i = keepTailFrom; i < old.size(); ++i) {
+            Impl::Line& line = old[i];
+            line.start = static_cast<std::size_t>(static_cast<std::ptrdiff_t>(line.start) + delta);
+            for (LayoutSegment& seg : line.segments) { seg.textStart = static_cast<std::size_t>(static_cast<std::ptrdiff_t>(seg.textStart) + delta); }
+            for (Impl::Placeholder& p : line.placeholders) {
+                p.foldStart = static_cast<std::size_t>(static_cast<std::ptrdiff_t>(p.foldStart) + delta);
+                p.foldEnd = static_cast<std::size_t>(static_cast<std::ptrdiff_t>(p.foldEnd) + delta);
+            }
+            lines.push_back(std::move(line));
+        }
+
+        // Tops, line numbers and the content's extent, over every line.
+        float top = 0.0f;
+        std::size_t textLine = 0;
+        impl.contentWidth = 0.0f;
+        for (Impl::Line& line : lines) {
+            line.top = top;
+            line.textLine = textLine;
+            top += line.height;
+            textLine += line.textLines;
+            for (const Impl::Row& row : line.rows) { impl.contentWidth = std::max(impl.contentWidth, row.width); }
+        }
+        impl.lines = std::move(lines);
+        impl.contentHeight = top;
+        impl.lastFontKey = baseKeyString;
+
+        lastText_ = snapshot;
         lastMaxWidth_ = maxWidth;
         lastMaxHeight_ = maxHeight;
         lastWordWrap_ = wordWrap;

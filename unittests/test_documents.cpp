@@ -2,6 +2,7 @@
 #include "newui/win32/winheaders.h"
 #include "newui/models.h"
 
+#include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <string>
@@ -350,19 +351,19 @@ std::string readWholeFile(const std::string& path) {
 struct BackupFixture : ::testing::Test {
     std::string dir, path, bak;
     void SetUp() override {
-        char buf[MAX_PATH]{};
-        ::GetTempPathA(MAX_PATH, buf);
-        dir = std::string(buf) + "DocumentBackupTest";
-        ::CreateDirectoryA(dir.c_str(), nullptr);
-        path = dir + "\doc.txt";
+        std::error_code ec;
+        dir = (std::filesystem::temp_directory_path() / "DocumentBackupTest").string();
+        std::filesystem::create_directories(dir, ec);
+        path = (std::filesystem::path(dir) / "doc.txt").string();
         bak = path + ".bak";
-        ::DeleteFileA(path.c_str());
-        ::DeleteFileA(bak.c_str());
+        std::filesystem::remove(path, ec);
+        std::filesystem::remove(bak, ec);
     }
     void TearDown() override {
-        ::DeleteFileA(path.c_str());
-        ::DeleteFileA(bak.c_str());
-        ::RemoveDirectoryA(dir.c_str());
+        std::error_code ec;
+        std::filesystem::remove(path, ec);
+        std::filesystem::remove(bak, ec);
+        std::filesystem::remove(dir, ec);
     }
     void seed(const std::string& text) { std::ofstream(path, std::ios::binary) << text; }
 };
@@ -409,7 +410,7 @@ TEST_F(BackupFixture, SavingANewFileMakesNoBackup) {
     doc.content = "brand new";
     ASSERT_TRUE(doc.save(path));
 
-    EXPECT_EQ(::GetFileAttributesA(bak.c_str()), INVALID_FILE_ATTRIBUTES);
+    EXPECT_FALSE(std::filesystem::exists(bak));
 }
 
 TEST_F(BackupFixture, BackupCanBeDisabled) {
@@ -419,7 +420,7 @@ TEST_F(BackupFixture, BackupCanBeDisabled) {
     doc.content = "rewritten";
     ASSERT_TRUE(doc.save(path));
 
-    EXPECT_EQ(::GetFileAttributesA(bak.c_str()), INVALID_FILE_ATTRIBUTES);
+    EXPECT_FALSE(std::filesystem::exists(bak));
 }
 
 // ---------------------------------------------------------------------

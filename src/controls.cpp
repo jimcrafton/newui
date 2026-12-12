@@ -1,5 +1,5 @@
 #include "newui/controls.h"
-#include "newui/win32/nativehandles.h"
+#include "controls_platform.h"
 #include "newui/application.h"
 #include "newui/bundle.h"
 #include "newui/clipboardmgr.h"
@@ -3132,9 +3132,9 @@ namespace newui {
         // (::GetDoubleClickTime()/SM_CXDOUBLECLK/SM_CYDOUBLECLK).
         auto now = std::chrono::steady_clock::now();
         bool withinMultiClickWindow = clickCount_ > 0
-            && (now - lastClickTime_) <= std::chrono::milliseconds(::GetDoubleClickTime())
-            && std::abs(pt.x - lastClickPos_.x) <= (::GetSystemMetrics(SM_CXDOUBLECLK) / 2.0f)
-            && std::abs(pt.y - lastClickPos_.y) <= (::GetSystemMetrics(SM_CYDOUBLECLK) / 2.0f);
+            && (now - lastClickTime_) <= std::chrono::milliseconds(detail::doubleClickMilliseconds())
+            && std::abs(pt.x - lastClickPos_.x) <= detail::doubleClickSlopX()
+            && std::abs(pt.y - lastClickPos_.y) <= detail::doubleClickSlopY();
 
         lastClickTime_ = now;
         lastClickPos_ = pt;
@@ -5246,8 +5246,8 @@ namespace newui {
         // own destructor sees a live frameHandle_ next to a live
         // rootView_" reasoning as Dialog::~Dialog() (dialogs.cpp) -
         // Frame::~Frame() throws otherwise.
-        if (popup_ != nullptr && newui::win32::toHWND(popup_->frameHandle()) != nullptr) {
-            ::DestroyWindow(newui::win32::toHWND(popup_->frameHandle()));
+        if (popup_ != nullptr) {
+            detail::destroyPopupWindow(popup_->frameHandle());
         }
     }
 
@@ -5377,20 +5377,13 @@ namespace newui {
         }
 
         RootView* root = rootView();
-        if (root == nullptr || newui::win32::toHWND(root->windowHandle()) == nullptr) {
+        if (root == nullptr) {
             return;
         }
-        // The popup's owner has to be the real top-level window, not
-        // RootView's own WS_CHILD HWND - same reasoning
-        // MenuBarButtonClicked() (menus.cpp) already documents for
-        // TrackPopupMenu's owner.
-        // A Frame-owned RootView's owner is its Frame. A standalone RootView (no Application/Frame, e.g. one hosted
-        // in another process's window - see RootView's HWND-parent constructor) has no Frame, so fall back to the
-        // top-level window its own HWND lives under; returning here instead meant the popup silently never opened.
-        HWND ownerHwnd = root->getFrame() != nullptr ? newui::win32::toHWND(root->getFrame()->frameHandle()) : nullptr;
-        if (ownerHwnd == nullptr) {
-            ownerHwnd = ::GetAncestor(newui::win32::toHWND(root->windowHandle()), GA_ROOT);
-        }
+        // The popup's owner has to be the real top-level window, not RootView's own child window (the same reasoning
+        // MenuBarButtonClicked() (menus.cpp) documents for TrackPopupMenu's owner). detail::popupOwnerWindow() is null
+        // when the RootView has no live native window, or no top-level one to hang a popup on.
+        NativeWindowHandle ownerHwnd = detail::popupOwnerWindow(*root);
         if (ownerHwnd == nullptr) {
             return;
         }
@@ -5488,12 +5481,10 @@ namespace newui {
         // doesn't actually fit in *either* direction, falls back to the
         // plain below placement rather than adding further clamping logic
         // nothing has asked for.
-        HMONITOR monitor = ::MonitorFromWindow(ownerHwnd, MONITOR_DEFAULTTONEAREST);
-        MONITORINFO monitorInfo = {};
-        monitorInfo.cbSize = sizeof(monitorInfo);
-        if (monitor != nullptr && ::GetMonitorInfo(monitor, &monitorInfo)) {
-            float spaceBelow = float(monitorInfo.rcWork.bottom) - screenPt.y;
-            float spaceAbove = controlTopLeftScreen.y - float(monitorInfo.rcWork.top);
+        float workTop = 0.0f, workBottom = 0.0f;
+        if (detail::workAreaAround(ownerHwnd, workTop, workBottom)) {
+            float spaceBelow = workBottom - screenPt.y;
+            float spaceAbove = controlTopLeftScreen.y - workTop;
             if (popupHeight > spaceBelow && popupHeight <= spaceAbove) {
                 screenPt.y = controlTopLeftScreen.y - popupHeight;
             }
@@ -5544,9 +5535,7 @@ namespace newui {
         RootView* root = rootView();
         if (root != nullptr) {
             root->setFocusedSubView(this);
-            if (newui::win32::toHWND(root->windowHandle()) != nullptr) {
-                ::SetFocus(newui::win32::toHWND(root->windowHandle()));
-            }
+            detail::focusNativeWindow(*root);
         }
 
         style().markDirty();

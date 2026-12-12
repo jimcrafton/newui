@@ -399,3 +399,28 @@ placeholder, plus the line-break sliver) are done; placeholders draw in `foldCol
 as `text.h` documents (the first cut included it). Tests: two more in `unittests/test_textlayout.cpp`. Mac: ctest 303.
 `textfolding.cpp` (FoldingController etc.) can't move yet: it includes `controls.h`, and `controls.cpp` is still Windows-only, so it follows
 the controls split. Still open in the text engine: RTL-aware range rects.
+
+## Core Text engine, folds verified on Windows (2026-12-11)
+
+Windows build OK. Next: the `controls.cpp` split (then `textfolding.cpp` follows it).
+
+## controls.cpp, textfolding.cpp, clipboard on Apple (2026-12-11), Windows build pending
+
+**Shared now:** `controls.cpp`, `textfolding.cpp`, `fluentstyles.cpp` (new). **Mac:** build OK, ctest 729 (was 303; 1 disabled, 2 skipped).
+* `controls.h` includes `newui/themedstyles.h`, which dispatches to `win32/themedstyles.h` (Windows) or the new `include/newui/apple/themedstyles.h`
+  (generated from the Windows header by stripping the uxtheme parts: same public fields/enums/constructors, the Themed* classes draw as a plain
+  `ViewStyle` for now, `ThemedViewStyle::paintFromThemeData` is false). If the Windows header gains public members, mirror them in the Apple one.
+  Reflection: `cmake/ReflectGen.cmake` no longer excludes `controls.h`/`textfolding.h` on Apple, and excludes `include/newui/apple` on Windows (the
+  two headers declare the same class names).
+* The Fluent* paint code is pure Blend2D: moved verbatim from `win32/themedstyles.cpp` to `src/fluentstyles.cpp` (shared). On Apple, controls still
+  *default* to the Themed* styles, so they are unpainted; making the controls default to Fluent* on Apple is the quick way to get visible controls.
+* `controls_platform.h` hooks: `doubleClickMilliseconds/SlopX/SlopY`, `destroyPopupWindow`, `popupOwnerWindow`, `workAreaAround`, `focusNativeWindow`.
+  `win32/controls_win32.cpp` = the old inline Win32 calls; `apple/controls_apple.cpp` = defaults + no popup owner (so `DropDownList::openPopup()` does nothing yet).
+* `ClipboardManager`: `clipboardmgr.cpp` moved verbatim (git mv) to `src/win32/clipboardmgr_win32.cpp`; `apple/clipboardmgr_apple.cpp` is an in-process
+  clipboard with the same contract (text/plain = null-terminated UTF-16 bytes, a set replaces the content, delayed renderers). TODO NSPasteboard.
+* Tests now on Mac: `test_texthistory, test_items, test_controllers, test_documents, test_controls, test_table, test_textfolding`. `test_items.cpp` and
+  `test_documents.cpp` used Win32 file calls for temp dirs: ported to `std::filesystem` (also valid on Windows); the ClearType test skips off Windows.
+* Core Text engine fixes found by those tests: text must be drawn with `kCTForegroundColorFromContextAttributeName` (else Core Text draws black
+  regardless of the fill colour: colour runs / text colour were silently ignored); row ascent/height are whole pixels (underline decorations sat on
+  half pixels); edits now re-lay out only the touched lines (head/tail line reuse like the Windows engine; `layoutsBuiltLastUpdate`).
+* Still Windows-only: `test_text.cpp` (includes d2d1.h), and everything outside the shared list (`rootview` real window, menus native, drag and drop...).

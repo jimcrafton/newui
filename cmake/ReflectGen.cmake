@@ -120,11 +120,12 @@ if(APPLE)
             list(APPEND NEWUI_REFLECTGEN_PLATFORM_CLANG_ARGS -target arm64-apple-ios16.0)
         endif()
     endif()
-    # TODO(macport): controls.h/textfolding.h come back once the Themed*Style family has a neutral interface.
     set(NEWUI_REFLECTGEN_PLATFORM_EXCLUDES
-        ${CMAKE_CURRENT_SOURCE_DIR}/include/newui/win32
-        ${CMAKE_CURRENT_SOURCE_DIR}/include/newui/controls.h
-        ${CMAKE_CURRENT_SOURCE_DIR}/include/newui/textfolding.h)
+        ${CMAKE_CURRENT_SOURCE_DIR}/include/newui/win32)
+else()
+    # include/newui/apple/themedstyles.h declares the same Themed*Style names as the Windows header.
+    set(NEWUI_REFLECTGEN_PLATFORM_EXCLUDES
+        ${CMAKE_CURRENT_SOURCE_DIR}/include/newui/apple)
 endif()
 
 # Default OFF - scan-all is the real default (see reflection.md and this

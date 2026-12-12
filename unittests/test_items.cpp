@@ -5,6 +5,7 @@
 #include "newui/models.h"
 
 #include <any>
+#include <filesystem>
 #include <fstream>
 #include <string>
 #include <vector>
@@ -403,16 +404,18 @@ class PaintItemIconFixture : public ::testing::Test {
 protected:
     void SetUp() override {
         Bundle& bundle = Bundle::instance();
-        ::CreateDirectoryA(bundle.resourcesDir().c_str(), nullptr);
-        filePath_ = bundle.resourcesDir() + "\\paintItemIconTest.svg";
+        std::error_code ec;
+        std::filesystem::create_directories(bundle.resourcesDir(), ec);
+        filePath_ = (std::filesystem::path(bundle.resourcesDir()) / "paintItemIconTest.svg").string();
         std::ofstream file(filePath_, std::ios::binary);
         file << "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\">"
                 "<rect width=\"10\" height=\"10\" fill=\"#ff0000\"/></svg>";
     }
 
     void TearDown() override {
-        ::DeleteFileA(filePath_.c_str());
-        ::RemoveDirectoryA(Bundle::instance().resourcesDir().c_str());
+        std::error_code ec;
+        std::filesystem::remove(filePath_, ec);
+        std::filesystem::remove(Bundle::instance().resourcesDir(), ec);   // only if now empty
     }
 
     std::string filePath_;

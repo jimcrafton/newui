@@ -24,6 +24,13 @@ if(NOT WIN32)
         test_shapes.cpp
         test_reflectionio.cpp
         test_textlayout.cpp
+        test_texthistory.cpp
+        test_items.cpp
+        test_controllers.cpp
+        test_documents.cpp
+        test_controls.cpp
+        test_table.cpp
+        test_textfolding.cpp
     )
     target_link_libraries(newui_tests PRIVATE newui GTest::gtest_main Threads::Threads)
     include(GoogleTest)
