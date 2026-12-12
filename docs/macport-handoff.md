@@ -315,3 +315,12 @@ Suggested order: menus.cpp (MenuItem shared) -> application.cpp -> dialogs.cpp (
 GDI fallback measure. `apple/menus_apple.cpp` = `ContextMenu::show()` returns false (TODO NSMenu), native build functions empty.
 Mac: build OK, ctest 226/226. Remaining link blockers for `registerReflectionData()`: `Application` (instance/run/setName/setFrame), `Dialog`,
 `PopupFrame`, `PopupTool/CalloutTool`, and the `text::` layer (47 symbols). Next: `application.cpp`, then `dialogs.cpp`, popups, `text.cpp`.
+
+## Menus verified on Windows; application split (2026-12-11), Windows build pending
+
+`application.cpp` shared (singleton, name/frame, settings, `FrameClosed`, the `run()` skeleton). Hooks in `src/application_platform.h`:
+`startPlatform(appName, instanceHandle&, dummyWindowHandle&)` (Windows: DPI awareness, dark-mode opt-in, `ThemeData::reloadForCurrentMode()`,
+common controls, buffered paint, the hidden helper window), `stopPlatform()`, `destroyDummyWindow()`. `win32/application_win32.cpp` holds the comctl32
+manifest pragma and the dummy window's WndProc, now a file-local `dummyWndProc` (the private static `Application::DummyWndProc` declaration was
+removed from `application.h`). Apple: no native setup yet, so `Application::run()` throws "Failed to initialize frame" (TODO NSApplication/UIApplicationMain).
+Mac: build OK, ctest 226/226. Remaining link blockers for `registerReflectionData()`: `Dialog` (12 symbols), `PopupFrame` (6), `PopupTool/CalloutTool` (14), and the 47 `text::`.

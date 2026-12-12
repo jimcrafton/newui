@@ -175,7 +175,6 @@ private:
     
     std::unordered_map<std::string, std::string> customValues_;
 
-    static NativeLResult DummyWndProc(NativeWindowHandle hWnd, NativeMessage message, NativeWParam wParam, NativeLParam lParam);
 
     SyncReturn runLoopEnding(RunLoop&);
     SyncReturn runLoopDone(RunLoop&);
