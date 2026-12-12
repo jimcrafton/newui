@@ -1,6 +1,12 @@
 cmake_minimum_required(VERSION 3.24)
 project(newui VERSION 0.1.0 LANGUAGES CXX)
 
+if(APPLE)
+    enable_language(OBJCXX)
+    set(CMAKE_OBJCXX_STANDARD 17)
+    set(CMAKE_OBJCXX_STANDARD_REQUIRED ON)
+endif()
+
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
@@ -221,20 +227,15 @@ endif()
 if(APPLE)
     target_sources(newui PRIVATE
         "src/apple/cursor_stub.cpp"
-        "src/apple/view_stub.cpp"
-        "src/apple/displaymetrics_stub.cpp"
         "src/apple/fontmanager_apple.cpp"
         "src/apple/uicolormanager_apple.cpp"
         "src/apple/graphics_apple.cpp"
         "src/apple/bundle_apple.cpp"
         "src/apple/specialfolders_apple.cpp"
         "src/apple/runloop_apple.cpp"
-        "src/apple/rootview_apple.cpp"
-        "src/apple/frame_apple.cpp"
         "src/apple/controllers_apple.cpp"
         "src/apple/themedata_apple.cpp"
         "src/apple/menus_apple.cpp"
-        "src/apple/application_apple.cpp"
         "src/apple/dialogs_apple.cpp"
         "src/apple/popupframe_apple.cpp"
         "src/apple/toolframe_apple.cpp"
@@ -244,10 +245,32 @@ if(APPLE)
         "src/popuptool.cpp"
         "src/apple/controls_apple.cpp"
         "src/apple/themedstyles_apple.cpp"
-        "src/apple/clipboardmgr_apple.cpp"
-        "src/apple/presentsurface_apple.cpp"
         "src/apple/environment_apple.cpp")
     target_link_libraries(newui PUBLIC "-framework CoreText" "-framework CoreGraphics" "-framework CoreFoundation")
+
+    # Windows, views and the application object: AppKit on macOS, inert stand-ins on iOS until there is a UIKit half.
+    if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
+        target_sources(newui PRIVATE
+            "src/apple/view_stub.cpp"
+            "src/apple/displaymetrics_stub.cpp"
+            "src/apple/rootview_apple.cpp"
+            "src/apple/frame_apple.cpp"
+            "src/apple/application_apple.cpp"
+            "src/apple/presentsurface_apple.cpp"
+            "src/apple/clipboardmgr_apple.cpp")
+    else()
+        set(newui_macos_sources
+            "src/macos/view_macos.mm"
+            "src/macos/displaymetrics_macos.mm"
+            "src/macos/rootview_macos.mm"
+            "src/macos/frame_macos.mm"
+            "src/macos/application_macos.mm"
+            "src/macos/presentsurface_macos.mm"
+            "src/macos/clipboardmgr_macos.mm")
+        target_sources(newui PRIVATE ${newui_macos_sources})
+        set_source_files_properties(${newui_macos_sources} PROPERTIES COMPILE_FLAGS "-fobjc-arc")
+        target_link_libraries(newui PUBLIC "-framework AppKit" "-framework QuartzCore")
+    endif()
 endif()
 
 add_dependencies(newui newui_version)
@@ -351,6 +374,14 @@ add_subdirectory(examples)
 add_subdirectory(demos)
 
 endif() # WIN32
+
+# The examples that run on macOS so far (the rest join as their Windows-only code is removed).
+if(APPLE AND NOT CMAKE_SYSTEM_NAME STREQUAL "iOS")
+    foreach(example example1 layout1 animation1)
+        add_executable(${example} examples/${example}.cpp)
+        target_link_libraries(${example} PRIVATE newui)
+    endforeach()
+endif()
 
 # GoogleTest - Testing Framework
 # ==============================

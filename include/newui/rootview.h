@@ -17,6 +17,7 @@
 
 namespace newui {
     class Frame;
+    namespace detail { struct MacAccess; }
 
 	class SubView;
 
@@ -675,6 +676,9 @@ namespace newui {
 
 
         void viewCreated();
+
+        // The macOS window/view classes (src/macos) feed native events into the protected entry points above.
+        friend struct detail::MacAccess;
     };
 
 }

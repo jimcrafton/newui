@@ -59,6 +59,32 @@ namespace newui {
             float(GetBValue(ref)) / 255.0f,
             1.0f);
     }
+#else
+    // No GetSysColor() here: each Windows system colour maps to the nearest role of the UIColorManager palette.
+    Color Color::fromSystemColor(SystemColor color) noexcept {
+        UIColorRole role = UIColorRole::ControlBackground;
+        switch (color) {
+            case SystemColor::Window: role = UIColorRole::WindowBackground; break;
+            case SystemColor::WindowText:
+            case SystemColor::MenuText:
+            case SystemColor::CaptionText:
+            case SystemColor::ButtonText:
+            case SystemColor::InfoText: role = UIColorRole::ControlText; break;
+            case SystemColor::WindowFrame:
+            case SystemColor::ActiveBorder:
+            case SystemColor::InactiveBorder:
+            case SystemColor::ButtonShadow:
+            case SystemColor::DarkShadow3D: role = UIColorRole::ControlBorder; break;
+            case SystemColor::Highlight:
+            case SystemColor::MenuHighlight: role = UIColorRole::HighlightBackground; break;
+            case SystemColor::HighlightText: role = UIColorRole::HighlightText; break;
+            case SystemColor::GrayText:
+            case SystemColor::InactiveCaptionText: role = UIColorRole::DisabledText; break;
+            case SystemColor::Hotlight: role = UIColorRole::LinkText; break;
+            default: break;  // the surfaces: faces, bars, menus, captions
+        }
+        return UIColorManager::colorFor(role);
+    }
 #endif // NEWUI_PLATFORM_WIN32
 
     // Out-of-line (unlike every other Color parser in color.h) specifically

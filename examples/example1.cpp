@@ -1,10 +1,11 @@
 
 
+#ifdef _WIN32
 #define _CRTDBG_MAP_ALLOC
 #include <stdlib.h>
-#include "newui/win32/nativehandles.h"
 #include "newui/win32/winheaders.h"
 #include <crtdbg.h>
+#endif
 
 
 
@@ -20,7 +21,7 @@
 
 
 newui::SyncReturn FrameClosed(newui::Frame& frame) {
-	printf("Frame (%p, hwnd: %p) closed, exiting application.\n", &frame, newui::win32::toHWND(frame.frameHandle()));
+	printf("Frame (%p, hwnd: %p) closed, exiting application.\n", &frame, static_cast<void*>(frame.frameHandle()));
 	return newui::SyncReturn::Handled;
 }
 
@@ -58,7 +59,9 @@ newui::SyncReturn BackgroundColorChanged(newui::ObservableProperty<AnimatedLabel
 
 
 int main() {
+#ifdef _WIN32
     _CrtSetDbgFlag(_CRTDBG_ALLOC_MEM_DF | _CRTDBG_LEAK_CHECK_DF);
+#endif
 
 
     std::cout << "newui " << newui::version() << "\n";

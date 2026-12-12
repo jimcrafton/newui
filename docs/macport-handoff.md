@@ -445,3 +445,42 @@ use the style's client bounds instead of assuming zero padding. Mac: ctest 730.
 Not done / known: the UI font is still Helvetica Neue for Blend2D-drawn text (San Francisco is a variable font; Blend2D can't pick weights; Core Text text controls
 use the real system font); list rows are plain Items (square selection, not the rounded "inset" look); no iOS variants; colours are hard-coded, not read from NSColor
 or the user's accent; the pop-up/menu popups and context menus are still unimplemented natively.
+
+## Phase 1 started: real macOS window (2026-12-12), Windows build pending
+
+`src/macos/` (Objective-C++, ARC, macOS only; iOS keeps the inert `src/apple` stubs): `frame_macos.mm` (NSWindow + delegate),
+`rootview_macos.mm` (`NUIRootView`: mouse, wheel, keys, focus, cursor shapes), `application_macos.mm` (NSApplication, Quit menu item),
+`presentsurface_macos.mm` (CGImage copy into a layer-hosting view), `view_macos.mm` (screen conversions), `displaymetrics_macos.mm`.
+`macaccess.h` is the door into `Frame`/`RootView` private members: both headers now declare `friend struct detail::MacAccess` (the only
+shared-header change). `RunLoop::run()` on the main thread hands over to `[NSApp run]` when the application registered it
+(`src/apple/mainloop.h`); idle tasks run from a BeforeWaiting observer. Without that registration (tests) it behaves as before.
+`Color::fromSystemColor()` has an Apple mapping onto `UIColorManager` roles. `example1`, `layout1`, `animation1` build and run on macOS
+(their Windows-only includes are now guarded). Mac: build OK, ctest 730.
+
+Verified on this Mac (non-Retina, scale 1) by driving a real window with synthesized NSEvents: click, typing/Backspace in a TextField,
+Cmd+A, programmatic resize, idle tasks, localToScreen/screenToLocal, close and Quit both returning from `run()`.
+NOT verified: anything seen on screen (screencapture is blocked from Claude's shell; only the layer's image was inspected), a real
+mouse/trackpad/keyboard, live drag-resize, Retina (scale 2), multiple monitors.
+
+Not done: NSTextInputClient (dead keys, emoji, IME), Command vs Control (`kmCtrl` covers both), Option/Cmd caret movement, `Action`
+hotkeys, the app's menus in the global menu bar, `runModal` owner disabling, popups/dialogs/context menus, custom cursors, drag and drop,
+NSPasteboard, Light/Dark change notifications, IOSurface present.
+
+Next: user hand-test of `out/macos/Debug/example1` and `layout1`; then NSPasteboard, the global menu bar, and popups (NSPanel) so that
+`DropDownList` and context menus work.
+
+## NSPasteboard clipboard (2026-12-12)
+
+User hand-tested `example1`, `layout1`, `animation1` on the Mac: all run and seem OK.
+
+`src/macos/clipboardmgr_macos.mm` backs `ClipboardManager` on macOS (`apple/clipboardmgr_apple.cpp` is now iOS only): known mime types use
+the system pasteboard types, others become `org.newui.mime.<hex>`; file lists are file URLs (drop effect is private to newui apps);
+images are written as PNG and read from PNG or TIFF; delayed renderers use a pasteboard owner and need a real window, as on Windows.
+`NEWUI_PASTEBOARD=<name>` selects a private pasteboard; `unittests/test_clipboard_macos.mm` sets it for the whole test binary, so ctest
+leaves the user's clipboard alone. Mac: build OK, ctest passes. No Windows code changed (CMake edits are in the non-Windows branches).
+Not verified: paste to/from another real application by hand.
+
+Next: the global menu bar, then popups (NSPanel) for `DropDownList` and context menus.
+
+User confirmed (2026-12-12): live resize of the examples is smooth on the Mac (Phase 1 exit criterion). Retina (scale 2) is still unverified.
+Open: the user says `layout1` looks different from the Windows one ("missing parts"); not yet identified.

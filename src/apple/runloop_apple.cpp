@@ -3,9 +3,11 @@
 //
 // run() drives the calling thread's CFRunLoop in short slices: a version-0 source wakes it for post()/quit(), CFRunLoopTimers
 // back postDelayed(), and between slices one idle task runs (the same round-robin idleProcessing() the Windows pump uses).
-// TODO(macport): once windows exist, the main thread's run() has to cooperate with NSApplication's event pump (probably by
-// calling -[NSApp run] / nextEventMatchingMask here); hotkey Action matching and runModal()'s owner-disabling come with it.
+// When the application has registered its event pump (mainloop.h), the main thread's run() hands over to it instead
+// (-[NSApp run] on macOS): the same source, timers and idle tasks are then serviced by AppKit's run loop.
+// TODO(macport): hotkey Action matching, and runModal()'s owner-disabling.
 #include "newui/runloop.h"
+#include "mainloop.h"
 
 #include <CoreFoundation/CoreFoundation.h>
 #include <pthread.h>
@@ -14,6 +16,17 @@
 #include <unordered_map>
 
 namespace newui {
+
+    namespace detail {
+
+        namespace {
+            const MainEventLoop* registeredMainEventLoop = nullptr;
+        }
+
+        void setMainEventLoop(const MainEventLoop* loop) { registeredMainEventLoop = loop; }
+        const MainEventLoop* mainEventLoop() { return registeredMainEventLoop; }
+
+    }
 
     namespace {
 
@@ -24,6 +37,7 @@ namespace newui {
             CFRunLoopRef loop = nullptr;
             CFRunLoopSourceRef source = nullptr;
             std::atomic<bool> quitRequested{false};
+            const detail::MainEventLoop* mainLoop = nullptr;  // set while run() is driven by the application's pump
             std::unordered_map<RunLoop::TimerHandle, CFRunLoopTimerRef> timers;  // loop thread only
             RunLoop::TimerHandle nextTimer = 1;
 
@@ -58,7 +72,18 @@ namespace newui {
         CFRunLoopSourceContext context = {};
         context.info = platform.get();
         // Runs on the loop's thread whenever post()/postIdle()/quit() signalled it: drain the posted tasks.
-        context.perform = [](void* info) { static_cast<ApplePlatform*>(info)->owner->drainTasks(); };
+        context.perform = [](void* info) {
+            auto* p = static_cast<ApplePlatform*>(info);
+            p->owner->drainTasks();
+            // Under the application's pump nothing else looks at a quit request, so it is answered here.
+            if (p->mainLoop != nullptr && p->quitRequested.exchange(false)) {
+                bool canQuit = true;
+                p->owner->onEnding(*p->owner, canQuit);
+                if (canQuit) {
+                    p->mainLoop->stop();
+                }
+            }
+        };
         platform->source = CFRunLoopSourceCreate(kCFAllocatorDefault, 0, &context);
         CFRunLoopAddSource(platform->loop, platform->source, kCFRunLoopCommonModes);
 
@@ -123,7 +148,40 @@ namespace newui {
         startedCv_.notify_all();
         onStart(*this);
 
-        bool done = false;
+        const detail::MainEventLoop* mainLoop = pthread_main_np() ? detail::mainEventLoop() : nullptr;
+        if (mainLoop != nullptr) {
+            // Idle work gets one turn each time the loop is about to sleep, i.e. when no input is waiting. While more is
+            // pending, this timer (otherwise never due) wakes the loop again shortly.
+            CFRunLoopTimerRef wake = CFRunLoopTimerCreate(
+                kCFAllocatorDefault, CFAbsoluteTimeGetCurrent() + kForever, kForever, 0, 0,
+                [](CFRunLoopTimerRef, void*) {}, nullptr);
+            CFRunLoopAddTimer(p.loop, wake, kCFRunLoopCommonModes);
+
+            struct Idle { RunLoop* owner; CFRunLoopTimerRef wake; } idle{this, wake};
+            CFRunLoopObserverContext context = {};
+            context.info = &idle;
+            CFRunLoopObserverRef observer = CFRunLoopObserverCreate(
+                kCFAllocatorDefault, kCFRunLoopBeforeWaiting, true, 0,
+                [](CFRunLoopObserverRef, CFRunLoopActivity, void* info) {
+                    auto* i = static_cast<Idle*>(info);
+                    i->owner->idleProcessing();
+                    if (i->owner->hasIdleTasks()) {
+                        CFRunLoopTimerSetNextFireDate(i->wake, CFAbsoluteTimeGetCurrent() + kIdleSlice);
+                    }
+                }, &context);
+            CFRunLoopAddObserver(p.loop, observer, kCFRunLoopCommonModes);
+
+            p.mainLoop = mainLoop;
+            mainLoop->run();
+            p.mainLoop = nullptr;
+
+            CFRunLoopObserverInvalidate(observer);
+            CFRelease(observer);
+            CFRunLoopTimerInvalidate(wake);
+            CFRelease(wake);
+        }
+
+        bool done = mainLoop != nullptr;
         while (!done) {
             // Sleep until something (a posted task, a timer, quit()) needs us - or, while idle work is pending, only
             // briefly, so it keeps getting turns without spinning.

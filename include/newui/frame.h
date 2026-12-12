@@ -15,6 +15,8 @@
 
 namespace newui {
 
+namespace detail { struct MacAccess; }
+
 // @reflect proxy=FrameProxy
 class Frame {
 public:
@@ -208,6 +210,9 @@ public:
 
 	void sizeChange(const Size& newSize);
 	void updateViewBounds();
+
+	// The macOS window delegate (src/macos) plays the part of WndProc.
+	friend struct detail::MacAccess;
 };
 
 }
