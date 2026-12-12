@@ -19,6 +19,7 @@ if(NOT WIN32)
         test_segmentedcontrol.cpp
         test_splitter.cpp
         test_runloop_apple.cpp
+        test_bundle_apple.cpp
         reflection_environment_apple.cpp
         test_property.cpp
         test_shapes.cpp
@@ -35,8 +36,8 @@ if(NOT WIN32)
         test_stylegallery.cpp
     )
     if(NOT CMAKE_SYSTEM_NAME STREQUAL "iOS")
-        target_sources(newui_tests PRIVATE test_clipboard_macos.mm)
-        set_source_files_properties(test_clipboard_macos.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
+        target_sources(newui_tests PRIVATE test_clipboard_macos.mm test_menus_macos.mm)
+        set_source_files_properties(test_clipboard_macos.mm test_menus_macos.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
     endif()
     target_link_libraries(newui_tests PRIVATE newui GTest::gtest_main Threads::Threads)
     include(GoogleTest)

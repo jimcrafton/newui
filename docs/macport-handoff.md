@@ -483,4 +483,21 @@ Not verified: paste to/from another real application by hand.
 Next: the global menu bar, then popups (NSPanel) for `DropDownList` and context menus.
 
 User confirmed (2026-12-12): live resize of the examples is smooth on the Mac (Phase 1 exit criterion). Retina (scale 2) is still unverified.
-Open: the user says `layout1` looks different from the Windows one ("missing parts"); not yet identified.
+`layout1` matches Windows (user confirmed; the "missing parts" were `themes1`, which is not yet built on the Mac). Added the missing
+`darkgreen` named colour (shared `color_constants.h`). Mac: ctest 738/738.
+
+## Global menu bar and .app bundles (2026-12-12), Windows build pending
+
+User direction: the Mac port follows Apple conventions (no in-window menu bar; `Bundle` works like a macOS bundle).
+
+* `src/macos/menus_macos.mm`: a `MenuBar` hides itself and its `MenuItem` tree is published to the global menu bar for the active window
+  (app menu, the app's menus, Window, Help); menus refill when opened, keeping the items AppKit adds. `ContextMenu` builds a real `NSMenu`.
+  "Ctrl+X" shortcut text becomes Command-X. New shared hooks `menuBarIsNative()`/`menuBarChanged()`; `MenuBar` gained a destructor.
+  `apple/menus_apple.cpp` is iOS only. Not done: item icons, owner-drawn items.
+* `Bundle` in a `.app`: `Contents/Resources` (plus `.lproj`), `Info.plist` (`CFBundleDisplayName`/`Name`, `ShortVersionString`,
+  `NewuiCompanyName`), read-only (the `write*()` calls on `resourcesDir()` return false). Unbundled programs behave as before.
+  Hooks `bundleLayout`/`readPackageInfo`/`localizedResourcePath` in `bundle_platform.h`.
+* Mac examples (now including `themes1`) build as `.app` bundles in `out/macos/Debug/`. `themes1` has no File > Exit on the Mac.
+* Mac: build OK, ctest 742/742. Not verified by hand: clicking the menus, Command shortcuts, launching the `.app`s from Finder.
+
+Next: popups (NSPanel) so `DropDownList` and tooltips work; custom cursors (`themes1` reports `loadPath()` failing).

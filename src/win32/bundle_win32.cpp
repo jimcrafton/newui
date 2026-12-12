@@ -30,6 +30,14 @@ namespace detail {
     }
 
 
+    BundleLayout bundleLayout(const std::string& executableDir) {
+        return { executableDir + "/Resources", false };
+    }
+
+    void readPackageInfo(const std::string&, std::string&, std::string&, std::string&) {}
+
+    std::string localizedResourcePath(const std::string&, const std::string&) { return std::string(); }
+
     std::string applicationName() {
         return Application::instance().getName();
     }

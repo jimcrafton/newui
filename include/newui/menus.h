@@ -411,7 +411,10 @@ namespace newui {
     // @reflect category=menutoolbar
     class MenuBar : public SubView {
     public:
+        // On macOS the bar is not drawn: it starts hidden, and its menus appear in the system menu bar while its window
+        // is the active one.
         MenuBar();
+        ~MenuBar() override;
 
         // Replaces root()'s children (the top-level items) and rebuilds
         // this MenuBar's own child buttons (childViews()) to match, one

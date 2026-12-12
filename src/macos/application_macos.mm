@@ -1,9 +1,11 @@
 // The macOS half of Application: NSApplication setup and the main event pump RunLoop::run() hands over to.
-// TODO(macport): the application's menus in the global menu bar, appearance (Light/Dark) changes, session-end delegates.
+// The menu bar is menus_macos.mm.
+// TODO(macport): appearance (Light/Dark) changes, session-end delegates.
 #include "newui/application.h"
 #include "newui/themedata.h"
 #include "../application_platform.h"
 #include "../apple/mainloop.h"
+#include "mainmenu.h"
 
 #import <AppKit/AppKit.h>
 
@@ -29,6 +31,7 @@ namespace {
 
     void runApplication() {
         [NSApp activateIgnoringOtherApps:YES];  // an unbundled binary otherwise opens behind everything else
+        newui::detail::refreshMainMenu();  // the windows exist now, key or not
         [NSApp run];
     }
 
@@ -43,15 +46,6 @@ namespace {
     const newui::detail::MainEventLoop appKitLoop{ &runApplication, &stopApplication };
 
     NUIApplicationDelegate* applicationDelegate = nil;  // NSApp.delegate is weak
-
-    void installMainMenu(NSString* name) {
-        NSMenu* bar = [[NSMenu alloc] init];
-        NSMenuItem* appItem = [bar addItemWithTitle:@"" action:nil keyEquivalent:@""];
-        NSMenu* appMenu = [[NSMenu alloc] init];
-        [appMenu addItemWithTitle:[@"Quit " stringByAppendingString:name] action:@selector(terminate:) keyEquivalent:@"q"];
-        appItem.submenu = appMenu;
-        NSApp.mainMenu = bar;
-    }
 
 }
 
@@ -68,8 +62,7 @@ namespace newui {
                 [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
                 applicationDelegate = [[NUIApplicationDelegate alloc] init];
                 NSApp.delegate = applicationDelegate;
-                NSString* name = [NSString stringWithUTF8String:appName.c_str()];
-                installMainMenu(name.length > 0 ? name : NSProcessInfo.processInfo.processName);
+                installMainMenu(appName);
             }
             setMainEventLoop(&appKitLoop);
 

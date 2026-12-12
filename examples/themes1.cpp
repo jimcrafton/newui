@@ -42,8 +42,10 @@
 
 
 #include "newui/newui.h"
+#ifdef _WIN32
 #include "newui/win32/winheaders.h"
 #include "newui/win32/nativehandles.h"
+#endif
 #include "newui/application.h"
 #include "newui/controls.h"
 #include "newui/frame.h"
@@ -64,7 +66,7 @@
 #include <string>
 
 newui::SyncReturn FrameClosed(newui::Frame& frame) {
-    printf("Frame (%p, hwnd: %p) closed, exiting application.\n", &frame, newui::win32::toHWND(frame.frameHandle()));
+    printf("Frame (%p, hwnd: %p) closed, exiting application.\n", &frame, static_cast<void*>(frame.frameHandle()));
 
     return newui::SyncReturn::Handled;
 }
@@ -156,6 +158,8 @@ newui::SyncReturn MenuItemClicked(newui::MenuItem& item) {
     return newui::SyncReturn::Handled;
 }
 
+#ifdef _WIN32
+// macOS has no File > Exit: Quit is in the application menu.
 newui::SyncReturn ExitClicked(newui::MenuItem& item) {
     printf("Menu item clicked: \"%s\" - closing the window\n", item.text().c_str());
     fflush(stdout);
@@ -164,6 +168,7 @@ newui::SyncReturn ExitClicked(newui::MenuItem& item) {
     }
     return newui::SyncReturn::Handled;
 }
+#endif
 
 // Ctrl+Shift+F12 hotkey -> Frame::renderAllViewsToFile() (frame.h) - wired
 // on root's own onKeyDown (View::onKeyDown, keyboard_constants.h's
@@ -224,6 +229,7 @@ newui::SyncReturn WordWrapToggled(newui::MenuItem& item) {
 // for the process's lifetime - a menu's own HBITMAP is borrowed, not
 // owned (see MenuItem::bitmap's doc comment), so this has to outlive
 // every ContextMenu::show() that might display it.
+#ifdef _WIN32
 HBITMAP CreateSwatchBitmap(int size, COLORREF color) {
     HDC screenDC = ::GetDC(nullptr);
     HDC memDC = ::CreateCompatibleDC(screenDC);
@@ -240,13 +246,14 @@ HBITMAP CreateSwatchBitmap(int size, COLORREF color) {
     ::ReleaseDC(nullptr, screenDC);
     return bitmap;
 }
+#endif
 
 // Builds the demo File/Edit/View/Help menu tree and attaches a MenuBar to
 // root - ordinary SubView tree from here on, so this needs no live HWND
 // or Frame::initialize()/app.run() sequencing at all (unlike the old
 // native-HMENU version) - it can run any time before or after other
 // addChild() calls, exactly like every other panel in this demo.
-void AddDemoMenuBar(newui::RootView& root, HBITMAP fancyItemBitmap) {
+void AddDemoMenuBar(newui::RootView& root, newui::NativeBitmapHandle fancyItemBitmap) {
     std::vector<std::unique_ptr<newui::MenuItem>> menuItems;
 
     auto fileMenu = std::make_unique<newui::MenuItem>("File");
@@ -255,8 +262,10 @@ void AddDemoMenuBar(newui::RootView& root, HBITMAP fancyItemBitmap) {
     newui::MenuItem* saveItem = fileMenu->addChild(std::make_unique<newui::MenuItem>("Save"));
     saveItem->setShortcutText("Ctrl+S");
     saveItem->onClick.add(&MenuItemClicked);
+#ifdef _WIN32
     fileMenu->addChild(newui::MenuItem::Separator());
     fileMenu->addChild(std::make_unique<newui::MenuItem>("Exit"))->onClick.add(&ExitClicked);
+#endif
     menuItems.push_back(std::move(fileMenu));
 
     auto editMenu = std::make_unique<newui::MenuItem>("Edit");
@@ -522,7 +531,11 @@ int main() {
     // Outlives every ContextMenu::show() that might display the Help
     // menu's Fancy item - see MenuItem::bitmap's own doc comment
     // (menus.h) on why this can't be a transient, per-show() resource.
+#ifdef _WIN32
     HBITMAP fancyItemBitmap = CreateSwatchBitmap(16, RGB(220, 80, 40));
+#else
+    newui::NativeBitmapHandle fancyItemBitmap = nullptr;  // TODO(macport): menu item icons
+#endif
 
     AddDemoMenuBar(root, fancyItemBitmap);
     AddToolbarDemo(root);
@@ -977,7 +990,9 @@ int main() {
 
     app.run();
 
+#ifdef _WIN32
     ::DeleteObject(fancyItemBitmap);
+#endif
 
     return 0;
 }

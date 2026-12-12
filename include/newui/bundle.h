@@ -19,12 +19,15 @@ namespace newui {
         class ObjectReader;
     }
 
-    // Resolves app resources (fonts, images, saved UI trees, ...) relative
-    // to the running .exe's own directory - a flattened, Windows-idiomatic
-    // analog of a macOS .app bundle's Contents/Resources/ lookup, without
-    // replicating the Contents/MacOS+Info.plist split (that split exists
-    // for Finder's double-clickable-package semantics, which Windows has
-    // no equivalent of). Expected layout, next to the .exe:
+    // Resolves app resources (fonts, images, saved UI trees, ...) for the running application.
+    //
+    // Inside an Apple .app bundle it follows the platform's layout: resources are in Contents/Resources (the
+    // bundle's root on iOS), localized copies in its <language>.lproj folders are found too, and the name,
+    // version and company come from Info.plist (CFBundleDisplayName or CFBundleName,
+    // CFBundleShortVersionString, and the optional NewuiCompanyName). The bundle is read-only: the write*()
+    // functions that target resourcesDir() return false, since changing it would break the code signature.
+    //
+    // Everywhere else (Windows, and unbundled programs such as tests) it is this layout next to the .exe:
     //
     //   MyApp.exe
     //   Info.json          (optional - "name"/"version")
@@ -66,7 +69,7 @@ namespace newui {
         // appVersion()), since that resolves against executableDir() too.
         void setExecutableDirOverride(const std::string& dir);
 
-        // executableDir() + "/Resources".
+        // executableDir() + "/Resources", or an Apple bundle's own resource directory.
         const std::string& resourcesDir() const {
             return resourcesDir_;
         }
@@ -340,6 +343,7 @@ namespace newui {
 
         std::string executableDir_;
         std::string resourcesDir_;
+        bool packaged_ = false;  // inside an Apple .app bundle
 
         mutable bool infoLoaded_ = false;
         mutable std::string appName_;      // from Info.json only ("" if absent) - never overwritten by the fallback

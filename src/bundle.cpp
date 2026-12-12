@@ -45,14 +45,16 @@ namespace {
 namespace newui {
 
     Bundle::Bundle() {
-        executableDir_ = directoryOf(detail::executablePath());
-        resourcesDir_ = executableDir_ + "/Resources";
+        setExecutableDirOverride(std::string());
     }
 
     void Bundle::setExecutableDirOverride(const std::string& dir) {
         executableDir_ = dir.empty() ? directoryOf(detail::executablePath()) : dir;
-        resourcesDir_ = executableDir_ + "/Resources";
-        infoLoaded_ = false;  // Info.json now resolves against the new root too
+        const detail::BundleLayout layout = detail::bundleLayout(executableDir_);
+        resourcesDir_ = layout.resourcesDir;
+        packaged_ = layout.packaged;
+        infoLoaded_ = false;  // the metadata now resolves against the new root too
+        imageCache_.clear();
     }
 
     Bundle& Bundle::instance() {
@@ -62,7 +64,10 @@ namespace newui {
 
     std::string Bundle::resourcePath(const std::string& relativePath) const {
         std::string path = resourcesDir_ + "/" + relativePath;
-        return fileExists(path) ? path : std::string();
+        if (fileExists(path)) {
+            return path;
+        }
+        return packaged_ ? detail::localizedResourcePath(executableDir_, relativePath) : std::string();
     }
 
     std::size_t Bundle::loadFonts(const std::string& relativeDir) const {
@@ -159,6 +164,10 @@ namespace newui {
     }
 
     bool Bundle::writeTextFile(const std::string& relativePath, const std::string& contents) const {
+        if (packaged_) {
+            return false;
+        }
+
         std::error_code ec;
         std::filesystem::create_directory(resourcesDir_, ec);  // idempotent - already-exists is fine, checked next via the actual write
 
@@ -191,6 +200,14 @@ namespace newui {
             return;
         }
         infoLoaded_ = true;
+        appName_.clear();
+        appVersion_.clear();
+        company_.clear();
+
+        if (packaged_) {
+            detail::readPackageInfo(executableDir_, appName_, appVersion_, company_);
+            return;
+        }
 
         json5::document doc;
         if (json5::from_file(executableDir_ + "/Info.json", doc)) {

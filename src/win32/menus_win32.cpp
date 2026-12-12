@@ -243,6 +243,9 @@ bool DispatchMenuDrawItem(const DRAWITEMSTRUCT& dis) {
 
 namespace detail {
 
+    bool menuBarIsNative() { return false; }
+    void menuBarChanged(MenuBar&) {}
+
 std::unique_ptr<ViewStyle> createMenuBarBackgroundStyle() {
     return std::make_unique<ThemedMenuBarBackgroundStyle>();
 }

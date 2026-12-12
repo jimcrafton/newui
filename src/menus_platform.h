@@ -9,11 +9,19 @@
 
 namespace newui {
 
+    class MenuBar;
+
     namespace detail {
 
         // The look of the MenuBar row and of each top-level button in it (Windows: the uxtheme MENU_BARBACKGROUND/MENU_BARITEM parts).
         std::unique_ptr<ViewStyle> createMenuBarBackgroundStyle();
         std::unique_ptr<ViewStyle> createMenuBarItemStyle();
+
+        // True where the application's menus belong to the system (the macOS global menu bar): the in-window MenuBar then
+        // hides itself, takes no layout space, and only supplies the MenuItem tree.
+        bool menuBarIsNative();
+        // A MenuBar's top-level menus were rebuilt, or it is being destroyed.
+        void menuBarChanged(MenuBar& bar);
 
         // Updates one item of a live native popup menu, identified by the command id it was inserted with.
         void checkNativeMenuItem(NativeMenuHandle menu, std::uint32_t commandId, bool checked);

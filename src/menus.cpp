@@ -265,7 +265,7 @@ void ContextMenu::setEnabled(MenuItem& item, bool enabled) {
 
 MenuBar::MenuBar() {
     setName("MenuBar");
-    setVisible(true);
+    setVisible(!detail::menuBarIsNative());
     setAcceptsFocus(true);
     setStyle(detail::createMenuBarBackgroundStyle());
     setLayout(std::make_unique<FlexLayout>(Orientation::Horizontal));
@@ -318,6 +318,12 @@ void MenuBar::rebuildButtons() {
 
         addChild(button);
     }
+
+    detail::menuBarChanged(*this);
+}
+
+MenuBar::~MenuBar() {
+    detail::menuBarChanged(*this);
 }
 
 }  // namespace newui

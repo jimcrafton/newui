@@ -235,7 +235,6 @@ if(APPLE)
         "src/apple/runloop_apple.cpp"
         "src/apple/controllers_apple.cpp"
         "src/apple/themedata_apple.cpp"
-        "src/apple/menus_apple.cpp"
         "src/apple/dialogs_apple.cpp"
         "src/apple/popupframe_apple.cpp"
         "src/apple/toolframe_apple.cpp"
@@ -257,7 +256,8 @@ if(APPLE)
             "src/apple/frame_apple.cpp"
             "src/apple/application_apple.cpp"
             "src/apple/presentsurface_apple.cpp"
-            "src/apple/clipboardmgr_apple.cpp")
+            "src/apple/clipboardmgr_apple.cpp"
+            "src/apple/menus_apple.cpp")
     else()
         set(newui_macos_sources
             "src/macos/view_macos.mm"
@@ -266,7 +266,8 @@ if(APPLE)
             "src/macos/frame_macos.mm"
             "src/macos/application_macos.mm"
             "src/macos/presentsurface_macos.mm"
-            "src/macos/clipboardmgr_macos.mm")
+            "src/macos/clipboardmgr_macos.mm"
+            "src/macos/menus_macos.mm")
         target_sources(newui PRIVATE ${newui_macos_sources})
         set_source_files_properties(${newui_macos_sources} PROPERTIES COMPILE_FLAGS "-fobjc-arc")
         target_link_libraries(newui PUBLIC "-framework AppKit" "-framework QuartzCore")
@@ -377,9 +378,16 @@ endif() # WIN32
 
 # The examples that run on macOS so far (the rest join as their Windows-only code is removed).
 if(APPLE AND NOT CMAKE_SYSTEM_NAME STREQUAL "iOS")
-    foreach(example example1 layout1 animation1)
-        add_executable(${example} examples/${example}.cpp)
+    # Built as real .app bundles: Info.plist, and resources (if any) in Contents/Resources.
+    foreach(example example1 layout1 animation1 themes1)
+        add_executable(${example} MACOSX_BUNDLE examples/${example}.cpp)
         target_link_libraries(${example} PRIVATE newui)
+        set_target_properties(${example} PROPERTIES
+            MACOSX_BUNDLE_BUNDLE_NAME ${example}
+            MACOSX_BUNDLE_GUI_IDENTIFIER org.newui.examples.${example}
+            MACOSX_BUNDLE_BUNDLE_VERSION 1
+            MACOSX_BUNDLE_SHORT_VERSION_STRING 1.0
+            XCODE_ATTRIBUTE_PRODUCT_BUNDLE_IDENTIFIER org.newui.examples.${example})
     endforeach()
 endif()
 
