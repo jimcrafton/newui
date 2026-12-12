@@ -116,6 +116,7 @@ add_library(newui STATIC
     "src/rootview.cpp"
     "src/controllers.cpp" "src/themedata.cpp" "src/uiinputmanager.cpp"
     "include/newui/control.h" "src/control.cpp"
+    "include/newui/menus.h" "src/menus.cpp"
     "include/newui/frame.h" "src/frame.cpp"
     "include/newui/mouse_constants.h"
     "include/newui/color.h" "src/color.cpp"
@@ -196,7 +197,7 @@ if(WIN32)
         "src/filewatcher.cpp"
         "src/win32/cursor_win32.cpp"
         "src/win32/graphics_win32.cpp"
-        "src/menus.cpp"
+        "src/win32/menus_win32.cpp"
         "src/dialogs.cpp"
         "src/popupframe.cpp"
         "src/win32/uicolormanager_win32.cpp"
@@ -229,6 +230,7 @@ if(APPLE)
         "src/apple/frame_apple.cpp"
         "src/apple/controllers_apple.cpp"
         "src/apple/themedata_apple.cpp"
+        "src/apple/menus_apple.cpp"
         "src/apple/presentsurface_apple.cpp"
         "src/apple/environment_apple.cpp")
     target_link_libraries(newui PUBLIC "-framework CoreText" "-framework CoreFoundation")

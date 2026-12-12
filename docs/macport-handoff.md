@@ -306,3 +306,12 @@ Still unresolved for `registerReflectionData()` to link on Mac (reflection tests
 `MenuItem` (tree logic: portable)/`MenuBar`/`ContextMenu::dispatchCommand`, `Dialog` (+ showMessageBox/OpenFile/SaveFile), and the `text::` layer
 (`text.cpp`: TextStorage/Selection/LayoutEngine/Caret/Renderer; DirectWrite today, needs a Core Text layout engine = the largest piece).
 Suggested order: menus.cpp (MenuItem shared) -> application.cpp -> dialogs.cpp (stubs/hook) -> popupframe/popuptool -> text.cpp.
+
+## Frame/RootView split verified on Windows; menus split (2026-12-11), Windows build pending
+
+`menus.cpp` shared: `MenuItem` tree, `ContextMenu::dispatchCommand/setChecked/setEnabled` (model + hooks), `MenuBar` and its buttons. Hooks in
+`src/menus_platform.h`: `createMenuBarBackgroundStyle/ItemStyle` (Windows: `ThemedMenuBar*Style`; Apple: plain `ViewStyle`),
+`checkNativeMenuItem/enableNativeMenuItem`. `win32/menus_win32.cpp` = the HMENU building, `show()` (TrackPopupMenuEx), `DispatchMenuMeasureItem/DrawItem`,
+GDI fallback measure. `apple/menus_apple.cpp` = `ContextMenu::show()` returns false (TODO NSMenu), native build functions empty.
+Mac: build OK, ctest 226/226. Remaining link blockers for `registerReflectionData()`: `Application` (instance/run/setName/setFrame), `Dialog`,
+`PopupFrame`, `PopupTool/CalloutTool`, and the `text::` layer (47 symbols). Next: `application.cpp`, then `dialogs.cpp`, popups, `text.cpp`.
