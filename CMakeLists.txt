@@ -235,7 +235,6 @@ if(APPLE)
         "src/apple/runloop_apple.cpp"
         "src/apple/controllers_apple.cpp"
         "src/apple/themedata_apple.cpp"
-        "src/apple/dialogs_apple.cpp"
         "src/apple/text_apple.cpp"
         "src/text.cpp"
         "src/apple/popuptool_apple.cpp"
@@ -259,6 +258,7 @@ if(APPLE)
             "src/apple/popupframe_apple.cpp"
             "src/apple/controls_ios_stub.cpp"
             "src/apple/popuptool_ios_stub.cpp"
+            "src/apple/dialogs_apple.cpp"
             "src/apple/toolframe_apple.cpp")
     else()
         set(newui_macos_sources
@@ -273,10 +273,12 @@ if(APPLE)
             "src/macos/popupframe_macos.mm"
             "src/macos/controls_macos.mm"
             "src/macos/popuptool_macos.mm"
-            "src/macos/toolframe_macos.mm")
+            "src/macos/toolframe_macos.mm"
+            "src/macos/dialogs_macos.mm")
         target_sources(newui PRIVATE ${newui_macos_sources})
         set_source_files_properties(${newui_macos_sources} PROPERTIES COMPILE_FLAGS "-fobjc-arc")
-        target_link_libraries(newui PUBLIC "-framework AppKit" "-framework QuartzCore")
+        target_link_libraries(newui PUBLIC "-framework AppKit" "-framework QuartzCore"
+                              "-framework UniformTypeIdentifiers")
     endif()
 endif()
 
@@ -385,7 +387,7 @@ endif() # WIN32
 # The examples that run on macOS so far (the rest join as their Windows-only code is removed).
 if(APPLE AND NOT CMAKE_SYSTEM_NAME STREQUAL "iOS")
     # Built as real .app bundles: Info.plist, and resources (if any) in Contents/Resources.
-    foreach(example example1 layout1 animation1 themes1 mvc1 popuptool1)
+    foreach(example example1 layout1 animation1 themes1 mvc1 popuptool1 dialogs1)
         add_executable(${example} MACOSX_BUNDLE examples/${example}.cpp)
         target_link_libraries(${example} PRIVATE newui)
         set_target_properties(${example} PROPERTIES

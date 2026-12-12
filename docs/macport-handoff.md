@@ -535,3 +535,29 @@ Not verified by hand: how popups look (shadow, shape), clicking in them, dismiss
 resizing (no example uses it). `ToolFrame::setMinimumSize()` takes effect at the next `show()` on the Mac.
 
 Next: dialogs, custom cursors.
+
+## Windows build verified; example comparison (2026-12-12)
+
+Windows builds with the popup/ToolFrame work, so the "Windows build pending" notes above are cleared. Win32 screenshots are in
+`docs/screenshots/*-win32.png`. Mac window images of `layout1`, `mvc1`, `themes1` (scale 1) match them in layout. Differences seen are
+the intended macOS look: global menu bar, chevrons, capsule scroll bars without a track, and unselected list/header/tree items
+drawn with no fill (the "missing" white boxes in `themes1`'s middle panel).
+
+## Dialogs on the Mac (2026-12-12), Windows build not needed for behaviour
+
+`src/macos/dialogs_macos.mm` backs `Dialog` (`apple/dialogs_apple.cpp` is iOS only now): `showMessageBox` is an `NSAlert`, the file
+pickers are `NSOpenPanel`/`NSSavePanel` (filter patterns become content types; no filter pop-up, so Open allows every listed type
+and Save appends the first one or `defaultExtension`), and a `Dialog` is an `NSPanel`. With `DialogPosition::CenterOnRootView` (the
+default) and an owner, alerts and dialogs are sheets (no visible title); other positions give an app-modal window.
+`RunLoop::runModal()` on Apple now puts the window up through three new hooks in `apple/mainloop.h`; Escape/Command-. and
+`onModalEnding`/`onClosing` vetoes behave as on Windows. Quit is refused (beep) while a sheet or modal dialog is up.
+New `examples/dialogs1.cpp` (portable code, only built on the Mac so far). Mac: build OK, ctest 760 (6 new in
+`test_dialogs_macos.mm`). Changes outside Apple folders are CMake's non-Windows branches and the new files.
+Not verified by hand: the file panels on screen (only their configuration is tested), how sheets look.
+
+Possible Windows bug seen while reading (not touched): `Dialog::show()` only calls `initialize()`, which creates a window without
+`WS_VISIBLE` and never calls `ShowWindow`, so a non-modal dialog may never appear there.
+
+Not done: the async dialog APIs of plan 4.8 (needed for iOS).
+
+Next: custom cursors.

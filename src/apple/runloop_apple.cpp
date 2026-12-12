@@ -37,6 +37,7 @@ namespace newui {
             CFRunLoopRef loop = nullptr;
             CFRunLoopSourceRef source = nullptr;
             std::atomic<bool> quitRequested{false};
+            int modalDepth = 0;  // loop thread only
             const detail::MainEventLoop* mainLoop = nullptr;  // set while run() is driven by the application's pump
             std::unordered_map<RunLoop::TimerHandle, CFRunLoopTimerRef> timers;  // loop thread only
             RunLoop::TimerHandle nextTimer = 1;
@@ -76,7 +77,7 @@ namespace newui {
             auto* p = static_cast<ApplePlatform*>(info);
             p->owner->drainTasks();
             // Under the application's pump nothing else looks at a quit request, so it is answered here.
-            if (p->mainLoop != nullptr && p->quitRequested.exchange(false)) {
+            if (p->mainLoop != nullptr && p->modalDepth == 0 && p->quitRequested.exchange(false)) {
                 bool canQuit = true;
                 p->owner->onEnding(*p->owner, canQuit);
                 if (canQuit) {
@@ -213,22 +214,38 @@ namespace newui {
         }
     }
 
-    bool RunLoop::runModal(NativeWindowHandle, NativeWindowHandle, std::function<bool()> isDone) {
-        // TODO(macport): no windows yet, so this is only the nested pump: no owner disabling, no close/Escape handling.
+    // The window side (sheet or modal session, Escape, vetoes) is the application's: without one there is only the nested pump.
+    bool RunLoop::runModal(NativeWindowHandle modal, NativeWindowHandle owner, std::function<bool()> isDone) {
         checkCalledFromLoopThread("runModal");
         ApplePlatform& p = state(platform_);
 
         onModalStart(*this);
 
+        const detail::MainEventLoop* app = pthread_main_np() ? detail::mainEventLoop() : nullptr;
+        void* session = app != nullptr ? app->beginModal(modal, owner) : nullptr;
+        ++p.modalDepth;
+
         bool quitSeen = false;
         while (!isDone()) {
-            CFRunLoopRunInMode(kCFRunLoopDefaultMode, hasIdleTasks() ? kIdleSlice : 0.05, true);
+            if (session != nullptr) {
+                app->pumpModal(session, hasIdleTasks());
+            } else {
+                CFRunLoopRunInMode(kCFRunLoopDefaultMode, hasIdleTasks() ? kIdleSlice : 0.05, true);
+            }
             idleProcessing();
             if (p.quitRequested.load()) {
                 // Leave the request in place so the outer run() still sees it once this call unwinds.
                 quitSeen = true;
                 break;
             }
+        }
+
+        --p.modalDepth;
+        if (session != nullptr) {
+            app->endModal(session);
+        }
+        if (p.quitRequested.load()) {
+            postQuitMsg();  // for run(), which left it alone meanwhile
         }
 
         onModalEnd(*this);

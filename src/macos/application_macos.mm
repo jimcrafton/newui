@@ -6,6 +6,7 @@
 #include "../application_platform.h"
 #include "../apple/mainloop.h"
 #include "mainmenu.h"
+#include "modal.h"
 
 #import <AppKit/AppKit.h>
 
@@ -17,6 +18,15 @@
 // Quit (the menu, Command-Q, the Dock) closes the windows instead, so that they can veto and be torn down, and the run
 // loop returns into Application::run() rather than the process exiting underneath it.
 - (NSApplicationTerminateReply)applicationShouldTerminate:(NSApplication*)application {
+    // Not out from under a modal dialog or a sheet: that has to be answered first.
+    bool blocked = application.modalWindow != nil;
+    for (NSWindow* window in application.windows) {
+        blocked = blocked || window.attachedSheet != nil;
+    }
+    if (blocked) {
+        NSBeep();
+        return NSTerminateCancel;
+    }
     for (NSWindow* window in [application.windows copy]) {
         // Popup panels go with the window that owns them.
         if (![window isKindOfClass:NSPanel.class] && (window.visible || window.miniaturized)) {
@@ -44,7 +54,8 @@ namespace {
         [NSApp postEvent:wake atStart:YES];
     }
 
-    const newui::detail::MainEventLoop appKitLoop{ &runApplication, &stopApplication };
+    const newui::detail::MainEventLoop appKitLoop{ &runApplication, &stopApplication, &newui::detail::beginModalWindow,
+                                                  &newui::detail::pumpModalWindow, &newui::detail::endModalWindow };
 
     NUIApplicationDelegate* applicationDelegate = nil;  // NSApp.delegate is weak
 
