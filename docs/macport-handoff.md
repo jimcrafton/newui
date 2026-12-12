@@ -360,3 +360,16 @@ prefix-width measuring (O(n^2) per line), colour runs; NOT yet: word wrap, `Text
 (TODO Core Text layout). `DirectWriteResources` is an empty shell there.
 **`registerReflectionData()` now links on Mac**: added `reflection_environment_apple.cpp`, `test_property`, `test_shapes`, `test_reflectionio` to the
 Mac tests. Mac: build OK, ctest 296/296 (was 226). `textfolding.cpp` is still Windows-only.
+
+## Text split verified on Windows (2026-12-11)
+
+Windows build OK with the text split (`text.cpp` / `win32/text_win32.cpp`). Next: Core Text layout engine for `apple/text_apple.cpp`, then `textfolding.cpp` on Mac.
+
+## Apple text engine: word wrap + tabs (2026-12-11), Windows build pending
+
+`apple/text_apple.cpp`: layout lines now hold wrapped rows (`Row{start,length,x0}`); word wrap breaks after spaces/tabs/hyphens (trailing
+whitespace hangs), forced break when a word exceeds the width; tab stops every `tabWidth` digit widths. Column x-positions come from one shaping
+pass per tab-free segment (cluster-based, scaled to Blend2D's measured advance), replacing the O(n^2) prefix measuring. `lineRange` returns the
+wrapped row and excludes the line break (matches Windows). Renderer draws per row. Still NOT done: `TextFontRun`, folds, whitespace marks, bidi.
+New portable test file `unittests/test_textlayout.cpp` (in both the Mac and Windows lists; `test_text.cpp` itself includes d2d1.h so stays
+Windows-only). Mac: build OK, ctest 297 (1 disabled).

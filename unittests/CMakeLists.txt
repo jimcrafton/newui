@@ -23,6 +23,7 @@ if(NOT WIN32)
         test_property.cpp
         test_shapes.cpp
         test_reflectionio.cpp
+        test_textlayout.cpp
     )
     target_link_libraries(newui_tests PRIVATE newui GTest::gtest_main Threads::Threads)
     include(GoogleTest)
@@ -77,6 +78,7 @@ add_executable(newui_tests
     test_themedata.cpp
     test_shapes.cpp
     test_text.cpp
+    test_textlayout.cpp
     test_piecetree.cpp
     test_texthistory.cpp
     test_textfolding.cpp
