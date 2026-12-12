@@ -191,6 +191,15 @@ void Frame::setBounds(const Rect& bounds)
 	updateViewBounds();
 }
 
+Rect Frame::windowRect() const
+{
+	RECT rect{};
+	if (frameHandle_ == nullptr || !::GetWindowRect(frameHandle_, &rect)) {
+		return Rect();
+	}
+	return Rect(rect);
+}
+
 #define FRAME_WINDOW			WS_OVERLAPPEDWINDOW
 
 

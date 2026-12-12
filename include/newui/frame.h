@@ -149,6 +149,11 @@ public:
 		return bounds_;
 	}
 
+	// The outer window rectangle (title bar and borders included) in screen coordinates, read from the native window; an empty
+	// rect while there is no window. getBounds() holds the client size and is not updated when the window moves.
+	//@reflect ignore=true
+	Rect windowRect() const;
+
 	std::tuple<Frame*, RootView*> getTarget(HWND hwnd) ;
 
 	TitleChangedDelegate onTitleChanged;
