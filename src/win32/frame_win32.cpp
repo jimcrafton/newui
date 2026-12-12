@@ -1,0 +1,336 @@
+// The Windows half of Frame: the top-level window (class registration, WndProc, creation) and the message handling. Everything else
+// is src/frame.cpp.
+#include "newui/frame.h"
+#include "newui/win32/nativehandles.h"
+#include <algorithm>
+#include <iostream>
+#include "newui/application.h"
+#include "newui/menus.h"
+#include "newui/win32/menus_win32.h"
+#include "newui/themedata.h"
+#include "newui/uicolormanager.h"
+#include "../frame_platform.h"
+
+namespace newui {
+
+namespace detail {
+
+	void setNativeTitle(NativeWindowHandle window, const std::string& title) {
+		HWND hwnd = newui::win32::toHWND(window);
+		if (::IsWindow(hwnd)) {
+			::SetWindowTextA(hwnd, title.c_str());
+		}
+	}
+
+	bool nativeClientSize(NativeWindowHandle window, Size& out) {
+		RECT clientRect = {};
+		if (!::GetClientRect(newui::win32::toHWND(window), &clientRect)) {
+			return false;
+		}
+		out = Size(clientRect.right - clientRect.left, clientRect.bottom - clientRect.top);
+		return true;
+	}
+
+}
+
+#define FRAME_WINDOW			WS_OVERLAPPEDWINDOW
+
+NativeLResult Frame::WndProc(NativeWindowHandle hWndHandle, NativeMessage message, NativeWParam wParam, NativeLParam lParam)
+{
+	HWND hWnd = newui::win32::toHWND(hWndHandle);
+	Frame* thisPtr = nullptr;
+	if (message == WM_NCCREATE) {
+		// Extract the 'this' pointer from CREATESTRUCT passed via CreateWindowEx
+		auto* cs = reinterpret_cast<CREATESTRUCT*>(lParam);
+		thisPtr = reinterpret_cast<Frame*>(cs->lpCreateParams);
+		// Associate the pointer with the HWND for future messages
+		::SetWindowLongPtr(hWnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(thisPtr));
+
+		// Save the handle inside the object
+		thisPtr->frameHandle_ = newui::win32::toNativeHandle(hWnd);
+	}
+	else {
+		thisPtr = reinterpret_cast<Frame*>(::GetWindowLongPtr(hWnd, GWLP_USERDATA));
+	}
+
+	if (thisPtr) {
+		LRESULT lres = 0;
+		if (!thisPtr->handleMessage(message, wParam, lParam, lres)) {
+			return DefWindowProcA(hWnd, message, wParam, lParam);
+		}
+		else {
+			return lres;
+		}
+	}
+
+
+	return 0;
+}
+
+bool Frame::handleMessage(NativeMessage message, NativeWParam wParam, NativeLParam lParam, NativeLResult& outLRESULT)
+{
+	bool result = false;
+	outLRESULT = 0;
+
+	switch (message) {
+		case WM_CREATE: {
+			if (!frameCreated()) {
+				::PostMessage(newui::win32::toHWND(frameHandle_), WM_QUIT, 0, 0);
+			}
+			result = true;
+		}
+		break;
+
+		case WM_SIZE: {
+			Size sz(LOWORD(lParam), HIWORD(lParam));			
+			sizeChange(sz);
+			result = true;
+		}
+		break;
+
+		case WM_MOVE: {
+			Point pt(LOWORD(lParam),HIWORD(lParam));
+			onPosChanged(*this, pt);
+			result = true;
+		}
+		break;
+
+		// The frame itself never reads keys: whatever focuses it (a modal loop showing a dialog, a click on the title bar) hands the focus to the root view.
+		case WM_SETFOCUS: {
+			if (rootView_ != nullptr && newui::win32::toHWND(rootView_->windowHandle()) != nullptr && ::IsWindow(newui::win32::toHWND(rootView_->windowHandle()))) {
+				::SetFocus(newui::win32::toHWND(rootView_->windowHandle()));
+				result = true;
+			}
+		}
+		break;
+
+		case WM_CLOSE: {
+			bool canClose = true;
+			onClosing(*this, canClose);
+			if (!canClose) {
+				result = true;  // vetoed: swallow the close, the window stays
+				break;
+			}
+			onClosed(*this);
+
+			DestroyWindow(newui::win32::toHWND(frameHandle_));
+
+			result = true;
+		}
+		break;
+
+		case WM_DESTROY: {
+			destroy();
+
+			::PostQuitMessage(0);
+			result = true;
+		}
+		break;
+
+		case WM_QUERYENDSESSION: {
+			// wParam is reserved/unused; lParam carries ENDSESSION_*
+			// reason flags (Vista+). We answer this ourselves (outLRESULT),
+			// so no fall-through to DefWindowProcA needed.
+			bool canEnd = true;
+			Application::instance().onQueryEndSession(Application::instance(), canEnd,
+				static_cast<std::uint32_t>(lParam));
+			outLRESULT = canEnd ? TRUE : FALSE;
+			result = true;
+		}
+		break;
+
+		case WM_ENDSESSION: {
+			Application::instance().onEndSession(Application::instance(), wParam != 0,
+				static_cast<std::uint32_t>(lParam));
+			result = true;
+		}
+		break;
+
+		case WM_THEMECHANGED: {
+			// Drop every ThemedViewStyle's cached HTHEME across this
+			// Frame's whole view tree and redraw before anyone gets
+			// notified, so onThemeChanged subscribers already see the new
+			// look reflected if they query anything view-related. Still
+			// falls through to DefWindowProcA afterward (result stays
+			// false) - it does its own default WM_THEMECHANGED handling
+			// for the window's native non-client chrome, which this
+			// doesn't touch.
+			if (nullptr != rootView_) {
+				rootView_->refreshThemes();
+			}
+			Application::instance().onThemeChanged(Application::instance());
+		}
+		break;
+
+		case WM_DPICHANGED: {
+			// The real top-level window here is frameHandle_, not
+			// rootView_'s own HWND (a WS_CHILD - see
+			// RootView::refreshDisplayMetrics()'s own doc comment) - so
+			// Frame is what actually receives this, and has to push the
+			// refresh down explicitly.
+			if (nullptr != rootView_) {
+				rootView_->refreshDisplayMetrics();
+			}
+
+			// lParam points at Windows' own suggested new window rect for
+			// the new DPI - applying it keeps the frame from visually
+			// jumping mid-drag across a DPI boundary (the documented
+			// WM_DPICHANGED handling pattern).
+			const RECT* suggested = reinterpret_cast<const RECT*>(lParam);
+			if (suggested != nullptr) {
+				::SetWindowPos(newui::win32::toHWND(frameHandle_), nullptr,
+					suggested->left, suggested->top,
+					suggested->right - suggested->left, suggested->bottom - suggested->top,
+					SWP_NOZORDER | SWP_NOACTIVATE);
+			}
+
+			// SetWindowPos above is expected to dispatch WM_SIZE synchronously (same as an
+			// ordinary interactive resize), which would reach sizeChange()/updateViewBounds()
+			// on its own - but live-testing found the content tree left stale/misaligned after
+			// a DPI-driven resize even though a manual resize right afterward snapped it into
+			// place correctly, so something about that nested-message path isn't reliable here.
+			// Calling this directly guarantees rootView_ actually gets resized to the frame's
+			// real new client rect - harmless if WM_SIZE already did it (setBounds() no-ops on
+			// an unchanged size).
+			updateViewBounds();
+
+			result = true;
+		}
+		break;
+
+		case WM_DWMCOLORIZATIONCOLORCHANGED: {
+			// Same "refresh then notify" ordering as WM_THEMECHANGED above -
+			// an accent-color change affects themed chrome just as much as
+			// an actual theme switch does.
+			if (nullptr != rootView_) {
+				rootView_->refreshThemes();
+			}
+			// wParam is already exactly the 0xAARRGGBB layout Color's
+			// (uint32_t, hasAlpha) constructor expects - see
+			// ColorizationColorChangedDelegate's doc comment in
+			// application.h for why this isn't a Win32 COLORREF.
+			Application::instance().onColorizationColorChanged(Application::instance(),
+				Color(static_cast<std::uint32_t>(wParam), true), lParam != 0);
+		}
+		break;
+
+		case WM_SETTINGCHANGE: {
+			// lParam is an ANSI string pointer here (not wide) - Frame's
+			// window class was registered via RegisterClassExA, so Windows
+			// has already thunked this message to the ANSI form by the
+			// time it reaches this WndProc, same as every other string-ish
+			// Win32 API this codebase calls with an explicit "A" suffix.
+			std::string settingName;
+			if (lParam != 0) {
+				settingName = reinterpret_cast<const char*>(lParam);
+			}
+
+			// "ImmersiveColorSet" is what Windows actually sends for a
+			// light/dark mode toggle (Settings > Personalization > Colors),
+			// with wParam always 0 - it's a string-only, undocumented
+			// notification, not one of the SPI_*-coded settings changes
+			// that use wParam for an action code. WM_THEMECHANGED is a
+			// different, less common setting (switching between whole
+			// .theme files) and isn't guaranteed to fire from a light/
+			// dark flip, which is why this needs its own check rather
+			// than relying on that case alone. See
+			// RootView::refreshThemes()'s doc comment for what this
+			// does and does not actually change visually.
+			if (settingName == "ImmersiveColorSet") {
+				// Un-stick native ContextMenu popups from whichever mode
+				// was cached at first use - see
+				// refreshNativeMenuDarkModePolicy()'s own doc comment
+				// (uicolormanager.h) for why refreshThemes() alone
+				// (app-drawn chrome only) doesn't reach them.
+				refreshNativeMenuDarkModePolicy();
+				// Picks up the matching Themes/light.theme or dark.theme
+				// (themedata.h) live - before refreshThemes() below
+				// triggers the actual repaint, so that repaint already
+				// sees the newly-loaded data instead of needing a second
+				// toggle to catch up. A no-op (isLoaded() stays whatever
+				// it already was) if neither file exists.
+				ThemeData::instance().reloadForCurrentMode();
+				if (nullptr != rootView_) {
+					rootView_->refreshThemes();
+				}
+			}
+
+			Application::instance().onSettingChange(Application::instance(),
+				static_cast<std::uint32_t>(wParam), settingName);
+		}
+		break;
+
+		case WM_MEASUREITEM: {
+			// Owner-drawn items inside a ContextMenu popup shown with
+			// this Frame's window as TrackPopupMenu's owner arrive here -
+			// stateless (identifies the MenuItem via itemData directly),
+			// so no MenuBar/ContextMenu instance is needed - see menus.h.
+			result = DispatchMenuMeasureItem(*reinterpret_cast<MEASUREITEMSTRUCT*>(lParam));
+		}
+		break;
+
+		case WM_DRAWITEM: {
+			result = DispatchMenuDrawItem(*reinterpret_cast<DRAWITEMSTRUCT*>(lParam));
+		}
+		break;
+
+		default: {
+			result = false; // Message not handled
+		}			
+		break;
+	}
+
+	return result;
+}
+
+bool Frame::initialize()
+{
+	bool result = true;
+	WNDCLASSEXA wcex;
+	std::string className = "Frame";
+	wcex.cbSize = sizeof(wcex);
+
+	wcex.style = CS_HREDRAW | CS_VREDRAW | CS_DBLCLKS;
+	wcex.lpfnWndProc = reinterpret_cast<WNDPROC>(&Frame::WndProc);
+	wcex.cbClsExtra = 0;
+	wcex.cbWndExtra = 0;
+	wcex.hInstance = newui::win32::toHINSTANCE(Application::instance().instanceHandle());
+	wcex.hIcon = NULL;
+	wcex.hCursor = NULL;//LoadCursor(NULL, IDC_ARROW);
+	wcex.hbrBackground = NULL;//(HBRUSH)(COLOR_WINDOW+1);
+	wcex.lpszMenuName = NULL;
+	wcex.lpszClassName = className.c_str();
+	wcex.hIconSm = NULL;
+
+	RegisterClassExA(&wcex);
+
+
+	auto hwnd = ::CreateWindowExA(
+		0, className.c_str(), title_.c_str(), FRAME_WINDOW,
+		bounds_.left(), bounds_.top(), bounds_.size().width, bounds_.size().height,
+		newui::win32::toHWND(Application::instance().dummyWindowHandle()), 
+		NULL,
+		newui::win32::toHINSTANCE(Application::instance().instanceHandle()), 
+		this
+	);
+
+
+	if (!hwnd) {
+		result = false;
+		return result;
+	}
+
+	//frameHandle_ was set in WndProc during WM_NCCREATE, so we can check it here
+	//should be the same as hwnd returned from CreateWindowExA
+	if (hwnd != newui::win32::toHWND(this->frameHandle_)) {
+		result = false;
+		return result;
+	}
+
+	::ShowWindow(newui::win32::toHWND(frameHandle_), SW_SHOW);
+	::RedrawWindow(newui::win32::toHWND(frameHandle_), NULL, NULL, RDW_INVALIDATE | RDW_ERASENOW | RDW_ALLCHILDREN);
+
+	return result;
+}
+
+}
