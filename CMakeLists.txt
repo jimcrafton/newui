@@ -243,6 +243,7 @@ if(APPLE)
         "src/apple/popuptool_apple.cpp"
         "src/popuptool.cpp"
         "src/apple/controls_apple.cpp"
+        "src/apple/themedstyles_apple.cpp"
         "src/apple/clipboardmgr_apple.cpp"
         "src/apple/presentsurface_apple.cpp"
         "src/apple/environment_apple.cpp")

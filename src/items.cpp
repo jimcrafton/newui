@@ -1,4 +1,5 @@
 #include "newui/items.h"
+#include "controls_platform.h"
 
 #include <any>
 #include <string>
@@ -75,25 +76,6 @@ namespace newui {
         // when expanded - centered at (centerX, centerY). Hand-drawn
         // (BLPath), not a themed TVP_GLYPH part - see TreeItem::paint()'s
         // own doc comment (items.h) for why.
-        void paintExpandGlyph(BLContext& ctx, double centerX, double centerY, double size, bool expanded, BLRgba32 color) {
-            double half = size * 0.5;
-            BLPath path;
-            if (expanded) {
-                path.move_to(centerX - half, centerY - half * 0.6);
-                path.line_to(centerX + half, centerY - half * 0.6);
-                path.line_to(centerX, centerY + half * 0.6);
-            } else {
-                path.move_to(centerX - half * 0.6, centerY - half);
-                path.line_to(centerX - half * 0.6, centerY + half);
-                path.line_to(centerX + half * 0.6, centerY);
-            }
-            path.close();
-
-            ctx.save();
-            ctx.set_fill_style(color);
-            ctx.fill_path(path);
-            ctx.restore();
-        }
     }
 
     double Item::paintItemIcon(BLContext& ctx, double left, double centerY,
@@ -176,7 +158,7 @@ namespace newui {
         double glyphCenterY = clientBounds().top() + clientBounds().size().height * 0.5;
 
         if (hasChildren) {
-            paintExpandGlyph(ctx, glyphCenterX, glyphCenterY, kTreeGlyphWidth * 0.8, controller.isExpanded(path), itemTextColor(*this));
+            detail::paintExpandGlyph(ctx, glyphCenterX, glyphCenterY, kTreeGlyphWidth * 0.8, controller.isExpanded(path), itemTextColor(*this));
         }
 
         double contentLeft = clientBounds().left() + indent + kTreeGlyphWidth;

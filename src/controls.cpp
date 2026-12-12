@@ -276,6 +276,7 @@ namespace newui {
         BLRgba32 effectiveTextColor = isEnabled()
             ? BLRgba32(textColor_.as<BLRgba32>())
             : UIColorManager::colorFor(UIColorRole::DisabledText).toBLRgba32();
+        effectiveTextColor = detail::buttonLabelColor(dynamic_cast<const ThemedButtonStyle*>(&style()), effectiveTextColor);
 
         ctx.save();
         ctx.set_comp_op( toBLCompOp( style().compositingOp()));
@@ -644,9 +645,11 @@ namespace newui {
         ctx.set_comp_op(toBLCompOp(style().compositingOp()));
         ctx.set_fill_alpha(style().opacity());
 
-        ctx.set_fill_style(UIColorManager::colorFor(UIColorRole::WindowBackground).toBLRgba32());
-        ctx.fill_rect(BLRect(x - kCaptionBackdropPadding, topOfCaption,
-            textWidth + kCaptionBackdropPadding * 2.0, textHeight));
+        if (detail::groupCaptionHasBackdrop()) {
+            ctx.set_fill_style(UIColorManager::colorFor(UIColorRole::WindowBackground).toBLRgba32());
+            ctx.fill_rect(BLRect(x - kCaptionBackdropPadding, topOfCaption,
+                textWidth + kCaptionBackdropPadding * 2.0, textHeight));
+        }
 
         ctx.set_fill_style(effectiveTextColor);
         ctx.fill_utf8_text(BLPoint(x, y), *blFont, text_.c_str(), text_.size());
@@ -861,6 +864,9 @@ namespace newui {
         Size thumbSize = resolvedThumbSize();
         float fraction = (max_ > min_) ? (value_ - min_) / (max_ - min_) : 0.0f;
         fraction = fraction < 0.0f ? 0.0f : (fraction > 1.0f ? 1.0f : fraction);
+        if (auto* trackStyle = dynamic_cast<ThemedTrackbarTrackStyle*>(&style())) {
+            trackStyle->fillFraction = fraction;
+        }
 
         if (horizontal_) {
             float usable = track.size().width - thumbSize.width;
@@ -3601,6 +3607,7 @@ namespace newui {
         setAcceptsFocus(true);
 
         auto editStyle = std::make_unique<ThemedEditStyle>();
+        detail::styleAsListEdit(*editStyle);
         editStyle_ = editStyle.get();
         setStyle(std::move(editStyle));
 
@@ -4053,6 +4060,7 @@ namespace newui {
         setAcceptsFocus(true);
 
         auto editStyle = std::make_unique<ThemedEditStyle>();
+        detail::styleAsListEdit(*editStyle);
         editStyle_ = editStyle.get();
         setStyle(std::move(editStyle));
 
@@ -4577,6 +4585,7 @@ namespace newui {
         setAcceptsFocus(true);
 
         auto editStyle = std::make_unique<ThemedEditStyle>();
+        detail::styleAsListEdit(*editStyle);
         editStyle_ = editStyle.get();
         setStyle(std::move(editStyle));
 
@@ -5344,31 +5353,7 @@ namespace newui {
             }
         }
 
-        // Small hand-drawn filled-triangle arrow glyph inside button() -
-        // same BLPath technique TreeItem's own expand/collapse glyph uses
-        // (items.cpp's paintExpandGlyph) - down when closed, up when the
-        // popup is currently showing.
-        double cx = button.left() + button.size().width * 0.5;
-        double cy = button.top() + button.size().height * 0.5;
-        double glyphSize = (button.size().width < button.size().height ? button.size().width : button.size().height) * 0.4;
-        double half = glyphSize * 0.5;
-
-        BLPath path;
-        if (isOpen()) {
-            path.move_to(cx - half, cy + half * 0.6);
-            path.line_to(cx + half, cy + half * 0.6);
-            path.line_to(cx, cy - half * 0.6);
-        } else {
-            path.move_to(cx - half, cy - half * 0.6);
-            path.line_to(cx + half, cy - half * 0.6);
-            path.line_to(cx, cy + half * 0.6);
-        }
-        path.close();
-
-        ctx.save();
-        ctx.set_fill_style(UIColorManager::colorFor(isEnabled() ? UIColorRole::ControlText : UIColorRole::DisabledText).toBLRgba32());
-        ctx.fill_path(path);
-        ctx.restore();
+        detail::paintDropDownArrow(ctx, button, isOpen(), isEnabled());
     }
 
     void DropDownList::openPopup() {

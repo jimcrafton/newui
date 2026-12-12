@@ -424,3 +424,24 @@ Windows build OK. Next: the `controls.cpp` split (then `textfolding.cpp` follows
   regardless of the fill colour: colour runs / text colour were silently ignored); row ascent/height are whole pixels (underline decorations sat on
   half pixels); edits now re-lay out only the touched lines (head/tail line reuse like the Windows engine; `layoutsBuiltLastUpdate`).
 * Still Windows-only: `test_text.cpp` (includes d2d1.h), and everything outside the shared list (`rootview` real window, menus native, drag and drop...).
+
+## controls/textfolding/clipboard split verified on Windows (2026-12-11)
+
+Windows build OK. Next: remaining Windows-only modules (see the CMake Windows list), e.g. dragndrop, dibimage, popups/menus natives; or make Apple controls default to Fluent* styles.
+
+## Apple control look (2026-12-11), Windows build pending
+
+Goal: the shared controls should look like macOS, not Windows or Fluent. The Themed* styles are now drawn in the macOS look (Big Sur and later) with Blend2D:
+`src/apple/themedstyles_apple.cpp` (push button incl. accent-filled default button, check box / radio, group box, text field with focus ring, progress, slider with
+accent fill + white knob, scroll bar as a legacy capsule thumb with **no arrow buttons** (`ThemedScrollbarArrowStyle::partSize` is 0x0), stepper, segmented-control
+tabs + tab pane, list/tree selection, disclosure chevrons, header, toolbar buttons, menu bar items, tooltip). Palette = macOS system colours
+(`apple/uicolormanager_apple.cpp`, light + dark; accent systemBlue). `include/newui/apple/themedstyles.h` is hand-maintained now (mirror public members of the
+Windows header). Shared-code hooks in `controls_platform.h` (Windows impls = the old inline code, moved verbatim): `buttonLabelColor` (white on the default button),
+`groupCaptionHasBackdrop` (Apple: no), `paintExpandGlyph` / `paintDropDownArrow` (Apple: chevrons; pop-up button end cap), `styleAsListEdit` (Apple: list/tree/table content
+runs to the border: `ThemedEditStyle::listLike`). `ThemedTrackbarTrackStyle::fillFraction` (new, in BOTH headers; Slider sets it; Windows ignores it).
+Look at it: `NEWUI_GALLERY_DIR=<dir> newui_tests --gtest_filter='StyleGallery.*'` writes `gallery_light.png` / `gallery_dark.png` (skipped without the variable).
+Tests adjusted to be platform-neutral: the 2 ScrollBar arrow-click tests skip when arrows have no size; the TextControl width/ink tests and the Table border-drag test
+use the style's client bounds instead of assuming zero padding. Mac: ctest 730.
+Not done / known: the UI font is still Helvetica Neue for Blend2D-drawn text (San Francisco is a variable font; Blend2D can't pick weights; Core Text text controls
+use the real system font); list rows are plain Items (square selection, not the rounded "inset" look); no iOS variants; colours are hard-coded, not read from NSColor
+or the user's accent; the pop-up/menu popups and context menus are still unimplemented natively.

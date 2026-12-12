@@ -905,6 +905,9 @@ namespace newui {
         ThemedTrackbarTrackStyle() : ThemedViewStyle("TRACKBAR") {}
 
         bool horizontal = true;
+        // How far along the track the thumb is (0..1; -1: unknown), for a style that shades the part up to it (Apple's slider
+        // fills it with the accent colour). Set by Slider; the Windows themed track ignores it.
+        float fillFraction = -1.0f;
 
 
     protected:

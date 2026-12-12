@@ -1,20 +1,20 @@
 #pragma once
 
-// Generated from include/newui/win32/themedstyles.h (see docs/macport-handoff.md): the Themed*/Fluent* style state classes
-// without the uxtheme drawing, for platforms that have none.
+// Derived from include/newui/win32/themedstyles.h (see docs/macport-handoff.md): the Themed*/Fluent* style state classes
+// without the uxtheme drawing, for platforms that have none. Hand-maintained from here on.
 
 #include "newui/viewstyle.h"
 namespace newui {
 
     // Apple: no uxtheme. The state-carrying classes below keep the same public fields and enums as the Windows ones, so
-    // controls.h/.cpp compile unchanged. The Themed* ones draw as a plain ViewStyle for now; the Fluent* ones are pure
-    // Blend2D and shared with Windows (src/fluentstyles.cpp).
-    // TODO(macport): draw the Themed* family (or make the controls default to Fluent* on Apple).
+    // controls.h/.cpp compile unchanged (mirror any public member the Windows header gains). The Themed* ones are drawn in
+    // the macOS look with Blend2D (src/apple/themedstyles_apple.cpp); the Fluent* ones are pure Blend2D and shared with
+    // Windows (src/fluentstyles.cpp).
     class ThemedViewStyle : public ViewStyle {
     public:
         explicit ThemedViewStyle(std::string themeClassName) : themeClassName_(std::move(themeClassName)) {}
         void closeTheme() {}
-        Size partSize(const Size& fallback) const { return fallback; }
+        virtual Size partSize(const Size& fallback) const { return fallback; }
     protected:
         // Windows: a loaded theme file's colours for this part and state. No part/state tables here, so never.
         virtual bool paintFromThemeData(BLContext&, const Size&, bool) const { return false; }
@@ -24,6 +24,7 @@ namespace newui {
 
     class ThemedButtonStyle : public ThemedViewStyle {
     public:
+        void paint(BLContext& ctx, const Size& size, bool highlighted, Rect& clientBounds) const override;
         ThemedButtonStyle() : ThemedViewStyle("BUTTON") {}
         bool pressed = false;
         bool enabled = true;
@@ -38,6 +39,7 @@ namespace newui {
     };
     class ThemedCheckBoxStyle : public ThemedViewStyle {
     public:
+        void paint(BLContext& ctx, const Size& size, bool highlighted, Rect& clientBounds) const override;
         ThemedCheckBoxStyle() : ThemedViewStyle("BUTTON") {}
         bool checked = false;
         bool pressed = false;
@@ -52,6 +54,7 @@ namespace newui {
     };
     class ThemedRadioButtonStyle : public ThemedViewStyle {
     public:
+        void paint(BLContext& ctx, const Size& size, bool highlighted, Rect& clientBounds) const override;
         ThemedRadioButtonStyle() : ThemedViewStyle("BUTTON") {}
         bool checked = false;
         bool pressed = false;
@@ -66,6 +69,8 @@ namespace newui {
     };
     class ThemedGroupBoxStyle : public ThemedViewStyle {
     public:
+        void paint(BLContext& ctx, const Size& size, bool highlighted, Rect& clientBounds) const override;
+        Rect computeClientBounds(const Size& size) const override;
         ThemedGroupBoxStyle() : ThemedViewStyle("BUTTON") {}
         bool enabled = true;
     };
@@ -83,6 +88,7 @@ namespace newui {
     };
     class ThemedToolbarButtonStyle : public ThemedViewStyle {
     public:
+        void paint(BLContext& ctx, const Size& size, bool highlighted, Rect& clientBounds) const override;
         ThemedToolbarButtonStyle() : ThemedViewStyle("TOOLBAR") {}
         bool checked = false;
         bool pressed = false;
@@ -97,6 +103,7 @@ namespace newui {
     };
     class ThemedToolbarDropDownButtonStyle : public ThemedViewStyle {
     public:
+        void paint(BLContext& ctx, const Size& size, bool highlighted, Rect& clientBounds) const override;
         ThemedToolbarDropDownButtonStyle() : ThemedViewStyle("TOOLBAR") {}
         bool checked = false;
         bool pressed = false;
@@ -104,12 +111,14 @@ namespace newui {
     };
     class ThemedToolbarDropDownButtonGlyphStyle : public ThemedViewStyle {
     public:
+        void paint(BLContext& ctx, const Size& size, bool highlighted, Rect& clientBounds) const override;
         ThemedToolbarDropDownButtonGlyphStyle() : ThemedViewStyle("TOOLBAR") {}
         bool pressed = false;
         bool enabled = true;
     };
     class ThemedToolbarSplitButtonStyle : public ThemedViewStyle {
     public:
+        void paint(BLContext& ctx, const Size& size, bool highlighted, Rect& clientBounds) const override;
         ThemedToolbarSplitButtonStyle() : ThemedViewStyle("TOOLBAR") {}
         bool checked = false;
         bool pressed = false;
@@ -117,6 +126,7 @@ namespace newui {
     };
     class ThemedToolbarSplitButtonDropDownStyle : public ThemedViewStyle {
     public:
+        void paint(BLContext& ctx, const Size& size, bool highlighted, Rect& clientBounds) const override;
         ThemedToolbarSplitButtonDropDownStyle() : ThemedViewStyle("TOOLBAR") {}
         bool checked = false;
         bool pressed = false;
@@ -124,30 +134,36 @@ namespace newui {
     };
     class ThemedToolbarSeparatorStyle : public ThemedViewStyle {
     public:
+        void paint(BLContext& ctx, const Size& size, bool highlighted, Rect& clientBounds) const override;
         ThemedToolbarSeparatorStyle() : ThemedViewStyle("TOOLBAR") {}
         bool horizontal = true;
     };
     class ThemedStatusPaneStyle : public ThemedViewStyle {
     public:
+        void paint(BLContext& ctx, const Size& size, bool highlighted, Rect& clientBounds) const override;
         ThemedStatusPaneStyle() : ThemedViewStyle("STATUS") {}
     };
     class ThemedRebarBandStyle : public ThemedViewStyle {
     public:
+        void paint(BLContext& ctx, const Size& size, bool highlighted, Rect& clientBounds) const override;
         ThemedRebarBandStyle() : ThemedViewStyle("REBAR") {}
     };
     class ThemedRebarChevronStyle : public ThemedViewStyle {
     public:
+        void paint(BLContext& ctx, const Size& size, bool highlighted, Rect& clientBounds) const override;
         ThemedRebarChevronStyle() : ThemedViewStyle("REBAR") {}
         bool horizontal = true;
         bool pressed = false;
     };
     class ThemedTooltipStyle : public ThemedViewStyle {
     public:
+        void paint(BLContext& ctx, const Size& size, bool highlighted, Rect& clientBounds) const override;
         ThemedTooltipStyle() : ThemedViewStyle("TOOLTIP") {}
         bool linked = false;
     };
     class ThemedSpinButtonStyle : public ThemedViewStyle {
     public:
+        void paint(BLContext& ctx, const Size& size, bool highlighted, Rect& clientBounds) const override;
         ThemedSpinButtonStyle() : ThemedViewStyle("SPIN") {}
         bool isUpButton = true;
         bool pressed = false;
@@ -155,7 +171,11 @@ namespace newui {
     };
     class ThemedEditStyle : public ThemedViewStyle {
     public:
+        void paint(BLContext& ctx, const Size& size, bool highlighted, Rect& clientBounds) const override;
+        Rect computeClientBounds(const Size& size) const override;
         ThemedEditStyle() : ThemedViewStyle("EDIT") {}
+        // Apple only: a list-like control (list, tree, table): content runs to the 1px border instead of sitting in text padding.
+        bool listLike = false;
         bool focused = false;
         bool readOnly = false;
         bool enabled = true;
@@ -167,34 +187,40 @@ namespace newui {
     };
     class ThemedListItemStyle : public ThemedViewStyle {
     public:
+        void paint(BLContext& ctx, const Size& size, bool highlighted, Rect& clientBounds) const override;
         ThemedListItemStyle() : ThemedViewStyle("Explorer::ListView") {}
         bool selected = false;
         bool enabled = true;
     };
     class ThemedHeaderItemStyle : public ThemedViewStyle {
     public:
+        void paint(BLContext& ctx, const Size& size, bool highlighted, Rect& clientBounds) const override;
         ThemedHeaderItemStyle() : ThemedViewStyle("HEADER") {}
         bool pressed = false;
         bool sorted = false;
     };
     class ThemedHeaderSortArrowStyle : public ThemedViewStyle {
     public:
+        void paint(BLContext& ctx, const Size& size, bool highlighted, Rect& clientBounds) const override;
         ThemedHeaderSortArrowStyle() : ThemedViewStyle("HEADER") {}
         bool sortedAscending = true;
     };
     class ThemedTreeItemStyle : public ThemedViewStyle {
     public:
+        void paint(BLContext& ctx, const Size& size, bool highlighted, Rect& clientBounds) const override;
         ThemedTreeItemStyle() : ThemedViewStyle("Explorer::TreeView") {}
         bool selected = false;
         bool enabled = true;
     };
     class ThemedTreeGlyphStyle : public ThemedViewStyle {
     public:
+        void paint(BLContext& ctx, const Size& size, bool highlighted, Rect& clientBounds) const override;
         ThemedTreeGlyphStyle() : ThemedViewStyle("TREEVIEW") {}
         bool expanded = false;
     };
     class ThemedTabItemStyle : public ThemedViewStyle {
     public:
+        void paint(BLContext& ctx, const Size& size, bool highlighted, Rect& clientBounds) const override;
         enum class Position {
             Middle,  // has neighbors on both sides
             Left,    // leftmost of the strip
@@ -215,12 +241,18 @@ namespace newui {
     };
     class ThemedTabPaneStyle : public ThemedViewStyle {
     public:
+        void paint(BLContext& ctx, const Size& size, bool highlighted, Rect& clientBounds) const override;
+        Rect computeClientBounds(const Size& size) const override;
         ThemedTabPaneStyle() : ThemedViewStyle("TAB") {}
     };
     class ThemedTrackbarTrackStyle : public ThemedViewStyle {
     public:
+        void paint(BLContext& ctx, const Size& size, bool highlighted, Rect& clientBounds) const override;
         ThemedTrackbarTrackStyle() : ThemedViewStyle("TRACKBAR") {}
         bool horizontal = true;
+        // How far along the track the thumb is (0..1; -1: unknown), for a style that shades the part up to it (Apple's slider
+        // fills it with the accent colour). Set by Slider; the Windows themed track ignores it.
+        float fillFraction = -1.0f;
     };
     class FluentTrackbarTrackStyle : public ThemedTrackbarTrackStyle {
     public:
@@ -231,6 +263,8 @@ namespace newui {
     };
     class ThemedTrackbarThumbStyle : public ThemedViewStyle {
     public:
+        void paint(BLContext& ctx, const Size& size, bool highlighted, Rect& clientBounds) const override;
+        Size partSize(const Size& fallback) const override;
         ThemedTrackbarThumbStyle() : ThemedViewStyle("TRACKBAR") {}
         bool horizontal = true;
         bool pressed = false;
@@ -245,12 +279,14 @@ namespace newui {
     };
     class ThemedTrackbarTicksStyle : public ThemedViewStyle {
     public:
+        void paint(BLContext& ctx, const Size& size, bool highlighted, Rect& clientBounds) const override;
         ThemedTrackbarTicksStyle() : ThemedViewStyle("TRACKBAR") {}
         bool horizontal = true;
         int tickCount = 10;
     };
     class ThemedProgressBarTrackStyle : public ThemedViewStyle {
     public:
+        void paint(BLContext& ctx, const Size& size, bool highlighted, Rect& clientBounds) const override;
         ThemedProgressBarTrackStyle() : ThemedViewStyle("PROGRESS") {}
         bool horizontal = true;
     };
@@ -263,6 +299,7 @@ namespace newui {
     };
     class ThemedProgressBarFillStyle : public ThemedViewStyle {
     public:
+        void paint(BLContext& ctx, const Size& size, bool highlighted, Rect& clientBounds) const override;
         enum class FillState {
             Normal,
             Error,
@@ -281,6 +318,7 @@ namespace newui {
     };
     class ThemedScrollbarThumbStyle : public ThemedViewStyle {
     public:
+        void paint(BLContext& ctx, const Size& size, bool highlighted, Rect& clientBounds) const override;
         ThemedScrollbarThumbStyle() : ThemedViewStyle("SCROLLBAR") {}
         bool horizontal = true;
         bool pressed = false;
@@ -288,6 +326,8 @@ namespace newui {
     };
     class ThemedScrollbarArrowStyle : public ThemedViewStyle {
     public:
+        void paint(BLContext& ctx, const Size& size, bool highlighted, Rect& clientBounds) const override;
+        Size partSize(const Size& fallback) const override;
         enum class Direction { Up, Down, Left, Right };
         ThemedScrollbarArrowStyle() : ThemedViewStyle("SCROLLBAR") {}
         Direction direction = Direction::Up;
@@ -296,6 +336,7 @@ namespace newui {
     };
     class ThemedScrollbarTrackStyle : public ThemedViewStyle {
     public:
+        void paint(BLContext& ctx, const Size& size, bool highlighted, Rect& clientBounds) const override;
         enum class Position { Lower, Upper };
         ThemedScrollbarTrackStyle() : ThemedViewStyle("SCROLLBAR") {}
         bool horizontal = true;
@@ -305,6 +346,7 @@ namespace newui {
     };
     class ThemedMenuBarItemStyle : public ThemedViewStyle {
     public:
+        void paint(BLContext& ctx, const Size& size, bool highlighted, Rect& clientBounds) const override;
         ThemedMenuBarItemStyle() : ThemedViewStyle("MENU") {}
         bool pressed = false;
         bool enabled = true;
@@ -313,6 +355,7 @@ namespace newui {
     };
     class ThemedMenuBarBackgroundStyle : public ThemedViewStyle {
     public:
+        void paint(BLContext& ctx, const Size& size, bool highlighted, Rect& clientBounds) const override;
         ThemedMenuBarBackgroundStyle() : ThemedViewStyle("MENU") {}
     };
 } // namespace newui

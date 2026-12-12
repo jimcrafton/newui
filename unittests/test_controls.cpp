@@ -135,7 +135,13 @@ TEST(ScrollBar, OnValueChangedFiresOnlyOnActualChange) {
 // onMouseUp delegates RootView would, see this file's own top comment.
 // ---------------------------------------------------------------------
 
+namespace {
+    // Apple's scroll bars have no arrow buttons (their part size is zero).
+    bool scrollBarsHaveArrows() { return ThemedScrollbarArrowStyle().partSize(Size(16.0f, 16.0f)).width > 0.0f; }
+}
+
 TEST(ScrollBar, ClickingDownArrowStepsForwardByLineStep) {
+    if (!scrollBarsHaveArrows()) { GTEST_SKIP() << "this platform's scroll bars have no arrow buttons"; }
     auto* bar = new ScrollBar();
     bar->setBounds(Rect(0, 0, 20, 200));
     bar->setRange(0.0f, 100.0f);
@@ -154,6 +160,7 @@ TEST(ScrollBar, ClickingDownArrowStepsForwardByLineStep) {
 }
 
 TEST(ScrollBar, ClickingUpArrowStepsBackwardByLineStep) {
+    if (!scrollBarsHaveArrows()) { GTEST_SKIP() << "this platform's scroll bars have no arrow buttons"; }
     auto* bar = new ScrollBar();
     bar->setBounds(Rect(0, 0, 20, 200));
     bar->setRange(0.0f, 100.0f);
@@ -4278,7 +4285,7 @@ TEST(TextControlWordWrap, WrappingIsTheDefaultAndTheContentIsNeverWiderThanTheVi
     textControl.setText(kLongLine);
 
     EXPECT_TRUE(textControl.wordWrap());
-    EXPECT_FLOAT_EQ(textControl.contentSize().width, 100.0f);
+    EXPECT_FLOAT_EQ(textControl.contentSize().width, textControl.controller().textArea().width());   // the text area: the view less its padding
     EXPECT_GT(textControl.contentSize().height, 40.0f) << "it wrapped onto several rows";
 }
 
@@ -4299,7 +4306,7 @@ TEST(TextControlWordWrap, ShortTextWithWrappingOffIsNeverNarrowerThanTheView) {
     textControl.setText(u"abc");
     textControl.setWordWrap(false);
 
-    EXPECT_FLOAT_EQ(textControl.contentSize().width, 300.0f);
+    EXPECT_FLOAT_EQ(textControl.contentSize().width, textControl.controller().textArea().width());
 }
 
 TEST(TextControlWordWrap, TheTextIsDrawnShiftedBySidewaysScrolling) {
@@ -4432,8 +4439,9 @@ TEST(TextControlFontRuns, TheDrawnBoldTextEndsWhereItsHitTestRectEnds) {
     const std::vector<Rect> rects = textControl.controller().layoutEngine().hitTestRange(text::TextRange(0, 8));
     ASSERT_FALSE(rects.empty());
     ASSERT_GE(scan.rightmostInk, 0);
-    EXPECT_LE(scan.rightmostInk, rects.back().right() + 1.0f);
-    EXPECT_GE(scan.rightmostInk, rects.back().right() - 4.0f);
+    const float areaLeft = textControl.controller().textArea().left();   // rects are in the text area's space, the ink scan in the view's
+    EXPECT_LE(scan.rightmostInk, areaLeft + rects.back().right() + 1.0f);
+    EXPECT_GE(scan.rightmostInk, areaLeft + rects.back().right() - 4.0f);
 }
 
 TEST(TextControlFontRuns, UnderlineAddsInkBelowTheText) {

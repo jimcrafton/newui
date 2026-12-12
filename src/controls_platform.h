@@ -2,6 +2,9 @@
 // The places where shared controls.cpp touches the native window system. Implemented in src/win32/controls_win32.cpp and
 // src/apple/controls_apple.cpp. Internal: not installed with the public headers.
 #include "newui/platform.h"
+#include "newui/themedstyles.h"
+#include "newui/geometry.h"
+#include <blend2d/blend2d.h>
 
 namespace newui {
 
@@ -26,6 +29,23 @@ namespace newui {
 
         // Gives keyboard focus back to root's native window.
         void focusNativeWindow(RootView& root);
+
+        // A push button's label colour given the one it would normally use: the window's default button is drawn in the accent
+        // colour on Apple, so its label turns white there. (Windows: unchanged.)
+        BLRgba32 buttonLabelColor(const ThemedButtonStyle* style, BLRgba32 normal);
+
+        // The expand/collapse glyph of a tree row (centred on cx, cy; size is its width) and the arrow of a drop-down list's button
+        // (button: the arrow's cell; open: the popup is showing). Windows draws filled triangles, Apple chevrons.
+        void paintExpandGlyph(BLContext& ctx, double cx, double cy, double size, bool expanded, BLRgba32 color);
+        void paintDropDownArrow(BLContext& ctx, const Rect& button, bool open, bool enabled);
+
+        // Adjusts the edit-style background of a list-like control (list, tree, table) - which, unlike a text field, wants its rows to
+        // run to the border rather than sit inside text padding. Windows: nothing to do (the theme decides).
+        void styleAsListEdit(ThemedEditStyle& style);
+
+        // Whether a group box's caption sits on a window-coloured patch that hides the box's top edge behind it (a Windows group
+        // box straddles its caption); Apple's box has its caption inside, so no patch.
+        bool groupCaptionHasBackdrop();
 
     }
 
