@@ -389,3 +389,13 @@ Drawing: a `CGBitmapContext` (premultiplied BGRA, grayscale AA) per `render()`, 
 then copied into a `BLImage` and `blit_image`d. `-framework CoreGraphics` added to the link line. Still NOT done: folds (placeholders),
 RTL-aware range rects (a bidi selection should be several rects), fonts are cached per engine only.
 Tests added to `unittests/test_textlayout.cpp` (tab stop, font run, hit-test point, renderer smoke test). Mac: ctest 297+4.
+
+## Apple text folds (2026-12-11), Windows build pending
+
+`apple/text_apple.cpp` now mirrors the Windows engine's model: a layout line is the visible text with collapsed folds' placeholders, with
+`LayoutSegment`s / `Placeholder`s mapping layout columns <-> text offsets (`toLayout` / `toText`); rows, hit-testing, whitespace marks and
+font runs all work in layout columns. `placeholderRects`, `foldAtPoint` and `hitTestRange` (a range reaching hidden text covers its
+placeholder, plus the line-break sliver) are done; placeholders draw in `foldColor`. Also fixed `lineLength()` to exclude the line break,
+as `text.h` documents (the first cut included it). Tests: two more in `unittests/test_textlayout.cpp`. Mac: ctest 303.
+`textfolding.cpp` (FoldingController etc.) can't move yet: it includes `controls.h`, and `controls.cpp` is still Windows-only, so it follows
+the controls split. Still open in the text engine: RTL-aware range rects.

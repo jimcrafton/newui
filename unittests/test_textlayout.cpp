@@ -97,3 +97,42 @@ TEST(TextRenderer, DrawsSomePixelsIntoTheContext) {
     }
     EXPECT_TRUE(any);
 }
+
+TEST(TextLayoutEngine, CollapsedFoldJoinsLinesAndShowsAPlaceholder) {
+    newui::Font font = testFont();
+    TextStorage storage(u"ab\ncd\nef");
+    newui::text::TextFold fold;
+    fold.start = 1;
+    fold.length = 6;   // "b\ncd\ne"
+    fold.placeholder = u"...";
+    fold.collapsed = true;
+    TextLayoutEngine open, closed;
+    ASSERT_TRUE(open.update(storage, font, 5000.0f, 200.0f));
+    ASSERT_TRUE(closed.update(storage, font, 5000.0f, 200.0f, true, {}, { fold }));
+
+    EXPECT_EQ(open.lineCount(), 3u);
+    EXPECT_EQ(closed.lineCount(), 1u);
+    EXPECT_EQ(closed.lineLength(0), 8u);   // the hidden text counts
+
+    const auto rects = closed.placeholderRects(0.0f, 100.0f);
+    ASSERT_EQ(rects.size(), 1u);
+    std::size_t foldStart = 99;
+    const newui::Rect& r = rects[0];
+    EXPECT_TRUE(closed.foldAtPoint(newui::Point(r.left() + r.width() * 0.5f, r.top() + r.height() * 0.5f), foldStart));
+    EXPECT_EQ(foldStart, 1u);
+    EXPECT_FALSE(closed.foldAtPoint(newui::Point(r.left() - 5.0f, r.top() + 1.0f), foldStart));
+
+    // The text after the fold sits to the right of the placeholder; a position inside it maps to the fold's start.
+    EXPECT_GT(xAt(closed, 7), xAt(closed, 1));
+    EXPECT_NEAR(xAt(closed, 3), xAt(closed, 1), 0.01f);
+}
+
+TEST(TextLayoutEngine, LineLengthExcludesTheLineBreak) {
+    newui::Font font = testFont();
+    TextStorage storage(u"ab\r\ncd");
+    TextLayoutEngine e;
+    ASSERT_TRUE(e.update(storage, font, 5000.0f, 200.0f));
+    ASSERT_EQ(e.lineCount(), 2u);
+    EXPECT_EQ(e.lineLength(0), 2u);
+    EXPECT_EQ(e.lineStart(1), 4u);
+}

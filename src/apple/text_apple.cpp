@@ -3,7 +3,7 @@
 // CTTypesetter per text line, wrapped into CTLine rows; hit-testing through the CTLines; drawing into a CGBitmapContext
 // that is then blitted into the Blend2D context. The shared model classes (Caret, TextSelection, TextStorage,
 // TextModel, drawTextDecoration) are in src/text.cpp.
-// TODO(macport): folds (collapsed placeholders), RTL-aware range rects.
+// TODO(macport): RTL-aware range rects.
 #include "newui/text.h"
 #include "../text_platform.h"
 #include "newui/font.h"
@@ -97,8 +97,17 @@ namespace newui::text {
 
     // ---- TextLayoutEngine ----
 
+    // The text is laid out one line per layout (split at "\n", "\r\n" or a lone '\r'), or, where a collapsed
+    // TextFold hides text, the lines it joins: the text before the fold, its placeholder, then the text after.
+    // Segments map the layout's characters back to the text; columns below are layout offsets within the line.
     struct TextLayoutEngine::Impl {
-        // One wrapped row of a text line: columns [start, start + length) of the line's content.
+        struct Placeholder {
+            std::size_t layoutStart = 0;
+            std::size_t length = 0;
+            std::size_t foldStart = 0;
+            std::size_t foldEnd = 0;
+        };
+        // One wrapped row: layout columns [start, start + length).
         struct Row {
             std::size_t start = 0;
             std::size_t length = 0;
@@ -108,23 +117,54 @@ namespace newui::text {
             float ascent = 0.0f;
             float width = 0.0f;     // without trailing whitespace
         };
-        // Underline / strikethrough over line columns [from, to); metrics from the font it was set in.
+        // Underline / strikethrough over layout columns [from, to), metrics from the font it was set in.
         struct Decoration {
             std::size_t from = 0, to = 0;
             bool underline = false, strike = false;
             float underlinePos = 0.0f, thickness = 1.0f, strikePos = 0.0f;
         };
         struct Line {
-            std::size_t start = 0;
-            std::size_t length = 0;         // including the terminator
-            std::size_t contentLength = 0;  // without it
-            std::size_t terminator = 0;     // 0 none, 1 LF, 2 CR, 3 CRLF
+            std::size_t start = 0;       // the text offset the line starts at
+            std::size_t length = 0;      // its span of the text (hidden text included), not counting the line break
+            std::size_t terminator = 0;  // the break's length: 0 (the last line), 1 or 2
+            bool terminatorIsCr = false;
             std::size_t textLine = 0;
             float top = 0.0f;
-            float height = 0.0f;            // all rows
-            std::u16string text;
-            std::vector<Row> rows;          // never empty
+            float height = 0.0f;         // all rows
+            std::u16string text;         // what's laid out: the visible text with placeholders
+            std::vector<LayoutSegment> segments;
+            std::vector<Placeholder> placeholders;
+            std::vector<Row> rows;       // never empty
             std::vector<Decoration> decorations;
+
+            std::size_t end() const { return start + length; }
+
+            std::size_t toLayout(std::size_t offset) const {
+                for (const LayoutSegment& segment : segments) {
+                    if (offset >= segment.textStart && offset <= segment.textStart + segment.length) {
+                        return segment.layoutStart + (offset - segment.textStart);
+                    }
+                }
+                for (const Placeholder& placeholder : placeholders) {
+                    if (offset > placeholder.foldStart && offset < placeholder.foldEnd) {
+                        return placeholder.layoutStart;
+                    }
+                }
+                return text.size();
+            }
+            std::size_t toText(std::size_t layoutOffset) const {
+                for (const Placeholder& placeholder : placeholders) {
+                    if (layoutOffset > placeholder.layoutStart && layoutOffset < placeholder.layoutStart + placeholder.length) {
+                        return (layoutOffset - placeholder.layoutStart) * 2 <= placeholder.length ? placeholder.foldStart : placeholder.foldEnd;
+                    }
+                }
+                for (const LayoutSegment& segment : segments) {
+                    if (layoutOffset >= segment.layoutStart && layoutOffset <= segment.layoutStart + segment.length) {
+                        return segment.textStart + (layoutOffset - segment.layoutStart);
+                    }
+                }
+                return end();
+            }
         };
         std::map<std::string, Cf<CTFontRef>> fonts;
         std::vector<Line> lines;
@@ -169,11 +209,22 @@ namespace newui::text {
             return line.rows.size() - 1;
         }
         static std::size_t rowEnd(const Line& line, std::size_t r) {
-            return r + 1 < line.rows.size() ? line.rows[r + 1].start : line.contentLength;
+            return r + 1 < line.rows.size() ? line.rows[r + 1].start : line.text.size();
         }
-        // x of column col within its row (relative to the row's origin).
         static float xOf(const Row& row, std::size_t col) {
             return row.line ? static_cast<float>(CTLineGetOffsetForStringIndex(row.line.get(), static_cast<CFIndex>(col), nullptr)) : 0.0f;
+        }
+        // One rect per row the layout range [from, to) covers.
+        static void appendRangeRects(const Line& line, std::size_t from, std::size_t to, std::vector<Rect>& out) {
+            for (std::size_t r = 0; r < line.rows.size(); ++r) {
+                const Row& row = line.rows[r];
+                const std::size_t a = std::max(from, row.start);
+                const std::size_t b = std::min(to, rowEnd(line, r));
+                if (b <= a) { continue; }
+                float x0 = xOf(row, a), x1 = xOf(row, b);
+                if (x1 < x0) { std::swap(x0, x1); }
+                if (x1 > x0) { out.emplace_back(x0, line.top + row.top, x1 - x0, row.height); }
+            }
         }
     };
 
@@ -185,6 +236,16 @@ namespace newui::text {
         Impl& impl = *impl_;
         impl.lines.clear();
         impl.contentWidth = 0.0f;
+
+        const std::size_t textSize = storage.length();
+        // Only collapsed folds matter, outermost first where they start together.
+        std::vector<TextFold> collapsed;
+        for (const TextFold& fold : folds) {
+            if (fold.collapsed && fold.length > 0 && fold.start < textSize) { collapsed.push_back(fold); }
+        }
+        std::sort(collapsed.begin(), collapsed.end(), [](const TextFold& a, const TextFold& b) {
+            return a.start != b.start ? a.start < b.start : a.length > b.length;
+        });
 
         const FontKey baseKey{ font.name(), font.size(), font.bold(), font.italic() };
         CTFontRef baseFont = impl.fontFor(baseKey);
@@ -214,12 +275,28 @@ namespace newui::text {
             paragraph = Cf<CTParagraphStyleRef>(CTParagraphStyleCreate(settings, 2));
         }
 
-        const std::u16string all = storage.text();
-        std::size_t pos = 0, textLine = 0;
-        float top = 0.0f;
+        // Font runs by start, swept alongside the segments (which only move forward).
+        std::vector<const TextFontRun*> sortedRuns;
+        for (const TextFontRun& run : fontRuns) {
+            if (run.length > 0) { sortedRuns.push_back(&run); }
+        }
+        std::sort(sortedRuns.begin(), sortedRuns.end(), [](const TextFontRun* a, const TextFontRun* b) { return a->start < b->start; });
+        std::size_t nextRun = 0;
+        std::vector<const TextFontRun*> activeRuns;
 
+        auto decorationFor = [](CTFontRef f, std::size_t from, std::size_t to, bool underline, bool strike) {
+            Impl::Decoration d;
+            d.from = from; d.to = to; d.underline = underline; d.strike = strike;
+            d.underlinePos = static_cast<float>(CTFontGetUnderlinePosition(f));
+            d.thickness = std::max(1.0f, static_cast<float>(CTFontGetUnderlineThickness(f)));
+            d.strikePos = static_cast<float>(CTFontGetXHeight(f)) * 0.5f;
+            return d;
+        };
+
+        float top = 0.0f;
+        // Lays out one line (segments/placeholders/text already filled in).
         auto finish = [&](Impl::Line& line) {
-            const std::size_t n = line.contentLength;
+            const std::size_t n = line.text.size();
             Cf<CFStringRef> str(CFStringCreateWithCharacters(nullptr, reinterpret_cast<const UniChar*>(line.text.data()), static_cast<CFIndex>(n)));
             Cf<CFMutableAttributedStringRef> as(CFAttributedStringCreateMutable(nullptr, 0));
             CFAttributedStringReplaceString(as.get(), CFRangeMake(0, 0), str.get());
@@ -227,30 +304,26 @@ namespace newui::text {
                 CFAttributedStringSetAttribute(as.get(), CFRangeMake(0, n), kCTFontAttributeName, baseFont);
                 CFAttributedStringSetAttribute(as.get(), CFRangeMake(0, n), kCTParagraphStyleAttributeName, paragraph.get());
                 if (font.underlined() || font.strikeThrough()) {
-                    Impl::Decoration d;
-                    d.from = 0; d.to = n;
-                    d.underline = font.underlined(); d.strike = font.strikeThrough();
-                    d.underlinePos = static_cast<float>(CTFontGetUnderlinePosition(baseFont));
-                    d.thickness = std::max(1.0f, static_cast<float>(CTFontGetUnderlineThickness(baseFont)));
-                    d.strikePos = static_cast<float>(CTFontGetXHeight(baseFont)) * 0.5f;
-                    line.decorations.push_back(d);
+                    line.decorations.push_back(decorationFor(baseFont, 0, n, font.underlined(), font.strikeThrough()));
                 }
-                for (const TextFontRun& run : fontRuns) {
-                    const std::size_t a = std::max(run.start, line.start);
-                    const std::size_t b = std::min(run.start + run.length, line.start + n);
-                    if (run.length == 0 || b <= a) { continue; }
-                    FontKey key{ run.fontName.empty() ? font.name() : run.fontName,
-                        run.fontSize > 0.0f ? run.fontSize : font.size(), font.bold() || run.bold, font.italic() || run.italic };
-                    CTFontRef runFont = impl.fontFor(key);
-                    CFAttributedStringSetAttribute(as.get(), CFRangeMake(a - line.start, b - a), kCTFontAttributeName, runFont);
-                    if (run.underline || run.strikethrough) {
-                        Impl::Decoration d;
-                        d.from = a - line.start; d.to = b - line.start;
-                        d.underline = run.underline; d.strike = run.strikethrough;
-                        d.underlinePos = static_cast<float>(CTFontGetUnderlinePosition(runFont));
-                        d.thickness = std::max(1.0f, static_cast<float>(CTFontGetUnderlineThickness(runFont)));
-                        d.strikePos = static_cast<float>(CTFontGetXHeight(runFont)) * 0.5f;
-                        line.decorations.push_back(d);
+                for (const LayoutSegment& segment : line.segments) {
+                    const std::size_t segEnd = segment.textStart + segment.length;
+                    while (nextRun < sortedRuns.size() && sortedRuns[nextRun]->start < segEnd) { activeRuns.push_back(sortedRuns[nextRun++]); }
+                    activeRuns.erase(std::remove_if(activeRuns.begin(), activeRuns.end(), [&](const TextFontRun* run) {
+                        return run->start + run->length <= segment.textStart;
+                    }), activeRuns.end());
+                    for (const TextFontRun* run : activeRuns) {
+                        const std::size_t a = std::max(run->start, segment.textStart);
+                        const std::size_t b = std::min(run->start + run->length, segEnd);
+                        if (b <= a) { continue; }
+                        const std::size_t la = segment.layoutStart + (a - segment.textStart);
+                        const FontKey key{ run->fontName.empty() ? font.name() : run->fontName,
+                            run->fontSize > 0.0f ? run->fontSize : font.size(), font.bold() || run->bold, font.italic() || run->italic };
+                        CTFontRef runFont = impl.fontFor(key);
+                        CFAttributedStringSetAttribute(as.get(), CFRangeMake(la, b - a), kCTFontAttributeName, runFont);
+                        if (run->underline || run->strikethrough) {
+                            line.decorations.push_back(decorationFor(runFont, la, la + (b - a), run->underline, run->strikethrough));
+                        }
                     }
                 }
             }
@@ -287,34 +360,39 @@ namespace newui::text {
             impl.lines.push_back(std::move(line));
         };
 
-        do {
-            std::size_t end = pos;
-            while (end < all.size() && all[end] != u'\n' && all[end] != u'\r') { ++end; }
-            std::size_t term = 0;
-            std::size_t kind = 0;
-            if (end < all.size()) {
-                const bool crlf = all[end] == u'\r' && end + 1 < all.size() && all[end + 1] == u'\n';
-                term = crlf ? 2 : 1;
-                kind = crlf ? 3 : (all[end] == u'\r' ? 2 : 1);
-            }
+        std::size_t pos = 0, textLine = 0, nextFold = 0;
+        bool done = false;
+        while (!done) {
             Impl::Line line;
             line.start = pos;
-            line.contentLength = end - pos;
-            line.length = line.contentLength + term;
-            line.terminator = kind;
-            line.textLine = textLine++;
-            line.top = top;
-            line.text = all.substr(pos, line.contentLength);
-            finish(line);
-            pos = end + term;
-            if (term == 0) { break; }
-        } while (true);
-        // A trailing terminator leaves one more, empty line (the caret can sit on it).
-        if (!all.empty() && (all.back() == u'\n' || all.back() == u'\r')) {
-            Impl::Line line;
-            line.start = all.size();
             line.textLine = textLine;
             line.top = top;
+            while (true) {
+                std::size_t breakLength = 0;
+                const std::size_t lineBreak = storage.findLineBreak(pos, &breakLength);
+                const std::size_t end = lineBreak == TextStorage::npos ? textSize : lineBreak;
+                while (nextFold < collapsed.size() && collapsed[nextFold].start < pos) { ++nextFold; }   // inside hidden text
+                if (nextFold < collapsed.size() && collapsed[nextFold].start <= end) {
+                    const TextFold& fold = collapsed[nextFold++];
+                    const std::size_t foldEnd = std::min(fold.start + fold.length, textSize);
+                    line.segments.push_back({ pos, line.text.size(), fold.start - pos });
+                    storage.appendTo(TextRange(pos, fold.start - pos), line.text);
+                    line.placeholders.push_back({ line.text.size(), fold.placeholder.size(), fold.start, foldEnd });
+                    line.text += fold.placeholder;
+                    textLine += storage.countLineBreaks(TextRange(fold.start, foldEnd - fold.start));
+                    pos = foldEnd;
+                    continue;
+                }
+                line.segments.push_back({ pos, line.text.size(), end - pos });
+                storage.appendTo(TextRange(pos, end - pos), line.text);
+                line.length = end - line.start;
+                line.terminator = lineBreak == TextStorage::npos ? 0 : breakLength;
+                line.terminatorIsCr = lineBreak != TextStorage::npos && storage.at(lineBreak) == u'\r';
+                done = lineBreak == TextStorage::npos;
+                pos = done ? textSize : lineBreak + breakLength;
+                break;
+            }
+            ++textLine;
             finish(line);
         }
         impl.contentHeight = top;
@@ -325,45 +403,51 @@ namespace newui::text {
         lastMaxHeight_ = maxHeight;
         lastWordWrap_ = wordWrap;
         lastFontRuns_ = fontRuns;
-        lastFolds_ = folds;
+        lastFolds_ = std::move(collapsed);
         lastTabWidth_ = tabWidth;
         return true;
     }
 
     std::vector<Rect> TextLayoutEngine::hitTestRange(const TextRange& range) const {
-        std::vector<Rect> out;
-        if (impl_->lines.empty() || range.isEmpty()) {
-            return out;
+        std::vector<Rect> result;
+        const auto& lines = impl_->lines;
+        if (lines.empty() || range.length() == 0) {
+            return result;
         }
-        for (std::size_t i = impl_->lineForOffset(range.start()); i < impl_->lines.size(); ++i) {
-            const Impl::Line& line = impl_->lines[i];
-            if (line.start >= range.end()) { break; }
-            const std::size_t from = std::max(range.start(), line.start) - line.start;
-            const std::size_t to = std::min(range.end(), line.start + line.length) - line.start;
-            for (std::size_t r = 0; r < line.rows.size(); ++r) {
-                const Impl::Row& row = line.rows[r];
-                const bool last = r + 1 == line.rows.size();
-                const std::size_t a = std::max(from, row.start);
-                const std::size_t b = std::min(to, last ? line.length : Impl::rowEnd(line, r));
-                if (b <= a) { continue; }
-                float x0 = Impl::xOf(row, a);
-                float x1 = Impl::xOf(row, std::min(b, line.contentLength));
-                if (x1 < x0) { std::swap(x0, x1); }
-                if (last && to > line.contentLength) { x1 += 4.0f; }   // the selected line ending
-                if (x1 > x0) { out.emplace_back(x0, line.top + row.top, x1 - x0, row.height); }
+        for (std::size_t i = impl_->lineForOffset(range.start()); i < lines.size() && lines[i].start < range.end(); ++i) {
+            const Impl::Line& line = lines[i];
+            for (const LayoutSegment& segment : line.segments) {
+                const std::size_t segEnd = segment.textStart + segment.length;
+                const std::size_t from = std::max(range.start(), segment.textStart);
+                const std::size_t to = std::min(range.end(), segEnd);
+                if (to > from) {
+                    const std::size_t la = segment.layoutStart + (from - segment.textStart);
+                    Impl::appendRangeRects(line, la, la + (to - from), result);
+                }
+            }
+            // A range reaching into hidden text covers its placeholder.
+            for (const Impl::Placeholder& p : line.placeholders) {
+                if (range.start() < p.foldEnd && range.end() > p.foldStart && p.length > 0) {
+                    Impl::appendRangeRects(line, p.layoutStart, p.layoutStart + p.length, result);
+                }
+            }
+            // The line break itself, when the range runs through it: a sliver at the line's end.
+            if (line.terminator > 0 && range.start() <= line.end() && range.end() > line.end()) {
+                const Impl::Row& row = line.rows.back();
+                result.emplace_back(Impl::xOf(row, line.text.size()), line.top + row.top, row.height * 0.3f, row.height);
             }
         }
-        return out;
+        return result;
     }
 
     void TextLayoutEngine::hitTestPosition(const TextPosition& position, Point& outTopLeft, float& outHeight) const {
-        if (impl_->lines.empty()) {
-            outTopLeft = Point(0.0f, 0.0f);
-            outHeight = 0.0f;
+        outTopLeft = Point();
+        outHeight = 0.0f;
+        if (impl_->lines.empty() || !position.isValid()) {
             return;
         }
         const Impl::Line& line = impl_->lines[impl_->lineForOffset(position.offset())];
-        const std::size_t col = std::min(position.offset() - line.start, line.contentLength);
+        const std::size_t col = line.toLayout(position.offset());
         const Impl::Row& row = line.rows[Impl::rowForCol(line, col)];
         outTopLeft = Point(Impl::xOf(row, col), line.top + row.top);
         outHeight = row.height;
@@ -371,7 +455,7 @@ namespace newui::text {
 
     TextPosition TextLayoutEngine::hitTestPoint(const Point& p) const {
         if (impl_->lines.empty()) {
-            return TextPosition(0);
+            return TextPosition();
         }
         const Impl::Line& line = impl_->lines[impl_->lineForY(p.y)];
         const std::size_t r = Impl::rowForY(line, p.y);
@@ -385,7 +469,7 @@ namespace newui::text {
         col = std::min(std::max(col, row.start), end);
         // The end of a wrapped (non-last) row is the start of the next: stay on this row.
         if (col == end && r + 1 < line.rows.size() && col > row.start) { --col; }
-        return TextPosition(line.start + col);
+        return TextPosition(line.toText(col));
     }
 
     TextRange TextLayoutEngine::lineRange(const TextPosition& position) const {
@@ -393,41 +477,72 @@ namespace newui::text {
             return TextRange();
         }
         const Impl::Line& line = impl_->lines[impl_->lineForOffset(position.offset())];
-        const std::size_t col = std::min(position.offset() - line.start, line.contentLength);
-        const std::size_t r = Impl::rowForCol(line, col);
-        return TextRange(line.start + line.rows[r].start, Impl::rowEnd(line, r) - line.rows[r].start);
+        const std::size_t r = Impl::rowForCol(line, line.toLayout(position.offset()));
+        const std::size_t from = line.toText(line.rows[r].start);
+        const std::size_t to = line.toText(Impl::rowEnd(line, r));
+        return TextRange(from, to > from ? to - from : 0);
     }
 
     float TextLayoutEngine::contentHeight() const { return impl_->contentHeight; }
     float TextLayoutEngine::contentWidth() const { return impl_->contentWidth; }
 
-    std::vector<Rect> TextLayoutEngine::placeholderRects(float, float) const { return {}; }
-    bool TextLayoutEngine::foldAtPoint(const Point&, std::size_t&) const { return false; }
+    std::vector<Rect> TextLayoutEngine::placeholderRects(float top, float bottom) const {
+        std::vector<Rect> result;
+        const auto& lines = impl_->lines;
+        if (lines.empty()) { return result; }
+        for (std::size_t i = impl_->lineForY(top); i < lines.size() && lines[i].top < bottom; ++i) {
+            for (const Impl::Placeholder& p : lines[i].placeholders) {
+                if (p.length > 0) { Impl::appendRangeRects(lines[i], p.layoutStart, p.layoutStart + p.length, result); }
+            }
+        }
+        return result;
+    }
 
-    std::vector<WhitespaceMark> TextLayoutEngine::whitespaceMarks(float top, float bottom) const {
-        std::vector<WhitespaceMark> out;
-        for (const Impl::Line& line : impl_->lines) {
-            if (line.top + line.height <= top) { continue; }
-            if (line.top >= bottom) { break; }
-            for (std::size_t r = 0; r < line.rows.size(); ++r) {
-                const Impl::Row& row = line.rows[r];
-                const std::size_t end = Impl::rowEnd(line, r);
-                const float y = line.top + row.top;
-                for (std::size_t col = row.start; col < end; ++col) {
-                    const char16_t c = line.text[col];
-                    if (c != u' ' && c != u'\t') { continue; }
-                    const float x0 = Impl::xOf(row, col), x1 = Impl::xOf(row, col + 1);
-                    out.push_back({ c == u' ' ? WhitespaceKind::Space : WhitespaceKind::Tab,
-                        Rect(std::min(x0, x1), y, std::fabs(x1 - x0), row.height) });
-                }
-                if (r + 1 == line.rows.size() && line.terminator != 0) {
-                    static const WhitespaceKind kinds[] = { WhitespaceKind::LineFeed, WhitespaceKind::LineFeed,
-                        WhitespaceKind::CarriageReturn, WhitespaceKind::CarriageReturnLineFeed };
-                    out.push_back({ kinds[line.terminator], Rect(Impl::xOf(row, line.contentLength), y, 0.0f, row.height) });
+    bool TextLayoutEngine::foldAtPoint(const Point& localPoint, std::size_t& outFoldStart) const {
+        if (impl_->lines.empty()) { return false; }
+        const Impl::Line& line = impl_->lines[impl_->lineForY(localPoint.y)];
+        if (line.placeholders.empty() || localPoint.y < line.top || localPoint.y >= line.top + line.height) { return false; }
+        for (const Impl::Placeholder& p : line.placeholders) {
+            std::vector<Rect> rects;
+            Impl::appendRangeRects(line, p.layoutStart, p.layoutStart + p.length, rects);
+            for (const Rect& r : rects) {
+                if (localPoint.x >= r.left() && localPoint.x < r.left() + r.width()
+                        && localPoint.y >= r.top() && localPoint.y < r.top() + r.height()) {
+                    outFoldStart = p.foldStart;
+                    return true;
                 }
             }
         }
-        return out;
+        return false;
+    }
+
+    std::vector<WhitespaceMark> TextLayoutEngine::whitespaceMarks(float top, float bottom) const {
+        std::vector<WhitespaceMark> marks;
+        const auto& lines = impl_->lines;
+        if (lines.empty()) { return marks; }
+        auto mark = [&marks](const Impl::Line& line, std::size_t col, std::size_t endCol, WhitespaceKind kind, bool zeroWidth) {
+            const Impl::Row& row = line.rows[Impl::rowForCol(line, col)];
+            const float x0 = Impl::xOf(row, col);
+            const float x1 = zeroWidth ? x0 : Impl::xOf(row, endCol);
+            marks.push_back({ kind, Rect(std::min(x0, x1), line.top + row.top, std::fabs(x1 - x0), row.height) });
+        };
+        for (std::size_t i = impl_->lineForY(top); i < lines.size() && lines[i].top < bottom; ++i) {
+            const Impl::Line& line = lines[i];
+            for (const LayoutSegment& segment : line.segments) {   // placeholders aren't text
+                for (std::size_t k = 0; k < segment.length; ++k) {
+                    const std::size_t at = segment.layoutStart + k;
+                    const char16_t ch = line.text[at];
+                    if (ch == u' ') { mark(line, at, at + 1, WhitespaceKind::Space, false); }
+                    else if (ch == u'\t') { mark(line, at, at + 1, WhitespaceKind::Tab, false); }
+                }
+            }
+            if (line.terminator > 0) {
+                mark(line, line.text.size(), line.text.size(),
+                    line.terminator == 2 ? WhitespaceKind::CarriageReturnLineFeed
+                        : line.terminatorIsCr ? WhitespaceKind::CarriageReturn : WhitespaceKind::LineFeed, true);
+            }
+        }
+        return marks;
     }
 
     std::size_t TextLayoutEngine::lineCount() const { return impl_->lines.size(); }
@@ -467,10 +582,11 @@ namespace newui::text {
     }
 
     void TextRenderer::render(BLContext& ctx, int width, int height, const TextLayoutEngine& layout,
-            const Color& textColor, float scrollOffsetY, const std::vector<TextColorRun>& colorRuns, const Color&) {
+            const Color& textColor, float scrollOffsetY, const std::vector<TextColorRun>& colorRuns, const Color& foldColor) {
         if (width <= 0 || height <= 0) {
             return;
         }
+        using LI = TextLayoutEngine::Impl;
         const auto& impl = *layout.impl_;
         const std::size_t stride = static_cast<std::size_t>(width) * 4;
         impl_->pixels.assign(stride * static_cast<std::size_t>(height), 0);
@@ -490,44 +606,64 @@ namespace newui::text {
 
         auto setColor = [&](const Color& c) { CGContextSetRGBFillColor(cg.get(), c.r, c.g, c.b, c.a); };
 
+        struct Piece { std::size_t from, to; Color color; };
+        std::vector<Piece> pieces;
         for (const auto& line : impl.lines) {
             if (line.top + line.height - scrollOffsetY < 0.0f) { continue; }
             if (line.top - scrollOffsetY > static_cast<float>(height)) { break; }
+
+            // The line's layout columns split by colour: each segment by the colour runs, each placeholder whole.
+            pieces.clear();
+            for (const LayoutSegment& segment : line.segments) {
+                const std::size_t segEnd = segment.textStart + segment.length;
+                std::size_t at = segment.textStart;
+                while (at < segEnd) {
+                    Color color = textColor;
+                    std::size_t next = segEnd;
+                    for (const TextColorRun& run : colorRuns) {
+                        const std::size_t a = run.start, b = run.start + run.length;
+                        if (run.length == 0) { continue; }
+                        if (at >= a && at < b) { color = run.color; next = std::min(next, b); break; }
+                        if (a > at) { next = std::min(next, a); }
+                    }
+                    next = std::max(next, at + 1);
+                    pieces.push_back({ segment.layoutStart + (at - segment.textStart), segment.layoutStart + (next - segment.textStart), color });
+                    at = next;
+                }
+            }
+            for (const LI::Placeholder& p : line.placeholders) {
+                pieces.push_back({ p.layoutStart, p.layoutStart + p.length, foldColor });
+            }
+            std::sort(pieces.begin(), pieces.end(), [](const Piece& a, const Piece& b) { return a.from < b.from; });
+
             for (std::size_t r = 0; r < line.rows.size(); ++r) {
                 const auto& row = line.rows[r];
                 const std::size_t rowStart = row.start;
-                const std::size_t rowEndCol = TextLayoutEngine::Impl::rowEnd(line, r);
+                const std::size_t rowEndCol = LI::rowEnd(line, r);
                 if (!row.line || rowEndCol <= rowStart) { continue; }
                 const float baseline = line.top + row.top + row.ascent - scrollOffsetY;
                 if (baseline + row.height < 0.0f || baseline - row.height > static_cast<float>(height)) { continue; }
 
-                // Split the row at colour-run boundaries; each piece is drawn clipped to its x range.
-                std::size_t col = rowStart;
-                while (col < rowEndCol) {
-                    Color color = textColor;
-                    std::size_t next = rowEndCol;
-                    const std::size_t abs = line.start + col;
-                    for (const TextColorRun& run : colorRuns) {
-                        const std::size_t a = run.start, b = run.start + run.length;
-                        if (run.length == 0) { continue; }
-                        if (abs >= a && abs < b) { color = run.color; next = std::min(next, b - line.start); break; }
-                        if (a > abs) { next = std::min(next, a - line.start); }
-                    }
-                    next = std::min(std::max(next, col + 1), rowEndCol);
-                    float x0 = TextLayoutEngine::Impl::xOf(row, col), x1 = TextLayoutEngine::Impl::xOf(row, next);
+                for (std::size_t i = 0; i < pieces.size(); ++i) {
+                    const std::size_t col = std::max(pieces[i].from, rowStart);
+                    const std::size_t next = std::min(pieces[i].to, rowEndCol);
+                    if (next <= col) { continue; }
+                    float x0 = LI::xOf(row, col), x1 = LI::xOf(row, next);
                     if (x1 < x0) { std::swap(x0, x1); }
                     // Leave the outer edges open so glyph overhang is not cut.
-                    const float clipL = col == rowStart ? -1.0e4f : x0;
-                    const float clipR = next == rowEndCol ? 1.0e6f : x1;
+                    const bool first = i == 0 || pieces[i - 1].to <= rowStart;
+                    const bool last = i + 1 == pieces.size() || pieces[i + 1].from >= rowEndCol;
+                    const float clipL = first ? -1.0e4f : x0;
+                    const float clipR = last ? 1.0e6f : x1;
                     CGContextSaveGState(cg.get());
                     CGContextClipToRect(cg.get(), CGRectMake(clipL, baseline - row.ascent - 1.0f, clipR - clipL, row.height + 2.0f));
-                    setColor(color);
+                    setColor(pieces[i].color);
                     CGContextSetTextPosition(cg.get(), 0, baseline);
                     CTLineDraw(row.line.get(), cg.get());
                     for (const auto& d : line.decorations) {
                         const std::size_t a = std::max(d.from, col), b = std::min(d.to, next);
                         if (b <= a) { continue; }
-                        float dx0 = TextLayoutEngine::Impl::xOf(row, a), dx1 = TextLayoutEngine::Impl::xOf(row, b);
+                        float dx0 = LI::xOf(row, a), dx1 = LI::xOf(row, b);
                         if (dx1 < dx0) { std::swap(dx0, dx1); }
                         if (d.underline) {
                             CGContextFillRect(cg.get(), CGRectMake(dx0, baseline - d.underlinePos - d.thickness * 0.5f, dx1 - dx0, d.thickness));
@@ -537,7 +673,6 @@ namespace newui::text {
                         }
                     }
                     CGContextRestoreGState(cg.get());
-                    col = next;
                 }
             }
         }
