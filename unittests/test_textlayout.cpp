@@ -3,6 +3,7 @@
 
 #include "newui/text.h"
 #include "newui/font.h"
+#include "newui/fontmanager.h"
 
 using newui::text::TextLayoutEngine;
 using newui::text::TextPosition;
@@ -30,3 +31,69 @@ TEST(TextLayoutEngine, WordWrapMakesTallerContentAndKeepsOneLineEntry) {
     EXPECT_GT(end.y, start.y);
 }
 
+
+namespace {
+    newui::Font testFont(float size = 16.0f) {
+        const auto& fonts = newui::FontManager::listFonts();
+        return newui::Font(fonts.empty() ? std::string() : fonts[0].name, size);
+    }
+    float xAt(TextLayoutEngine& e, std::size_t offset) {
+        newui::Point p;
+        float h = 0.0f;
+        e.hitTestPosition(TextPosition(offset), p, h);
+        return p.x;
+    }
+}
+
+TEST(TextLayoutEngine, TabAdvancesToTheNextTabStop) {
+    newui::Font font = testFont();
+    TextLayoutEngine digits, tab;
+    TextStorage d(u"0000"), t(u"\tA");
+    ASSERT_TRUE(digits.update(d, font, 5000.0f, 200.0f, true, {}, {}, 4));
+    ASSERT_TRUE(tab.update(t, font, 5000.0f, 200.0f, true, {}, {}, 4));
+    // A tab at the start of a line reaches four digit widths.
+    EXPECT_NEAR(xAt(tab, 1), xAt(digits, 4), 1.0f);
+}
+
+TEST(TextLayoutEngine, FontRunWithALargerSizeWidensTheText) {
+    newui::Font font = testFont();
+    TextStorage storage(u"abcdef");
+    TextLayoutEngine plain, styled;
+    ASSERT_TRUE(plain.update(storage, font, 5000.0f, 200.0f));
+    newui::text::TextFontRun run;
+    run.start = 0;
+    run.length = 3;
+    run.fontSize = 32.0f;
+    ASSERT_TRUE(styled.update(storage, font, 5000.0f, 200.0f, true, { run }));
+    EXPECT_GT(xAt(styled, 6), xAt(plain, 6) + 5.0f);
+    EXPECT_GT(styled.lineHeight(0), plain.lineHeight(0));
+}
+
+TEST(TextLayoutEngine, HitTestPointFindsTheColumnUnderTheX) {
+    newui::Font font = testFont();
+    TextStorage storage(u"abcdef");
+    TextLayoutEngine e;
+    ASSERT_TRUE(e.update(storage, font, 5000.0f, 200.0f));
+    const float x3 = xAt(e, 3);
+    EXPECT_EQ(e.hitTestPoint(newui::Point(x3 + 0.5f, 4.0f)).offset(), 3u);
+    EXPECT_EQ(e.hitTestPoint(newui::Point(-20.0f, 4.0f)).offset(), 0u);
+    EXPECT_EQ(e.hitTestPoint(newui::Point(5000.0f, 4.0f)).offset(), 6u);
+}
+
+TEST(TextRenderer, DrawsSomePixelsIntoTheContext) {
+    newui::Font font = testFont(20.0f);
+    BLImage image(120, 40, BL_FORMAT_PRGB32);
+    BLContext ctx(image);
+    ctx.clear_all();
+    newui::text::TextRenderer renderer;
+    renderer.render(ctx, 120, 40, std::u16string(u"Hello"), font, newui::Color(1.0f, 1.0f, 1.0f, 1.0f));
+    ctx.end();
+    BLImageData data{};
+    ASSERT_EQ(image.get_data(&data), BL_SUCCESS);
+    bool any = false;
+    for (int y = 0; y < 40 && !any; ++y) {
+        const std::uint32_t* row = reinterpret_cast<const std::uint32_t*>(static_cast<const std::uint8_t*>(data.pixel_data) + y * data.stride);
+        for (int x = 0; x < 120; ++x) { if (row[x] != 0) { any = true; break; } }
+    }
+    EXPECT_TRUE(any);
+}

@@ -245,7 +245,7 @@ if(APPLE)
         "src/popuptool.cpp"
         "src/apple/presentsurface_apple.cpp"
         "src/apple/environment_apple.cpp")
-    target_link_libraries(newui PUBLIC "-framework CoreText" "-framework CoreFoundation")
+    target_link_libraries(newui PUBLIC "-framework CoreText" "-framework CoreGraphics" "-framework CoreFoundation")
 endif()
 
 add_dependencies(newui newui_version)

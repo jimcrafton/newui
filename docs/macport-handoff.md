@@ -377,3 +377,15 @@ Windows-only). Mac: build OK, ctest 297 (1 disabled).
 ## Word wrap + tabs verified on Windows (2026-12-11)
 
 Windows build OK with `test_textlayout.cpp` and the Apple engine changes. Next: `TextFontRun` styling in `apple/text_apple.cpp`, then folds / whitespace marks.
+
+## Apple text engine on Core Text (2026-12-11), Windows build pending
+
+`apple/text_apple.cpp` rewritten on Core Text, mirroring the DirectWrite split on Windows (Blend2D elsewhere, platform engine for text):
+one `CTTypesetter` per text line, wrapped into `CTLine` rows (`CTTypesetterSuggestLineBreak`, or one row with wordWrap off); tab stops via
+`CTParagraphStyle` (`tabWidth` digit widths); hit-testing through `CTLineGetOffsetForStringIndex` / `CTLineGetStringIndexForPosition`
+(so ligatures, clusters and bidi come from Core Text); per-row heights from the fonts used. `TextFontRun` done (bold/italic/name/size via
+`CTFontCreateCopyWithSymbolicTraits`; underline/strikethrough drawn manually from font metrics, in the colour-run colour). `whitespaceMarks` done.
+Drawing: a `CGBitmapContext` (premultiplied BGRA, grayscale AA) per `render()`, text drawn with `CTLineDraw` clipped per colour-run piece,
+then copied into a `BLImage` and `blit_image`d. `-framework CoreGraphics` added to the link line. Still NOT done: folds (placeholders),
+RTL-aware range rects (a bidi selection should be several rects), fonts are cached per engine only.
+Tests added to `unittests/test_textlayout.cpp` (tab stop, font run, hit-test point, renderer smoke test). Mac: ctest 297+4.
