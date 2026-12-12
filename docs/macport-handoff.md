@@ -373,3 +373,7 @@ pass per tab-free segment (cluster-based, scaled to Blend2D's measured advance),
 wrapped row and excludes the line break (matches Windows). Renderer draws per row. Still NOT done: `TextFontRun`, folds, whitespace marks, bidi.
 New portable test file `unittests/test_textlayout.cpp` (in both the Mac and Windows lists; `test_text.cpp` itself includes d2d1.h so stays
 Windows-only). Mac: build OK, ctest 297 (1 disabled).
+
+## Word wrap + tabs verified on Windows (2026-12-11)
+
+Windows build OK with `test_textlayout.cpp` and the Apple engine changes. Next: `TextFontRun` styling in `apple/text_apple.cpp`, then folds / whitespace marks.
