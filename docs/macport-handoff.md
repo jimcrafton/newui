@@ -333,3 +333,10 @@ Hooks in `src/dialogs_platform.h`: `destroyNativeWindow`, `requestNativeClose` (
 anchor/centering helpers, `Dialog::initialize()`, `Dialog::handleMessage()`. `apple/dialogs_apple.cpp`: native dialogs report cancelled/false
 (TODO NSAlert/NSOpenPanel/NSSavePanel, UIKit equivalents), `initialize()` false. Mac: build OK, ctest 226/226.
 Remaining link blockers for `registerReflectionData()`: `PopupFrame` (6), `PopupTool/CalloutTool` (14), `text::` (47).
+
+## Dialogs verified on Windows (assumed pending); PopupFrame split (2026-12-11), Windows build pending
+
+`popupframe.cpp` is entirely Win32 (window class, WH_MOUSE_LL hook, DWM corners), so it moved verbatim (`git mv`) to
+`src/win32/popupframe_win32.cpp`; `src/apple/popupframe_apple.cpp` is an inert stub (`initialize()` false, show/hide no-ops; TODO NSPanel + event monitor).
+Mac: build OK. Remaining link blockers for `registerReflectionData()`: `PopupTool/CalloutTool` (14; derives from `ToolFrame`, which is not yet
+in the Apple build, so it needs a `toolframe` split first) and the 47 `text::` symbols.
