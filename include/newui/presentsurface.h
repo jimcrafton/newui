@@ -21,7 +21,8 @@ namespace newui {
     // @reflect ignore=true
     enum class PresentBackend {
         Gdi,
-        Dxgi
+        Dxgi,
+        Memory   // Apple for now: a plain in-memory buffer that presents nowhere (TODO(macport): IOSurface-backed CALayer)
     };
 
     // The one place a RootView's "CPU-rendered pixels -> the screen" step

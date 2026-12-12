@@ -285,3 +285,24 @@ pump (`run`, `runModal`, `runTillNotified`, wake-ups) moved verbatim plus `curre
 `std::shared_ptr<void> platform_`. `newui_app` still lists `src/runloop.cpp` itself (pre-existing duplication, harmless).
 Apple gaps (TODO in the file): hotkey `Action` matching in the pump, `runModal` owner disabling/close/Escape, cooperation with NSApplication.
 New `unittests/test_runloop_apple.cpp` (13 tests). Mac: build OK, ctest 226/226, RunLoop tests stable over 5 repeats.
+
+## RunLoop verified on Windows; RootView/Frame/etc. split (2026-12-11), Windows build pending
+
+Same pattern each time: shared `.cpp` + `src/<name>_platform.h` (free-function hooks in `newui::detail`) + `src/win32/<name>_win32.cpp` + `src/apple/<name>_apple.cpp`.
+
+* `rootview.cpp` shared (hooks in `rootview_platform.h`: `applyNativeBounds`, `applyCursor`, `releaseNativeThemes`, `startNativeDrag`, `debugOutput`).
+  Moved verbatim to `win32/rootview_win32.cpp`: `handleMessage`, `WndProc`, `fromWindow`, `initialize`, `viewCreated`, `releaseWindow`, `updatePenState`,
+  the COM drop-target registration, `closeThemedStyles`. Apple: inert lifecycle (`initialize()` returns false), no-op hooks. `rootview.h` unchanged.
+* `frame.cpp` shared (hooks in `frame_platform.h`: `setNativeTitle`, `nativeClientSize`); `WndProc/handleMessage/initialize` -> `win32/frame_win32.cpp`.
+* `presentsurface.cpp` shared; `createPresentSurface` per platform. New `PresentBackend::Memory` (Apple: plain Blend2D buffer, presents nowhere).
+* New `newui::environmentVariable()` (utils.h; `_dupenv_s` on Windows, `getenv` on Apple), used by presentsurface/rootview env reads.
+* `controllers.cpp`, `themedata.cpp`, `uiinputmanager.cpp` shared (hooks: `controllers_platform.h` `activeNativeWindow/postQuit`;
+  `themedata_platform.h` the uxtheme part/state name tables, Windows only).
+* `Control` split out of `controls.h` into `include/newui/control.h` + `src/control.cpp` (no `Themed*` dependency) so `uiinputmanager.cpp` can be shared.
+* Mac: build OK, ctest 226/226. Windows build NOT yet verified for any of the above.
+
+Still unresolved for `registerReflectionData()` to link on Mac (reflection tests stay out of the Mac list; the Apple Environment file
+`unittests/reflection_environment_apple.cpp` is ready): `Application` (run/setName/setFrame), `PopupFrame`, `PopupTool/CalloutTool`,
+`MenuItem` (tree logic: portable)/`MenuBar`/`ContextMenu::dispatchCommand`, `Dialog` (+ showMessageBox/OpenFile/SaveFile), and the `text::` layer
+(`text.cpp`: TextStorage/Selection/LayoutEngine/Caret/Renderer; DirectWrite today, needs a Core Text layout engine = the largest piece).
+Suggested order: menus.cpp (MenuItem shared) -> application.cpp -> dialogs.cpp (stubs/hook) -> popupframe/popuptool -> text.cpp.

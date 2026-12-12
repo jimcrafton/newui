@@ -1,5 +1,6 @@
 #include "newui/newui.h"
 #include "newui/controllers.h"
+#include "controllers_platform.h"
 
 #include <algorithm>
 #include <cmath>
@@ -72,7 +73,7 @@ namespace newui
         load();
         if (!loadError_.empty()) {
             std::fprintf(stderr, "newui: frameDidLoad failed: %s\n", loadError_.c_str());
-            ::PostQuitMessage(1);
+            detail::postQuit(1);
         }
         return SyncReturn::Ignored;
     }
@@ -268,7 +269,7 @@ namespace newui
         if (unsavedChangesHandler_) {
             return unsavedChangesHandler_(document);
         }
-        DialogResult result = Dialog::showMessageBox(::GetActiveWindow(),
+        DialogResult result = Dialog::showMessageBox(detail::activeNativeWindow(),
             "Save changes to " + displayNameFor(document) + "?", "Unsaved changes",
             MessageBoxButtons::YesNoCancel, MessageBoxIcon::Warning);
         return result == DialogResult::Yes ? UnsavedChangesChoice::Save
@@ -283,7 +284,7 @@ namespace newui
         std::string path;
         FileDialogOptions options;
         options.title = "Save As";
-        Dialog::showSaveFile(::GetActiveWindow(), options, path);
+        Dialog::showSaveFile(detail::activeNativeWindow(), options, path);
         return path;
     }
 
@@ -294,7 +295,7 @@ namespace newui
         std::string path;
         FileDialogOptions options;
         options.title = "Open";
-        Dialog::showOpenFile(::GetActiveWindow(), options, path);
+        Dialog::showOpenFile(detail::activeNativeWindow(), options, path);
         return path;
     }
 
@@ -302,7 +303,7 @@ namespace newui
         if (errorHandler_) {
             errorHandler_(message);
         } else {
-            Dialog::showMessageBox(::GetActiveWindow(), message, "Error", MessageBoxButtons::Ok, MessageBoxIcon::Error);
+            Dialog::showMessageBox(detail::activeNativeWindow(), message, "Error", MessageBoxButtons::Ok, MessageBoxIcon::Error);
         }
     }
 

@@ -19,6 +19,8 @@ if(NOT WIN32)
         test_segmentedcontrol.cpp
         test_splitter.cpp
         test_runloop_apple.cpp
+        # TODO(macport): add reflection_environment_apple.cpp + test_property/test_shapes/test_reflectionio once registerReflectionData() links
+        # (needs Application, menus, Dialog, PopupFrame/PopupTool and the text:: layer ported).
     )
     target_link_libraries(newui_tests PRIVATE newui GTest::gtest_main Threads::Threads)
     include(GoogleTest)

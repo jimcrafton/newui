@@ -1,5 +1,5 @@
 #include "newui/uiinputmanager.h"
-#include "newui/controls.h"
+#include "newui/control.h"
 #include "newui/keyboard_constants.h"
 #include "newui/rootview.h"
 #include "newui/subview.h"

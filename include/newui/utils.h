@@ -53,6 +53,9 @@ namespace newui {
 	// from different sources compare and join the same way.
 	std::string normalizePath(std::string path);
 
+	// The value of an environment variable, or an empty string if it isn't set. (Per-platform: src/win32, src/apple.)
+	std::string environmentVariable(const std::string& name);
+
 	// text lower-cased with Windows' own case rules (full Unicode, not just ASCII), for comparing
 	// paths and names case-insensitively.
 	std::string toLowerCase(const std::string& text);

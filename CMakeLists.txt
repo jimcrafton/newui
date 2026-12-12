@@ -112,6 +112,11 @@ add_library(newui STATIC
     "src/compositing.cpp"
     "src/fontmanager.cpp" "src/uicolormanager.cpp"
     "include/newui/runloop.h" "src/runloop.cpp"
+    "src/presentsurface.cpp"
+    "src/rootview.cpp"
+    "src/controllers.cpp" "src/themedata.cpp" "src/uiinputmanager.cpp"
+    "include/newui/control.h" "src/control.cpp"
+    "include/newui/frame.h" "src/frame.cpp"
     "include/newui/mouse_constants.h"
     "include/newui/color.h" "src/color.cpp"
     "include/newui/color_constants.h"
@@ -177,11 +182,9 @@ add_library(newui STATIC
 if(WIN32)
     target_sources(newui PRIVATE
         src/application.cpp
-        src/frame.cpp
-        "src/rootview.cpp"
+        "src/win32/rootview_win32.cpp" "src/win32/frame_win32.cpp" "src/win32/presentsurface_win32.cpp" "src/win32/environment_win32.cpp"
         "include/newui/gdipresentsurface.h" "src/gdipresentsurface.cpp"
         "include/newui/dxgipresentsurface.h" "src/dxgipresentsurface.cpp"
-        "src/presentsurface.cpp"
         "src/win32/fontmanager_win32.cpp"
         "src/win32/runloop_win32.cpp"
         "src/utils.cpp"
@@ -197,9 +200,7 @@ if(WIN32)
         "src/dialogs.cpp"
         "src/popupframe.cpp"
         "src/win32/uicolormanager_win32.cpp"
-        "src/controllers.cpp"
         "src/controls.cpp"
-        "src/themedata.cpp"
         "src/text.cpp"
         "src/textfolding.cpp"
         "src/popuptool.cpp"
@@ -208,7 +209,8 @@ if(WIN32)
         "src/dragndrop.cpp"
         "include/newui/win32/enum_format_etc.h" "include/newui/win32/dragndrop_com.h" "src/enum_format_etc.cpp"
         "src/toolframe.cpp"
-        "src/uiinputmanager.cpp")
+        "src/win32/controllers_win32.cpp"
+        "src/win32/themedata_win32.cpp")
 endif()
 
 # Placeholders for what has no Apple implementation yet.
@@ -222,7 +224,13 @@ if(APPLE)
         "src/apple/graphics_apple.cpp"
         "src/apple/bundle_apple.cpp"
         "src/apple/specialfolders_apple.cpp"
-        "src/apple/runloop_apple.cpp")
+        "src/apple/runloop_apple.cpp"
+        "src/apple/rootview_apple.cpp"
+        "src/apple/frame_apple.cpp"
+        "src/apple/controllers_apple.cpp"
+        "src/apple/themedata_apple.cpp"
+        "src/apple/presentsurface_apple.cpp"
+        "src/apple/environment_apple.cpp")
     target_link_libraries(newui PUBLIC "-framework CoreText" "-framework CoreFoundation")
 endif()
 
