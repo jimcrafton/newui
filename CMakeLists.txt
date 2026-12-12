@@ -207,11 +207,12 @@ if(WIN32)
         "src/text.cpp"
         "src/textfolding.cpp"
         "src/popuptool.cpp"
+        "src/win32/popuptool_win32.cpp"
         "src/clipboardmgr.cpp"
         "src/dibimage.cpp"
         "src/dragndrop.cpp"
         "include/newui/win32/enum_format_etc.h" "include/newui/win32/dragndrop_com.h" "src/enum_format_etc.cpp"
-        "src/toolframe.cpp"
+        "src/win32/toolframe_win32.cpp"
         "src/win32/controllers_win32.cpp"
         "src/win32/themedata_win32.cpp")
 endif()
@@ -236,6 +237,9 @@ if(APPLE)
         "src/apple/application_apple.cpp"
         "src/apple/dialogs_apple.cpp"
         "src/apple/popupframe_apple.cpp"
+        "src/apple/toolframe_apple.cpp"
+        "src/apple/popuptool_apple.cpp"
+        "src/popuptool.cpp"
         "src/apple/presentsurface_apple.cpp"
         "src/apple/environment_apple.cpp")
     target_link_libraries(newui PUBLIC "-framework CoreText" "-framework CoreFoundation")

@@ -340,3 +340,12 @@ Remaining link blockers for `registerReflectionData()`: `PopupFrame` (6), `Popup
 `src/win32/popupframe_win32.cpp`; `src/apple/popupframe_apple.cpp` is an inert stub (`initialize()` false, show/hide no-ops; TODO NSPanel + event monitor).
 Mac: build OK. Remaining link blockers for `registerReflectionData()`: `PopupTool/CalloutTool` (14; derives from `ToolFrame`, which is not yet
 in the Apple build, so it needs a `toolframe` split first) and the 47 `text::` symbols.
+
+## PopupFrame verified on Windows; ToolFrame/PopupTool split (2026-12-11), Windows build pending
+
+`toolframe.cpp` was all Win32: moved verbatim to `src/win32/toolframe_win32.cpp`; `src/apple/toolframe_apple.cpp` is an inert stub.
+`popuptool.cpp` now holds only `CalloutTool` (shared; its `postCreate` guard changed from `toHWND(windowHandle())==nullptr` to `underlay()==nullptr`,
+equivalent on Windows since the underlay is created only when the window exists). `PopupTool` moved verbatim to `src/win32/popuptool_win32.cpp`;
+`src/apple/popuptool_apple.cpp` keeps the dismiss/key/size logic but has no native window or underlay yet (`present()` no-op, TODO transparent NSPanel).
+`src/popuptool.cpp` is therefore in BOTH the win32 and Apple source lists. Mac: build OK, ctest 226/226.
+Remaining link blocker for `registerReflectionData()`: the 47 `text::` symbols (`text.cpp`; needs a Core Text layout engine).
