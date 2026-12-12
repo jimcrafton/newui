@@ -1,0 +1,47 @@
+#pragma once
+// The door the AppKit classes use into Frame and RootView (a friend of both): they stand in for the Win32 WndProcs, so they
+// need the same private members and protected event entry points. Internal: not installed with the public headers.
+#include "newui/frame.h"
+#include "newui/rootview.h"
+
+namespace newui {
+
+    namespace detail {
+
+        struct MacAccess {
+            // RootView
+            static void setViewHandle(RootView& v, NativeWindowHandle handle) {
+                v.viewHandle_ = handle;
+                v.surface_->setWindow(handle);
+            }
+            static NativeWindowHandle externalParent(const RootView& v) { return v.externalParentHandle_; }
+            static const Rect& bounds(const RootView& v) { return v.bounds_; }
+            static void resizeImageBuffer(RootView& v, int width, int height) { v.resizeImageBuffer(width, height); }
+            static void viewCreated(RootView& v) { v.viewCreated(); }
+            static void clearCapture(RootView& v) { v.capturedSubView_ = nullptr; }
+
+            static void mouseDown(RootView& v, const Point& pt, std::uint32_t buttons, std::uint32_t keys) { v.mouseDown(pt, buttons, keys); }
+            static void mouseUp(RootView& v, const Point& pt, std::uint32_t buttons, std::uint32_t keys) { v.mouseUp(pt, buttons, keys); }
+            static void mouseMove(RootView& v, const Point& pt, std::uint32_t buttons, std::uint32_t keys) { v.mouseMove(pt, buttons, keys); }
+            static void mouseDblClick(RootView& v, const Point& pt, std::uint32_t buttons, std::uint32_t keys) { v.mouseDblClick(pt, buttons, keys); }
+            static void mouseEntered(RootView& v, const Point& pt) { v.mouseEntered(pt); }
+            static void mouseLeft(RootView& v, const Point& pt, std::uint32_t keys) { v.mouseLeft(pt, 0, keys); }
+            static void mouseWheel(RootView& v, const Point& pt, float delta, std::uint32_t keys) { v.mouseWheel(pt, delta, 0, keys); }
+            static void keyEvent(RootView& v, int type, std::uint32_t keys, int character, int repeat, std::uint32_t vk) {
+                v.keyEvent(type, keys, character, repeat, vk);
+            }
+            static void gotFocus(RootView& v) { v.gotFocus(); }
+            static void lostFocus(RootView& v) { v.lostFocus(); }
+            static View* cursorTargetAt(RootView& v, const Point& pt) { return v.cursorTargetAt(pt); }
+
+            // Frame
+            static void setFrameHandle(Frame& f, NativeWindowHandle handle) { f.frameHandle_ = handle; }
+            static bool frameCreated(Frame& f) { return f.frameCreated(); }
+            static void destroy(Frame& f) { f.destroy(); }
+            static void sizeChange(Frame& f, const Size& size) { f.sizeChange(size); }
+            static void updateViewBounds(Frame& f) { f.updateViewBounds(); }
+        };
+
+    }
+
+}
