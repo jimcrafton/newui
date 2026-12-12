@@ -349,3 +349,14 @@ equivalent on Windows since the underlay is created only when the window exists)
 `src/apple/popuptool_apple.cpp` keeps the dismiss/key/size logic but has no native window or underlay yet (`present()` no-op, TODO transparent NSPanel).
 `src/popuptool.cpp` is therefore in BOTH the win32 and Apple source lists. Mac: build OK, ctest 226/226.
 Remaining link blocker for `registerReflectionData()`: the 47 `text::` symbols (`text.cpp`; needs a Core Text layout engine).
+
+## ToolFrame/PopupTool verified on Windows; text split (2026-12-11), Windows build pending
+
+`text.cpp` now holds only the portable half (Caret, TextSelection, TextStorage, TextModel, `drawTextDecoration`). Hooks in `src/text_platform.h`
+(`detail::caretBlinkMilliseconds()`); `Caret::systemCaretWidth()` is defined per platform. `src/win32/text_win32.cpp` = everything DirectWrite/Direct2D/WIC
+moved verbatim (DirectWriteResources, TextRenderer, TextLayoutEngine, `TextFormatCache`). `src/text.cpp` is in both source lists.
+`src/apple/text_apple.cpp` is a first-cut engine on Blend2D shaping (`Font::blFont()` via Core Text lookup): one layout line per text line, hit-testing by
+prefix-width measuring (O(n^2) per line), colour runs; NOT yet: word wrap, `TextFontRun` styling, folds, whitespace marks, bidi/complex scripts
+(TODO Core Text layout). `DirectWriteResources` is an empty shell there.
+**`registerReflectionData()` now links on Mac**: added `reflection_environment_apple.cpp`, `test_property`, `test_shapes`, `test_reflectionio` to the
+Mac tests. Mac: build OK, ctest 296/296 (was 226). `textfolding.cpp` is still Windows-only.
