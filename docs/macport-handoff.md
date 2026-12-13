@@ -593,3 +593,19 @@ Mac: build OK, ctest 774. Not verified by hand. Not done: Control-A/E/K and the 
 
 Next: drag and drop.
 
+## Drag and drop on the Mac (2026-12-12), Windows build pending
+
+The Command/Option work was committed (`6f45216`) and built OK on Windows.
+
+* `src/drop_routing.{h,cpp}` (new, shared): which View takes a drop and what it is told, moved out of `dragndrop.cpp`.
+  `COMDropTarget` and the Mac view both use it.
+* `detail::startNativeDrag()` now takes a completion callback: Windows calls it before returning, the Mac when the
+  `NSDraggingSession` ends. Public API unchanged, except `DropSource::lifetime()`, so a destroyed source is not called.
+* `src/macos/dragndrop_macos.mm`: incoming files, images (PNG/TIFF) and text; outgoing text, and virtual files as
+  `NSFilePromiseProvider`s. When file URLs are offered, the accompanying text/icon are ignored (as on Windows).
+* `utf8ToWide`/`wideToUtf8` had no Apple definition; added in `stringutils.cpp`.
+* `dragdrop1` builds on the Mac (`.app`).
+
+Mac: build OK, all tests pass. Not verified by hand (a real drag needs a real mouse). Not done: accepting other apps'
+file promises (Photos, Mail), iOS drag and drop.
+

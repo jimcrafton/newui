@@ -884,8 +884,13 @@ namespace newui {
 
 						if (providingFiles || providingText) {
 							Point windowPt = accumulatedOffset(dragView) + currentLocalPt;
-							DropEffect effect = detail::startNativeDrag(windowHandle(), files, text, providingFiles, windowPt);
-							dragSource->onDragComplete(*dragSource, effect);
+							std::weak_ptr<const void> alive = dragSource->lifetime();
+							detail::startNativeDrag(windowHandle(), files, text, providingFiles, windowPt,
+								[dragSource, alive](DropEffect effect) {
+									if (!alive.expired()) {
+										dragSource->onDragComplete(*dragSource, effect);
+									}
+								});
 						}
 					}
 				}

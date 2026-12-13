@@ -1,6 +1,6 @@
 // The macOS half of RootView: one NSView (NUIRootView) per RootView, which does what RootView's WndProc does on Windows -
 // turns native input into mouseDown()/mouseMove()/keyEvent() and so on. Everything else is src/rootview.cpp.
-// TODO(macport): drag and drop, pen/tablet data.
+// TODO(macport): pen/tablet data.
 #include "newui/rootview.h"
 #include "newui/application.h"
 #include "newui/controls.h"
@@ -10,8 +10,10 @@
 #include "newui/mouse_constants.h"
 #include "newui/subview.h"
 #include "../rootview_platform.h"
+#include "../drop_routing.h"
 #include "../apple/popuptool_platform.h"
 #include "coordinates.h"
+#include "dragndrop.h"
 #include "macaccess.h"
 #include "textinput.h"
 
@@ -86,9 +88,11 @@ namespace {
 
 }
 
-@interface NUIRootView : NSView <NSTextInputClient>
+@interface NUIRootView : NSView <NSTextInputClient, NSDraggingSource>
 // Null once the RootView has let go of this view; every event handler checks it.
 @property (nonatomic, assign) newui::RootView* owner;
+// done is called when the drag ends - at once, with None, if it cannot start.
+- (void)beginDrag:(NSArray<NSDraggingItem*>*)items done:(std::function<void(newui::DropEffect)>)done;
 @end
 
 @implementation NUIRootView {
@@ -97,6 +101,8 @@ namespace {
     newui::detail::TextComposition _composition;
     BOOL _keyIsCommand;      // interpretKeyEvents: found an editing command, not text
     NSUInteger _modifiers;   // of the key being interpreted
+    newui::View* _dropHover; // the incoming drag's current target (drop_routing.h)
+    std::function<void(newui::DropEffect)> _dragDone;  // set while an outgoing drag runs
 }
 
 - (instancetype)initWithFrame:(NSRect)frame {
@@ -106,6 +112,7 @@ namespace {
         layer.opaque = NO;
         self.layer = layer;
         self.wantsLayer = YES;
+        [self registerForDraggedTypes:newui::detail::draggedTypes()];
     }
     return self;
 }
@@ -232,6 +239,66 @@ namespace {
         MacAccess::mouseLeft(*_owner, [self pixelPoint:event], keyMaskFrom(event.modifierFlags));
     }
 }
+
+#pragma mark Drag and drop
+
+- (newui::Point)dragPoint:(id<NSDraggingInfo>)drag {
+    const NSPoint p = [self convertPoint:drag.draggingLocation fromView:nil];
+    const CGFloat scale = newui::detail::scaleOf(self.window);
+    return newui::Point(float(p.x * scale), float(p.y * scale));
+}
+
+- (NSDragOperation)draggingEntered:(id<NSDraggingInfo>)drag {
+    return [self draggingUpdated:drag];
+}
+
+- (NSDragOperation)draggingUpdated:(id<NSDraggingInfo>)drag {
+    return _owner == nullptr ? NSDragOperationNone
+        : newui::detail::updateIncomingDrag(*_owner, drag, [self dragPoint:drag], _dropHover);
+}
+
+- (void)draggingExited:(id<NSDraggingInfo>)drag {
+    newui::detail::endDropHover(_dropHover);
+}
+
+- (void)draggingEnded:(id<NSDraggingInfo>)drag {
+    newui::detail::endDropHover(_dropHover);
+}
+
+- (BOOL)performDragOperation:(id<NSDraggingInfo>)drag {
+    return _owner != nullptr && newui::detail::performIncomingDrop(*_owner, drag, [self dragPoint:drag], _dropHover);
+}
+
+- (void)beginDrag:(NSArray<NSDraggingItem*>*)items done:(std::function<void(newui::DropEffect)>)done {
+    NSEvent* event = NSApp.currentEvent;
+    const BOOL byMouse = event.type == NSEventTypeLeftMouseDown || event.type == NSEventTypeLeftMouseDragged;
+    if (items.count == 0 || _dragDone || !byMouse || event.window != self.window) {
+        done(newui::DropEffect::None);
+        return;
+    }
+    _dragDone = std::move(done);
+    [self beginDraggingSessionWithItems:items event:event source:self];
+}
+
+- (NSDragOperation)draggingSession:(NSDraggingSession*)session
+    sourceOperationMaskForDraggingContext:(NSDraggingContext)context {
+    return NSDragOperationCopy;
+}
+
+// AppKit keeps the button-up that ends a drag to itself, so the press is let go of here.
+- (void)draggingSession:(NSDraggingSession*)session endedAtPoint:(NSPoint)point operation:(NSDragOperation)operation {
+    _buttonDown = newui::mbmUndefined;
+    if (_owner != nullptr) {
+        MacAccess::clearCapture(*_owner);
+    }
+    const std::function<void(newui::DropEffect)> done = std::move(_dragDone);
+    _dragDone = nullptr;
+    if (done) {
+        done((operation & NSDragOperationCopy) != 0 ? newui::DropEffect::Copy : newui::DropEffect::None);
+    }
+}
+
+#pragma mark Scrolling and keys
 
 - (void)scrollWheel:(NSEvent*)event {
     if (_owner == nullptr || event.scrollingDeltaY == 0) {
@@ -450,8 +517,16 @@ namespace newui {
 
         void releaseNativeThemes(View&) {}
 
-        DropEffect startNativeDrag(NativeWindowHandle, std::vector<VirtualFile>&, const std::u16string&, bool, const Point&) {
-            return DropEffect::None;
+        void startNativeDrag(NativeWindowHandle handle, std::vector<VirtualFile>& files, const std::u16string& text,
+                             bool providingFiles, const Point& windowPt, std::function<void(DropEffect)> done) {
+            NUIRootView* view = (__bridge NUIRootView*)handle;
+            if (view == nil) {
+                done(DropEffect::None);
+                return;
+            }
+            const CGFloat scale = scaleOf(view.window);
+            const NSPoint at = NSMakePoint(windowPt.x / scale, windowPt.y / scale);
+            [view beginDrag:draggingItems(files, text, providingFiles, at) done:std::move(done)];
         }
 
         void debugOutput(const char*) {}

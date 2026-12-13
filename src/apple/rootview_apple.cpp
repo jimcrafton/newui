@@ -13,8 +13,9 @@ namespace newui {
         void applyCursor(const Cursor&) {}
         void releaseNativeThemes(View&) {}
 
-        DropEffect startNativeDrag(NativeWindowHandle, std::vector<VirtualFile>&, const std::u16string&, bool, const Point&) {
-            return DropEffect::None;
+        void startNativeDrag(NativeWindowHandle, std::vector<VirtualFile>&, const std::u16string&, bool, const Point&,
+                             std::function<void(DropEffect)> done) {
+            done(DropEffect::None);
         }
 
         void debugOutput(const char*) {}

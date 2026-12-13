@@ -1,6 +1,7 @@
 #pragma once
 // The few places where shared rootview.cpp has to touch the native window system. Implemented in src/win32/rootview_win32.cpp and
 // src/apple/rootview_apple.cpp (the same arrangement as fontmanager_platform.h). Internal: not installed with the public headers.
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -24,10 +25,11 @@ namespace newui {
         // Drops native theme resources held by view's styles and, recursively, its children, ahead of a theme change.
         void releaseNativeThemes(View& view);
 
-        // Runs a drag-and-drop operation out of window, blocking until it ends. Files take priority over text (providingFiles).
-        // windowPt is in the window's own coordinates. Returns what the drop target did with it.
-        DropEffect startNativeDrag(NativeWindowHandle window, std::vector<VirtualFile>& files, const std::u16string& text,
-                                   bool providingFiles, const Point& windowPt);
+        // Starts a drag-and-drop operation out of window. Files take priority over text (providingFiles). windowPt is in the
+        // window's own coordinates. done gets what the drop target did with it, exactly once: before this returns on Windows
+        // (which blocks until the drag ends), later on the Mac.
+        void startNativeDrag(NativeWindowHandle window, std::vector<VirtualFile>& files, const std::u16string& text,
+                             bool providingFiles, const Point& windowPt, std::function<void(DropEffect)> done);
 
         // A diagnostic line for the platform's debugger channel (Windows: OutputDebugString), beyond stderr.
         void debugOutput(const char* message);

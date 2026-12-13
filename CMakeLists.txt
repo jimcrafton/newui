@@ -120,6 +120,7 @@ add_library(newui STATIC
     "include/newui/runloop.h" "src/runloop.cpp"
     "src/presentsurface.cpp"
     "src/rootview.cpp"
+    "src/drop_routing.h" "src/drop_routing.cpp"
     "src/controllers.cpp" "src/themedata.cpp" "src/uiinputmanager.cpp"
     "include/newui/control.h" "src/control.cpp"
     "include/newui/menus.h" "src/menus.cpp"
@@ -276,7 +277,8 @@ if(APPLE)
             "src/macos/toolframe_macos.mm"
             "src/macos/dialogs_macos.mm"
             "src/macos/cursor_macos.mm"
-            "src/macos/textinput_macos.mm")
+            "src/macos/textinput_macos.mm"
+            "src/macos/dragndrop_macos.mm")
         target_sources(newui PRIVATE ${newui_macos_sources})
         set_source_files_properties(${newui_macos_sources} PROPERTIES COMPILE_FLAGS "-fobjc-arc")
         target_link_libraries(newui PUBLIC "-framework AppKit" "-framework QuartzCore"
@@ -389,7 +391,7 @@ endif() # WIN32
 # The examples that run on macOS so far (the rest join as their Windows-only code is removed).
 if(APPLE AND NOT CMAKE_SYSTEM_NAME STREQUAL "iOS")
     # Built as real .app bundles: Info.plist, and resources (if any) in Contents/Resources.
-    foreach(example example1 layout1 animation1 themes1 mvc1 popuptool1 dialogs1 controls1)
+    foreach(example example1 layout1 animation1 themes1 mvc1 popuptool1 dialogs1 controls1 dragdrop1)
         add_executable(${example} MACOSX_BUNDLE examples/${example}.cpp)
         target_link_libraries(${example} PRIVATE newui)
         set_target_properties(${example} PROPERTIES

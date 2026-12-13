@@ -70,8 +70,8 @@ namespace newui {
 			closeThemedStyles(view);
 		}
 
-		DropEffect startNativeDrag(NativeWindowHandle window, std::vector<VirtualFile>& files, const std::u16string& text,
-		                           bool providingFiles, const Point& windowPt) {
+		void startNativeDrag(NativeWindowHandle window, std::vector<VirtualFile>& files, const std::u16string& text,
+		                     bool providingFiles, const Point& windowPt, std::function<void(DropEffect)> done) {
 			// DoDragDrop() (inside StartDragOperation()/StartVirtualFileDrag()) does its own mouse tracking/capture internally -
 			// release the RootView's own Win32 capture first rather than leaving two independent capture holders active at once.
 			// (The view's capturedSubView_ is left as-is: DoDragDrop() consumes the terminating button-up directly, so it never
@@ -86,7 +86,7 @@ namespace newui {
 			else {
 				StartDragOperation(newui::win32::toHWND(window), text, ptClient, DROPEFFECT_COPY, &rawEffect);
 			}
-			return toDropEffect(rawEffect);
+			done(toDropEffect(rawEffect));
 		}
 
 		void debugOutput(const char* message) {

@@ -1,4 +1,4 @@
-// Demonstrates newui's OLE drag-and-drop support (dragndrop.h) through its
+// Demonstrates newui's drag-and-drop support (dragndrop.h) through its
 // per-View association layer: View::setDragSource()/dragSource() for
 // originating a drag, View::setDropTarget()/dropTarget() for accepting
 // one - both plain, Delegate-based objects (newui::DropSource/
@@ -19,6 +19,9 @@
 // A status Label reports what happened; dropping onto the Drop Target box
 // fills in the "Dropped text"/"Dropped files"/"Dropped image" rows below
 // it.
+//
+// On the Mac the same boxes use NSDraggingSession: Finder stands in for Explorer (the virtual file is a file promise),
+// TextEdit for Notepad.
 //
 // Things worth trying:
 // - Drag the Drag Source box's text into Notepad (or the Windows search
@@ -64,8 +67,6 @@
 // nothing in this file has to do that lifecycle management at all.
 
 #include "newui/newui.h"
-#include "newui/win32/winheaders.h"
-#include "newui/win32/nativehandles.h"
 #include "newui/application.h"
 #include "newui/color.h"
 #include "newui/controls.h"
@@ -89,7 +90,7 @@ namespace {
 newui::Frame* g_demoFrame = nullptr;
 
 newui::SyncReturn FrameClosed(newui::Frame& frame) {
-    printf("Frame (%p, hwnd: %p) closed, exiting application.\n", &frame, newui::win32::toHWND(frame.frameHandle()));
+    printf("Frame (%p) closed, exiting application.\n", &frame);
     fflush(stdout);
     return newui::SyncReturn::Handled;
 }
@@ -100,7 +101,7 @@ std::u16string joinPaths(const std::vector<std::wstring>& paths) {
         if (i != 0) {
             joined += u"; ";
         }
-        joined += newui::fromWide(paths[i]);
+        joined += newui::utf8ToUtf16(newui::wideToUtf8(paths[i]));
     }
     return joined;
 }
@@ -329,7 +330,7 @@ int main() {
     dropTargetBox->dropTarget()->onImageDropped.add(
         [statusLabel, droppedImageSwatch](newui::DropTarget&, const BLImage& image) {
             droppedImageSwatch->style().setBackgroundImage(image);
-            statusLabel->setText("Dropped an image (CF_DIB).");
+            statusLabel->setText("Dropped an image.");
             return newui::SyncReturn::Handled;
         });
     dropTargetBox->dropTarget()->onTextDropped.add(

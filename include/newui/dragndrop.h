@@ -9,6 +9,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -60,6 +61,12 @@ public:
     Delegate<DropSource, std::vector<VirtualFile>&> onProvideFiles;
     Delegate<DropSource, std::u16string&> onProvideText;
     Delegate<DropSource, DropEffect> onDragComplete;
+
+    // Expires with this DropSource: a drag can outlive it, and then onDragComplete is not called.
+    std::weak_ptr<const void> lifetime() const { return lifetime_; }
+
+private:
+    std::shared_ptr<const void> lifetime_ = std::make_shared<char>();
 };
 
 // A per-View association for *accepting* an incoming OLE drop - not a COM

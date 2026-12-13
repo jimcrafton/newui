@@ -7,6 +7,7 @@
 #include "newui/rootview.h"
 #include "newui/subview.h"
 #include "newui/view.h"
+#include "drop_routing.h"
 
 #include <ole2.h>
 #include <shlobj.h>
@@ -427,47 +428,6 @@ namespace {
         return dataObject->QueryGetData(&formatEtc) == S_OK;
     }
 
-    // True if view has its own DropTarget (View::dropTarget(), never
-    // allocated just by asking) with a listener that also matches a
-    // format dataObject actually offers - checked in CF_HDROP -> CF_DIB ->
-    // CF_UNICODETEXT priority order, matching DropTarget's own class
-    // comment (dragndrop.h).
-    bool viewAcceptsOffered(View* view, IDataObject* dataObject) {
-        DropTarget* dropTarget = view->dropTarget();
-        if (dropTarget == nullptr) {
-            return false;
-        }
-        if (!dropTarget->onFilesDropped.empty() && offersFormat(dataObject, CF_HDROP)) {
-            return true;
-        }
-        if (!dropTarget->onImageDropped.empty() && offersFormat(dataObject, CF_DIB)) {
-            return true;
-        }
-        if ((!dropTarget->onTextDropped.empty() || !dropTarget->onTextDroppedAt.empty())
-                && offersFormat(dataObject, CF_UNICODETEXT)) {
-            return true;
-        }
-        return false;
-    }
-
-    // Hit-tests rootView's tree at clientPt, then walks from the hit View
-    // (or rootView itself, if the point isn't over any child) up through
-    // parent() looking for the first View that actually accepts
-    // dataObject - mirrors RootView::canPerformCommand()'s own chain-walk
-    // (command.h) for the same "let an ancestor answer on behalf of an
-    // uninterested descendant" reasoning.
-    View* findDropTargetView(RootView& rootView, const Point& clientPt, IDataObject* dataObject) {
-        Point localPt;
-        SubView* hit = rootView.hitTestChildren(clientPt, localPt);
-        View* start = (hit != nullptr) ? static_cast<View*>(hit) : static_cast<View*>(&rootView);
-        for (View* v = start; v != nullptr; v = v->parent()) {
-            if (viewAcceptsOffered(v, dataObject)) {
-                return v;
-            }
-        }
-        return nullptr;
-    }
-
     // Only ever proposes DROPEFFECT_COPY - and only if some View in the
     // hit-tested chain accepts, and the source allowed COPY in the first
     // place (the incoming *effect on every IDropTarget call carries the
@@ -493,31 +453,15 @@ COMDropTarget::COMDropTarget(RootView& rootView) : rootView_(rootView) {
 }
 
 void COMDropTarget::endHover() {
-    if (hoverView_ == nullptr) {
-        return;
-    }
-    View* view = hoverView_;
-    hoverView_ = nullptr;
-    if (DropTarget* dropTarget = view->dropTarget(); dropTarget != nullptr && !dropTarget->onDragLeave.empty()) {
-        dropTarget->onDragLeave(*dropTarget);
-    }
+    detail::endDropHover(hoverView_);
 }
 
 void COMDropTarget::updateHover(const Point& clientPt, DWORD* effect) {
-    View* target = findDropTargetView(rootView_, clientPt, currentDataObject_.Get());
-    if (target != hoverView_) {
-        endHover();
-    }
-
-    DropEffect proposed = (target != nullptr) ? DropEffect::Copy : DropEffect::None;
-    if (target != nullptr) {
-        hoverView_ = target;
-        DropTarget* dropTarget = target->dropTarget();
-        if (hasCurrentText_ && !dropTarget->onTextDragOver.empty()) {
-            dropTarget->onTextDragOver(*dropTarget, currentText_, target->rootToLocal(clientPt), proposed);
-        }
-    }
-    negotiateEffect(target != nullptr && proposed != DropEffect::None, effect);
+    detail::DropOffer offer;
+    offer.files = offersFormat(currentDataObject_.Get(), CF_HDROP);
+    offer.image = offersFormat(currentDataObject_.Get(), CF_DIB);
+    offer.text = hasCurrentText_ ? &currentText_ : nullptr;
+    negotiateEffect(detail::updateDropHover(rootView_, clientPt, offer, hoverView_), effect);
 }
 
 HRESULT COMDropTarget::dragEnterAt(IDataObject* dataObject, const Point& clientPt, DWORD* effect) {
@@ -535,41 +479,18 @@ HRESULT COMDropTarget::dragOverAt(const Point& clientPt, DWORD* effect) {
 }
 
 HRESULT COMDropTarget::dropAt(IDataObject* dataObject, const Point& clientPt, DWORD* effect) {
-    View* target = findDropTargetView(rootView_, clientPt, dataObject);
-
-    // Give a text hover handler the same chance to refuse at the drop point that it had while
-    // hovering (it may have set None) - a drop refused there must not be delivered.
-    DropEffect proposed = (target != nullptr) ? DropEffect::Copy : DropEffect::None;
     std::u16string text;
-    bool hasText = extractUnicodeText(dataObject, text);
-    if (target != nullptr && hasText) {
-        DropTarget* dropTarget = target->dropTarget();
-        if (!dropTarget->onTextDragOver.empty()) {
-            dropTarget->onTextDragOver(*dropTarget, text, target->rootToLocal(clientPt), proposed);
-        }
-    }
-    negotiateEffect(target != nullptr && proposed != DropEffect::None, effect);
+    detail::DropOffer offer;
+    offer.files = offersFormat(dataObject, CF_HDROP);
+    offer.image = offersFormat(dataObject, CF_DIB);
+    offer.text = extractUnicodeText(dataObject, text) ? &text : nullptr;
 
-    // The hover ends here either way - subscribers clear their feedback off onDragLeave alone.
-    endHover();
+    detail::DropPayload payload;
+    payload.files = [dataObject](std::vector<std::wstring>& paths) { return extractFilePaths(dataObject, paths); };
+    payload.image = [dataObject](BLImage& image) { return extractDibImage(dataObject, image); };
 
-    if (target != nullptr && effect != nullptr && *effect != DROPEFFECT_NONE) {
-        DropTarget* dropTarget = target->dropTarget();
-        std::vector<std::wstring> paths;
-        BLImage image;
-        if (!dropTarget->onFilesDropped.empty() && extractFilePaths(dataObject, paths)) {
-            dropTarget->onFilesDropped(*dropTarget, paths);
-        } else if (!dropTarget->onImageDropped.empty() && extractDibImage(dataObject, image)) {
-            dropTarget->onImageDropped(*dropTarget, image);
-        } else if (hasText && (!dropTarget->onTextDropped.empty() || !dropTarget->onTextDroppedAt.empty())) {
-            if (!dropTarget->onTextDroppedAt.empty()) {
-                dropTarget->onTextDroppedAt(*dropTarget, text, target->rootToLocal(clientPt));
-            }
-            if (!dropTarget->onTextDropped.empty()) {
-                dropTarget->onTextDropped(*dropTarget, text);
-            }
-        }
-    }
+    const bool canCopy = effect != nullptr && (*effect & DROPEFFECT_COPY) != 0;
+    negotiateEffect(detail::performDrop(rootView_, clientPt, offer, payload, canCopy, hoverView_), effect);
 
     currentDataObject_.Reset();
     currentText_.clear();

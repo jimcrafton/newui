@@ -113,6 +113,45 @@ namespace newui {
 		return out;
 	}
 
+#ifndef _WIN32
+	// wchar_t is UTF-32 here (Windows: utils.cpp, on the Win32 API). Going through UTF-16 replaces what isn't valid.
+	std::wstring utf8ToWide(const std::string& text)
+	{
+		const std::u16string units = utf8ToUtf16(text);
+		std::wstring out;
+		out.reserve(units.size());
+		for (std::size_t i = 0; i < units.size(); ++i) {
+			char32_t cp = units[i];
+			if (cp >= 0xD800 && cp <= 0xDBFF && i + 1 < units.size()) {
+				cp = 0x10000 + ((cp - 0xD800) << 10) + (units[++i] - 0xDC00);
+			}
+			out.push_back(static_cast<wchar_t>(cp));
+		}
+		return out;
+	}
+
+	std::string wideToUtf8(const std::wstring& text)
+	{
+		std::u16string units;
+		units.reserve(text.size());
+		for (wchar_t c : text) {
+			char32_t cp = static_cast<char32_t>(c);
+			if (cp > 0x10FFFF) {
+				cp = 0xFFFD;
+			}
+			if (cp >= 0x10000) {
+				cp -= 0x10000;
+				units.push_back(static_cast<char16_t>(0xD800 + (cp >> 10)));
+				units.push_back(static_cast<char16_t>(0xDC00 + (cp & 0x3FF)));
+			}
+			else {
+				units.push_back(static_cast<char16_t>(cp));
+			}
+		}
+		return utf16ToUtf8(units);
+	}
+#endif
+
 	std::string normalizePath(std::string path)
 	{
 		for (char& c : path) {
