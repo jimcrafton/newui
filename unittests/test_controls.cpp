@@ -2588,7 +2588,138 @@ void ClickRow(ListView* listView, std::size_t index, std::uint32_t keyMask) {
     listView->onMouseDown(*listView, Point(10.0f, clickY), 0, keyMask);
 }
 
+float RowY(ListView* listView, float rows) {
+    return listView->getClientBounds().top() + rows * listView->resolvedRowHeight();
+}
+
 }  // namespace
+
+// ---------------------------------------------------------------------
+// ListView - row dragging (setRowDragEnabled): a press, a move past the
+// threshold and a release over another gap fire onRowMoved; the view
+// moves nothing itself.
+// ---------------------------------------------------------------------
+
+TEST(ListView, RowDragIsOffByDefaultAndAPressAndMoveThenOnlySelect) {
+    auto* listView = new ListView();
+    listView->setBounds(Rect(0, 0, 100, 200));
+    auto& model = *new StubRowModel();
+    model.rows = { "a", "b", "c", "d" };
+    listView->setModel(&model);
+    int moved = 0;
+    listView->onRowMoved.add([&](ListView&, std::size_t, std::size_t) {
+        ++moved;
+        return SyncReturn::Handled;
+        });
+
+    EXPECT_FALSE(listView->rowDragEnabled());
+    listView->onMouseDown(*listView, Point(10.0f, RowY(listView, 0.5f)), 1, 0);
+    listView->onMouseMove(*listView, Point(10.0f, RowY(listView, 3.5f)), 1, 0);
+    EXPECT_FALSE(listView->rowDropGap().has_value());
+    listView->onMouseUp(*listView, Point(10.0f, RowY(listView, 3.5f)), 0, 0);
+    EXPECT_EQ(moved, 0);
+    EXPECT_EQ(*listView->selectedIndex(), 0u);
+
+    listView->destroy();
+    delete listView;
+}
+
+TEST(ListView, DraggingARowDownOrUpFiresOnRowMovedWithItsNewIndex) {
+    auto* listView = new ListView();
+    listView->setBounds(Rect(0, 0, 100, 200));
+    auto& model = *new StubRowModel();
+    model.rows = { "a", "b", "c", "d" };
+    listView->setModel(&model);
+    listView->setRowDragEnabled(true);
+    std::vector<std::pair<std::size_t, std::size_t>> moves;
+    listView->onRowMoved.add([&](ListView&, std::size_t from, std::size_t to) {
+        moves.emplace_back(from, to);
+        return SyncReturn::Handled;
+        });
+
+    // Row 0 dropped in the lower half of row 2: the gap after row 2, so it becomes row 2.
+    listView->onMouseDown(*listView, Point(10.0f, RowY(listView, 0.5f)), 1, 0);
+    listView->onMouseMove(*listView, Point(10.0f, RowY(listView, 2.8f)), 1, 0);
+    ASSERT_TRUE(listView->rowDropGap().has_value());
+    EXPECT_EQ(*listView->rowDropGap(), 3u);
+    listView->onMouseUp(*listView, Point(10.0f, RowY(listView, 2.8f)), 0, 0);
+    ASSERT_EQ(moves.size(), 1u);
+    EXPECT_EQ(moves[0], std::make_pair(std::size_t(0), std::size_t(2)));
+    EXPECT_EQ(*listView->selectedIndex(), 2u);
+    EXPECT_FALSE(listView->rowDropGap().has_value());
+
+    // Row 3 dropped above the first row.
+    listView->onMouseDown(*listView, Point(10.0f, RowY(listView, 3.5f)), 1, 0);
+    listView->onMouseMove(*listView, Point(10.0f, RowY(listView, 0.1f)), 1, 0);
+    EXPECT_EQ(*listView->rowDropGap(), 0u);
+    listView->onMouseUp(*listView, Point(10.0f, RowY(listView, 0.1f)), 0, 0);
+    ASSERT_EQ(moves.size(), 2u);
+    EXPECT_EQ(moves[1], std::make_pair(std::size_t(3), std::size_t(0)));
+
+    // Below the last row is the gap at the end.
+    listView->onMouseDown(*listView, Point(10.0f, RowY(listView, 1.5f)), 1, 0);
+    listView->onMouseMove(*listView, Point(10.0f, RowY(listView, 7.0f)), 1, 0);
+    EXPECT_EQ(*listView->rowDropGap(), 4u);
+    listView->onMouseUp(*listView, Point(10.0f, RowY(listView, 7.0f)), 0, 0);
+    ASSERT_EQ(moves.size(), 3u);
+    EXPECT_EQ(moves[2], std::make_pair(std::size_t(1), std::size_t(3)));
+
+    listView->destroy();
+    delete listView;
+}
+
+TEST(ListView, ARowDroppedNextToItselfOrMovedLessThanTheThresholdIsNotMoved) {
+    auto* listView = new ListView();
+    listView->setBounds(Rect(0, 0, 100, 200));
+    auto& model = *new StubRowModel();
+    model.rows = { "a", "b", "c" };
+    listView->setModel(&model);
+    listView->setRowDragEnabled(true);
+    int moved = 0;
+    listView->onRowMoved.add([&](ListView&, std::size_t, std::size_t) {
+        ++moved;
+        return SyncReturn::Handled;
+        });
+
+    listView->onMouseDown(*listView, Point(10.0f, RowY(listView, 1.4f)), 1, 0);
+    listView->onMouseMove(*listView, Point(10.0f, RowY(listView, 1.4f) + ListView::kRowDragThreshold - 1.0f), 1, 0);
+    EXPECT_FALSE(listView->rowDropGap().has_value()) << "under the threshold it is a click";
+    listView->onMouseMove(*listView, Point(10.0f, RowY(listView, 1.9f)), 1, 0);
+    EXPECT_EQ(*listView->rowDropGap(), 2u) << "the gap right after the row itself";
+    listView->onMouseUp(*listView, Point(10.0f, RowY(listView, 1.9f)), 0, 0);
+    EXPECT_EQ(moved, 0);
+
+    listView->onMouseDown(*listView, Point(10.0f, RowY(listView, 1.5f)), 1, 0);
+    listView->onMouseMove(*listView, Point(10.0f, RowY(listView, 0.8f)), 1, 0);
+    EXPECT_TRUE(listView->rowDropGap().has_value());
+    listView->onMouseMove(*listView, Point(10.0f, RowY(listView, 0.8f)), 0, 0);
+    EXPECT_FALSE(listView->rowDropGap().has_value());
+    listView->onMouseUp(*listView, Point(10.0f, RowY(listView, 0.8f)), 0, 0);
+    EXPECT_EQ(moved, 0) << "a move with no button down ends the drag without a drop";
+
+    listView->destroy();
+    delete listView;
+}
+
+TEST(ListView, ARowDragPaintsItsDropLineWithoutCrashing) {
+    auto* listView = new ListView();
+    listView->setBounds(Rect(0, 0, 100, 200));
+    auto& model = *new StubRowModel();
+    model.rows = { "a", "b", "c" };
+    listView->setModel(&model);
+    listView->setRowDragEnabled(true);
+    listView->onMouseDown(*listView, Point(10.0f, RowY(listView, 0.5f)), 1, 0);
+    listView->onMouseMove(*listView, Point(10.0f, RowY(listView, 9.0f)), 1, 0);
+    BLImage image(100, 200, BL_FORMAT_PRGB32);
+    BLContext ctx(image);
+    listView->paint(ctx);
+    ctx.end();
+    listView->setRowDragEnabled(false);
+    EXPECT_FALSE(listView->rowDropGap().has_value());
+
+    listView->destroy();
+    delete listView;
+}
 
 TEST(ListView, PlainClickReplacesTheWholeSelection) {
     auto* listView = new ListView();

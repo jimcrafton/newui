@@ -3987,6 +3987,7 @@ namespace newui {
 
         onMouseDown.add(this, &ListView::handleMouseDown);
         onMouseMove.add(this, &ListView::handleMouseMove);
+        onMouseUp.add(this, &ListView::handleMouseUp);
         onMouseLeft.add(this, &ListView::handleMouseLeft);
         onKeyDown.add(this, &ListView::handleKeyDown);
         onQueryContentSize.add(this, &ListView::handleQueryContentSize);
@@ -4246,7 +4247,56 @@ namespace newui {
             y += height;
         }
 
+        if (dropGap_.has_value()) {
+            const float gapY = *dropGap_ < count ? controller_->itemOffset(*dropGap_) : controller_->itemOffset(count - 1) + controller_->itemHeight(count - 1);
+            ctx.set_fill_style(UIColorManager::colorFor(UIColorRole::HighlightBackground).toBLRgba32());
+            ctx.fill_rect(BLRect(0.0, double(gapY) - 1.0, double(clientBounds.width()), 2.0));
+        }
+
         ctx.restore();
+    }
+
+    void ListView::setRowDragEnabled(bool value) {
+        rowDragEnabled_ = value;
+        if (!value) {
+            dragRow_.reset();
+            if (dropGap_.has_value()) {
+                dropGap_.reset();
+                style().markDirty();
+            }
+        }
+    }
+
+    std::size_t ListView::gapAt(const Point& pt) const {
+        const std::size_t count = controller_->itemCount();
+        const float localY = pt.y - getClientBounds().top() + scrollOffsetY_;
+        if (count == 0 || localY <= 0.0f) {
+            return 0;
+        }
+        const std::size_t row = controller_->indexAt(localY);
+        if (row >= count) {
+            return count;
+        }
+        return localY < controller_->itemOffset(row) + controller_->itemHeight(row) * 0.5f ? row : row + 1;
+    }
+
+    SyncReturn ListView::handleMouseUp(View& /*sender*/, const Point& /*pt*/, std::uint32_t /*btnMask*/, std::uint32_t /*keyMask*/) {
+        const std::optional<std::size_t> from = dragRow_;
+        const std::optional<std::size_t> gap = dropGap_;
+        dragRow_.reset();
+        if (!gap.has_value() || !from.has_value()) {
+            return SyncReturn::Ignored;
+        }
+        dropGap_.reset();
+        style().markDirty();
+        if (*gap == *from || *gap == *from + 1) {
+            return SyncReturn::Handled;
+        }
+        const std::size_t to = *gap > *from ? *gap - 1 : *gap;
+        onRowMoved(*this, *from, to);
+        setSelectedIndex(to);
+        selectionAnchor_ = to;
+        return SyncReturn::Handled;
     }
 
     SyncReturn ListView::handleMouseDown(View& /*sender*/, const Point& pt, std::uint32_t /*btnMask*/, std::uint32_t keyMask) {
@@ -4269,11 +4319,31 @@ namespace newui {
         } else {
             setSelectedIndex(index);
             selectionAnchor_ = index;
+            if (rowDragEnabled_) {
+                dragRow_ = index;
+                pressY_ = pt.y;
+            }
         }
         return SyncReturn::Handled;
     }
 
-    SyncReturn ListView::handleMouseMove(View& /*sender*/, const Point& pt, std::uint32_t /*btnMask*/, std::uint32_t /*keyMask*/) {
+    SyncReturn ListView::handleMouseMove(View& /*sender*/, const Point& pt, std::uint32_t btnMask, std::uint32_t /*keyMask*/) {
+        if (dragRow_.has_value()) {
+            if (btnMask == 0) {
+                dragRow_.reset();   // the button came up somewhere this view did not hear about
+                if (dropGap_.has_value()) {
+                    dropGap_.reset();
+                    style().markDirty();
+                }
+            } else if (dropGap_.has_value() || std::abs(pt.y - pressY_) > kRowDragThreshold) {
+                const std::size_t gap = gapAt(pt);
+                if (gap != dropGap_) {
+                    dropGap_ = gap;
+                    style().markDirty();
+                }
+                return SyncReturn::Handled;
+            }
+        }
         if (!hoverHighlightEnabled_) {
             return SyncReturn::Ignored;
         }
