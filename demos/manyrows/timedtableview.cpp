@@ -215,7 +215,7 @@ namespace manyrows {
     }
 
     SyncReturn TimedTableView::handleEditorReturn(TextField& /*sender*/) {
-        commitAndMove((GetKeyState(VK_SHIFT) & 0x8000) != 0 ? -1 : 1, 0);
+        commitAndMove((newui::currentKeyModifiers() & kmShift) != 0 ? -1 : 1, 0);
         return SyncReturn::Handled;
     }
 

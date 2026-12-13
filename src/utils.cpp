@@ -562,6 +562,17 @@ namespace newui {
 	}
 
 
+	std::uint32_t currentKeyModifiers()
+	{
+		// GetKeyState for the same reason as in translateKeyEventInfo() below.
+		std::uint32_t result = kmUndefined;
+		if (GetKeyState(VK_SHIFT) < 0) result |= kmShift;
+		if (GetKeyState(VK_CONTROL) < 0) result |= kmCtrl;
+		if (GetKeyState(VK_MENU) < 0) result |= kmAlt;
+		return result;
+	}
+
+
 	bool translateKeyEventInfo(NativeWindowHandle hwndHandle, NativeMessage message, NativeWParam wParam, NativeLParam lParam, KeyboardEventInfo& outInfo)
 	{
 		HWND hwnd = newui::win32::toHWND(hwndHandle);

@@ -651,3 +651,17 @@ Copy/Paste were disabled because its note views never called `setAcceptsFocus(tr
 
 Mac: build OK, `newui_tests` 790 pass, 5 skipped. Not tried with a real trackpad.
 
+
+## manyrows on the Mac (2026-12-13), Windows build pending
+
+Horizontal scrolling is committed (`6a3a9ad`). `manyrows` and `manyrows_lite` now build on the Mac as `.app` bundles under
+`out/macos/demos/manyrows/Debug/`.
+
+* `src/bundle_frames.cpp` (`Bundle::loadFrame()` and friends) is now in the Apple library; it needed no changes.
+* New `newui::currentKeyModifiers()` (`utils.h`; Win32, Mac, iOS stub returns 0), for Shift-Return in the cell editor.
+  `demos/sketch/canvasview.cpp` still calls `GetKeyState` and can use it.
+* `newui_add_resources()` copies into `Contents/Resources` for `.app` targets.
+* The demo passes `frameHandle()` straight to `Dialog` (no `toHWND`). One saver test used a `C:\` path.
+
+Mac: full build OK, `manyrows_tests` 128 pass, `newui_tests` 790 pass, 5 skipped, both apps' `--check` runs. Not verified by
+eye or by hand. Known cosmetic gap: the Keyboard Shortcuts help text says "Ctrl" and "Alt"; Exit shows Alt+F4.

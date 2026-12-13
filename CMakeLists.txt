@@ -230,6 +230,7 @@ if(APPLE)
         "src/apple/fontmanager_apple.cpp"
         "src/apple/uicolormanager_apple.cpp"
         "src/apple/graphics_apple.cpp"
+        "src/bundle_frames.cpp"
         "src/apple/bundle_apple.cpp"
         "src/apple/specialfolders_apple.cpp"
         "src/apple/runloop_apple.cpp"
@@ -350,9 +351,15 @@ endif()
 # not called anywhere by default, since no target has resources of its own yet.
 function(newui_add_resources target resourceSourceDir)
     if(EXISTS "${resourceSourceDir}")
+        # A .app keeps them in Contents/Resources (see bundle_apple.cpp), not beside the executable.
+        set(resourceDestination "$<TARGET_FILE_DIR:${target}>/Resources")
+        get_target_property(isBundle ${target} MACOSX_BUNDLE)
+        if(APPLE AND isBundle)
+            set(resourceDestination "$<TARGET_BUNDLE_CONTENT_DIR:${target}>/Resources")
+        endif()
         add_custom_command(TARGET ${target} POST_BUILD
             COMMAND ${CMAKE_COMMAND} -E copy_directory
-                "${resourceSourceDir}" "$<TARGET_FILE_DIR:${target}>/Resources"
+                "${resourceSourceDir}" "${resourceDestination}"
             COMMENT "Copying resources for ${target}")
     endif()
 endfunction()
@@ -404,6 +411,9 @@ if(APPLE AND NOT CMAKE_SYSTEM_NAME STREQUAL "iOS")
     endforeach()
     target_sources(popuptool1 PRIVATE examples/popup-card.svg)
     set_source_files_properties(examples/popup-card.svg PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
+
+    # The demos that run on macOS so far.
+    add_subdirectory(demos/manyrows)
 endif()
 
 # GoogleTest - Testing Framework

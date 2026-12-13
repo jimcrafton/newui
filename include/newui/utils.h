@@ -101,5 +101,8 @@ namespace newui {
 
 	std::uint32_t translateCharToVKCode(int charCode);
 
+	// The KeyboardMasks of the modifier keys held now, for code whose event carries no keyMask (TextField::onReturnPressed).
+	std::uint32_t currentKeyModifiers();
+
 	bool translateKeyEventInfo(NativeWindowHandle hwnd, NativeMessage message, NativeWParam wParam, NativeLParam lParam, KeyboardEventInfo& outInfo);
 }

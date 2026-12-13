@@ -11,6 +11,7 @@
 #include "newui/runloop.h"
 #include "newui/themedata.h"
 #include "newui/uicolormanager.h"
+#include "newui/utils.h"
 #include "newui/subview.h"
 #include "../rootview_platform.h"
 #include "../drop_routing.h"
@@ -112,6 +113,12 @@ namespace {
         return changed;
     }
 
+}
+
+namespace newui {
+    std::uint32_t currentKeyModifiers() {
+        return keyMaskFrom(NSEvent.modifierFlags);
+    }
 }
 
 @interface NUIRootView : NSView <NSTextInputClient, NSDraggingSource>
