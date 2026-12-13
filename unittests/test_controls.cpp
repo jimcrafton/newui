@@ -4769,3 +4769,23 @@ TEST(TextStyles, ALaterRunWinsAsTheBackdropOfAnOverlay) {
     ASSERT_EQ(out.colorRuns.size(), 3u);
     EXPECT_EQ(out.colorRuns[2].color, Color(0.0f, 0.0f, 0.0f, 1.0f)) << "green times black";
 }
+
+TEST(TextField, ASurrogatePairIsMovedOverAndDeletedAsOneCharacter) {
+    newui::TextField field;
+    field.setBounds(newui::Rect(0, 0, 200, 24));
+    auto& text = field.controller();
+    text.model().setText(u"a\U0001F600b");
+    text.caret().setPosition(newui::text::TextPosition(3));
+
+    text.handleKeyDown(newui::kmUndefined, 0, 1, newui::vkLeftArrow);
+    EXPECT_EQ(text.caret().position().offset(), 1u);
+    text.handleKeyDown(newui::kmUndefined, 0, 1, newui::vkRightArrow);
+    EXPECT_EQ(text.caret().position().offset(), 3u);
+    text.handleKeyDown(newui::kmUndefined, 0, 1, newui::vkBackSpace);
+    EXPECT_EQ(text.model().text(), u"ab");
+
+    text.model().setText(u"a\U0001F600b");
+    text.caret().setPosition(newui::text::TextPosition(1));
+    text.handleKeyDown(newui::kmUndefined, 0, 1, newui::vkDelete);
+    EXPECT_EQ(text.model().text(), u"ab");
+}

@@ -77,7 +77,10 @@ using newui::detail::MacAccess;
 
 // Escape (or Command-.) closes a modal dialog unless one of its views wants the key, as RunLoop::runModal() does on Windows.
 - (void)sendEvent:(NSEvent*)event {
-    if (_modal && _dialog != nullptr && event.type == NSEventTypeKeyDown) {
+    // While text is being composed, Escape is the input method's.
+    const bool composing = [self.firstResponder conformsToProtocol:@protocol(NSTextInputClient)] &&
+                           [(id<NSTextInputClient>)self.firstResponder hasMarkedText];
+    if (_modal && _dialog != nullptr && !composing && event.type == NSEventTypeKeyDown) {
         const bool command = (event.modifierFlags & NSEventModifierFlagCommand) != 0;
         if (event.keyCode == 53 || (command && [event.charactersIgnoringModifiers isEqualToString:@"."])) {
             std::uint32_t keys = newui::kmUndefined;

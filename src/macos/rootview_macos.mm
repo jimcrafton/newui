@@ -1,8 +1,9 @@
 // The macOS half of RootView: one NSView (NUIRootView) per RootView, which does what RootView's WndProc does on Windows -
 // turns native input into mouseDown()/mouseMove()/keyEvent() and so on. Everything else is src/rootview.cpp.
-// TODO(macport): NSTextInputClient (dead keys, emoji, IME), drag and drop, pen/tablet data.
+// TODO(macport): Option/Command caret movement, drag and drop, pen/tablet data.
 #include "newui/rootview.h"
 #include "newui/application.h"
+#include "newui/controls.h"
 #include "newui/cursor.h"
 #include "newui/frame.h"
 #include "newui/keyboard_constants.h"
@@ -12,10 +13,12 @@
 #include "../apple/popuptool_platform.h"
 #include "coordinates.h"
 #include "macaccess.h"
+#include "textinput.h"
 
 #import <AppKit/AppKit.h>
 #import <QuartzCore/QuartzCore.h>
 
+#include <algorithm>
 #include <cstdio>
 
 using newui::detail::MacAccess;
@@ -82,7 +85,7 @@ namespace {
 
 }
 
-@interface NUIRootView : NSView
+@interface NUIRootView : NSView <NSTextInputClient>
 // Null once the RootView has let go of this view; every event handler checks it.
 @property (nonatomic, assign) newui::RootView* owner;
 @end
@@ -90,6 +93,9 @@ namespace {
 @implementation NUIRootView {
     NSTrackingArea* _tracking;
     NSUInteger _buttonDown;  // newui mask of the button that started the current press (Control-click counts as right)
+    newui::detail::TextComposition _composition;
+    BOOL _keyIsCommand;      // interpretKeyEvents: found an editing command, not text
+    NSUInteger _modifiers;   // of the key being interpreted
 }
 
 - (instancetype)initWithFrame:(NSRect)frame {
@@ -180,6 +186,7 @@ namespace {
         keys &= ~std::uint32_t(newui::kmCtrl);
     }
     _buttonDown = button;
+    [self unmarkText];  // a click ends a composition where it stands
     [self.window makeFirstResponder:self];
     // AppKit sends down/up/down(clickCount 2)/up; the shared code expects Windows' down/up/double-click/up.
     if (event.clickCount > 0 && event.clickCount % 2 == 0) {
@@ -235,21 +242,45 @@ namespace {
     MacAccess::mouseWheel(*_owner, [self pixelPoint:event], notches * 120.0f, keyMaskFrom(event.modifierFlags));
 }
 
+// Key down first (shortcuts, navigation, editing keys), then what it types. In a text control the latter goes through
+// the input system, which may compose instead of typing; while it composes, the keys are all its own.
 - (void)keyDown:(NSEvent*)event {
     if (_owner == nullptr) {
         return;
     }
+    const BOOL command = (event.modifierFlags & (NSEventModifierFlagCommand | NSEventModifierFlagControl)) != 0;
+    _modifiers = event.modifierFlags;
+    if (_composition.active()) {
+        if (!command) {
+            [self interpretKeyEvents:@[ event ]];
+            return;
+        }
+        [self unmarkText];
+    }
+
     const std::uint32_t keys = keyMaskFrom(event.modifierFlags);
     const std::uint32_t vk = virtualKeyFrom(event);
     NSString* typed = event.characters;
     const int first = typed.length > 0 ? [typed characterAtIndex:0] : 0;
-    const int repeat = 1;
-    MacAccess::keyEvent(*_owner, newui::keKeyDown, keys, first < 0x80 ? first : 0, repeat, vk);
+    MacAccess::keyEvent(*_owner, newui::keKeyDown, keys, first < 0x80 ? first : 0, 1, vk);
 
-    // The character event Windows sends as WM_CHAR. Shortcuts don't type, and the function-key range is AppKit's own.
-    if (event.modifierFlags & (NSEventModifierFlagCommand | NSEventModifierFlagControl)) {
+    // Shortcuts don't type.
+    if (command || _owner == nullptr) {
         return;
     }
+    if (newui::detail::focusedTextController(*_owner) != nullptr) {
+        _keyIsCommand = NO;
+        [self interpretKeyEvents:@[ event ]];
+        if (!_keyIsCommand) {
+            return;
+        }
+    }
+    [self typeCharacters:typed vk:newui::vkUndefined];
+}
+
+// The character event Windows sends as WM_CHAR, one per UTF-16 unit. The function-key range is AppKit's own.
+- (void)typeCharacters:(NSString*)typed vk:(std::uint32_t)vk {
+    const std::uint32_t keys = keyMaskFrom(_modifiers);
     for (NSUInteger i = 0; i < typed.length && _owner != nullptr; ++i) {
         unichar ch = [typed characterAtIndex:i];
         if (ch >= 0xF700 && ch <= 0xF8FF) {
@@ -257,9 +288,122 @@ namespace {
         }
         if (ch == 0x7F) ch = '\b';
         if (ch == 0x03) ch = '\r';  // keypad Enter
-        MacAccess::keyEvent(*_owner, newui::keKeyPress, keys, ch, repeat, characterKeyCode(ch));
+        MacAccess::keyEvent(*_owner, newui::keKeyPress, keys, ch, 1, vk != newui::vkUndefined ? vk : characterKeyCode(ch));
     }
 }
+
+#pragma mark NSTextInputClient
+
+static NSString* plainString(id string) {
+    return [string isKindOfClass:NSAttributedString.class] ? ((NSAttributedString*)string).string : (NSString*)string;
+}
+
+static std::u16string utf16(NSString* string) {
+    std::u16string result(string.length, u'\0');
+    [string getCharacters:reinterpret_cast<unichar*>(result.data()) range:NSMakeRange(0, string.length)];
+    return result;
+}
+
+// The press-and-hold accent picker replaces what was just typed by naming its range.
+- (void)selectReplacementRange:(NSRange)range {
+    if (range.location == NSNotFound || _owner == nullptr) {
+        return;
+    }
+    if (newui::TextController* text = newui::detail::focusedTextController(*_owner)) {
+        const std::size_t length = text->model().length();
+        if (range.location < length && range.length > 0) {
+            text->selection().setRange(newui::text::TextRange(range.location, std::min<std::size_t>(range.length, length - range.location)));
+        }
+    }
+}
+
+- (void)insertText:(id)string replacementRange:(NSRange)replacementRange {
+    if (_owner == nullptr) {
+        return;
+    }
+    const bool composed = _composition.active();
+    if (composed) {
+        _composition.remove(*_owner);
+    } else {
+        [self selectReplacementRange:replacementRange];
+    }
+    [self typeCharacters:plainString(string) vk:newui::vkUndefined];
+    if (composed && _owner != nullptr) {
+        _composition.end(*_owner);
+    }
+    _modifiers = 0;
+}
+
+// Return, the arrows, delete and so on: already handled as a key down.
+- (void)doCommandBySelector:(SEL)selector {
+    _keyIsCommand = YES;
+}
+
+- (void)setMarkedText:(id)string selectedRange:(NSRange)selectedRange replacementRange:(NSRange)replacementRange {
+    if (_owner == nullptr) {
+        return;
+    }
+    if (!_composition.active()) {
+        [self selectReplacementRange:replacementRange];
+    }
+    NSString* text = plainString(string);
+    _composition.set(*_owner, utf16(text), selectedRange.location == NSNotFound ? text.length : selectedRange.location);
+}
+
+- (void)unmarkText {
+    if (_owner != nullptr && _composition.active()) {
+        _composition.finish(*_owner);
+        [self.inputContext discardMarkedText];
+    }
+}
+
+- (BOOL)hasMarkedText { return _composition.active(); }
+
+- (NSRange)markedRange {
+    return _composition.active() ? NSMakeRange(_composition.start(), _composition.length()) : NSMakeRange(NSNotFound, 0);
+}
+
+- (NSRange)selectedRange {
+    newui::TextController* text = _owner != nullptr ? newui::detail::focusedTextController(*_owner) : nullptr;
+    if (text == nullptr) {
+        return NSMakeRange(NSNotFound, 0);
+    }
+    if (!text->selection().isEmpty()) {
+        const newui::text::TextRange range = text->selection().ranges()[0];
+        return NSMakeRange(range.start(), range.length());
+    }
+    return NSMakeRange(text->caret().position().isValid() ? text->caret().position().offset() : text->model().length(), 0);
+}
+
+- (NSAttributedString*)attributedSubstringForProposedRange:(NSRange)range actualRange:(NSRangePointer)actualRange {
+    newui::TextController* text = _owner != nullptr ? newui::detail::focusedTextController(*_owner) : nullptr;
+    // A password is nobody's to read back.
+    if (text == nullptr || text->inputTraits().isSecureTextEntry()) {
+        return nil;
+    }
+    const std::u16string& all = text->model().text();
+    if (range.location >= all.size()) {
+        return nil;
+    }
+    const NSUInteger length = std::min<NSUInteger>(range.length, all.size() - range.location);
+    if (actualRange != nullptr) {
+        *actualRange = NSMakeRange(range.location, length);
+    }
+    return [[NSAttributedString alloc] initWithString:
+        [NSString stringWithCharacters:reinterpret_cast<const unichar*>(all.data()) + range.location length:length]];
+}
+
+- (NSArray<NSAttributedStringKey>*)validAttributesForMarkedText { return @[]; }
+
+- (NSRect)firstRectForCharacterRange:(NSRange)range actualRange:(NSRangePointer)actualRange {
+    if (_owner == nullptr) {
+        return NSZeroRect;
+    }
+    const newui::Rect caret = newui::detail::caretScreenRect(*_owner, range.location == NSNotFound ? 0 : range.location);
+    return newui::detail::screenRectFrom(caret, newui::detail::scaleOf(self.window));
+}
+
+- (NSUInteger)characterIndexForPoint:(NSPoint)point { return NSNotFound; }
 
 - (void)keyUp:(NSEvent*)event {
     if (_owner != nullptr) {
@@ -275,6 +419,7 @@ namespace {
 }
 
 - (BOOL)resignFirstResponder {
+    [self unmarkText];
     if (_owner != nullptr) {
         MacAccess::lostFocus(*_owner);
     }

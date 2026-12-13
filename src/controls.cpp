@@ -3204,6 +3204,21 @@ namespace newui {
         return SyncReturn::Handled;
     }
 
+    namespace {
+
+        bool isHighSurrogate(char16_t c) { return c >= 0xD800 && c <= 0xDBFF; }
+        bool isLowSurrogate(char16_t c) { return c >= 0xDC00 && c <= 0xDFFF; }
+
+        // How many code units the character before / after offset is: a surrogate pair is one character.
+        std::size_t unitsBefore(const text::TextStorage& storage, std::size_t offset) {
+            return offset >= 2 && isLowSurrogate(storage.at(offset - 1)) && isHighSurrogate(storage.at(offset - 2)) ? 2 : 1;
+        }
+        std::size_t unitsAfter(const text::TextStorage& storage, std::size_t offset) {
+            return offset + 1 < storage.length() && isHighSurrogate(storage.at(offset)) && isLowSurrogate(storage.at(offset + 1)) ? 2 : 1;
+        }
+
+    }
+
     SyncReturn TextController::handleKeyPress(std::uint32_t keyMask, int keyCharVal, int repeatCount, std::uint32_t VKeyCode) {
         char16_t ch = static_cast<char16_t>(keyCharVal);
         // Control characters (Backspace/Tab/Enter/Escape/etc.) arrive
@@ -3224,8 +3239,9 @@ namespace newui {
         } else {
             insertAt = caret_.position().isValid() ? caret_.position().offset() : model().length();
             const text::TextStorage& storage = model().storage();
-            if (overwriteMode_ && insertAt < storage.length() && storage.at(insertAt) != u'\n' && storage.at(insertAt) != u'\r') {
-                model().replace(text::TextRange(insertAt, 1), std::u16string(1, ch));
+            // The second half of a surrogate pair goes in beside the first, which did any overwriting.
+            if (overwriteMode_ && !isLowSurrogate(ch) && insertAt < storage.length() && storage.at(insertAt) != u'\n' && storage.at(insertAt) != u'\r') {
+                model().replace(text::TextRange(insertAt, unitsAfter(storage, insertAt)), std::u16string(1, ch));
             } else {
                 model().insert(insertAt, std::u16string(1, ch));
             }
@@ -3251,8 +3267,9 @@ namespace newui {
                     model().remove(range);
                     caret_.setPosition(text::TextPosition(range.start()));
                 } else if (caret_.position().isValid() && caret_.position().offset() > 0) {
-                    size_t pos = caret_.position().offset() - 1;
-                    model().remove(text::TextRange(pos, 1));
+                    const size_t units = unitsBefore(model().storage(), caret_.position().offset());
+                    size_t pos = caret_.position().offset() - units;
+                    model().remove(text::TextRange(pos, units));
                     caret_.setPosition(text::TextPosition(pos));
                 }
                 return SyncReturn::Handled;
@@ -3267,18 +3284,19 @@ namespace newui {
                     model().remove(range);
                     caret_.setPosition(text::TextPosition(range.start()));
                 } else if (caret_.position().isValid() && caret_.position().offset() < model().length()) {
-                    model().remove(text::TextRange(caret_.position().offset(), 1));
+                    const size_t at = caret_.position().offset();
+                    model().remove(text::TextRange(at, unitsAfter(model().storage(), at)));
                 }
                 return SyncReturn::Handled;
             }
             case vkLeftArrow: {
                 size_t current = caret_.position().isValid() ? caret_.position().offset() : 0;
-                moveCaret(current > 0 ? current - 1 : current, extend);
+                moveCaret(current > 0 ? current - unitsBefore(model().storage(), current) : current, extend);
                 return SyncReturn::Handled;
             }
             case vkRightArrow: {
                 size_t current = caret_.position().isValid() ? caret_.position().offset() : model().length();
-                moveCaret(current < model().length() ? current + 1 : current, extend);
+                moveCaret(current < model().length() ? current + unitsAfter(model().storage(), current) : current, extend);
                 return SyncReturn::Handled;
             }
             case vkUpArrow: {
