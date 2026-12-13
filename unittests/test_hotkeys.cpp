@@ -273,3 +273,46 @@ TEST_F(HotkeyWindowsTest, aKeySequenceStartedInOneWindowIsNotCompletedInAnother)
     EXPECT_TRUE(input.routeHotkeyDown(rootOf(*first), newui::kmCtrl, key(newui::vkLetterC)));
     EXPECT_EQ(performed, std::vector<int>{0}) << "within one window it still completes";
 }
+
+namespace {
+
+    // Windows' display count for the pointer on this thread, read without changing it.
+    int pointerDisplayCount() {
+        const int count = ::ShowCursor(TRUE);
+        ::ShowCursor(FALSE);
+        return count - 1;
+    }
+
+}
+
+TEST(UIInputManagerPointer, hideAndShowAreBalancedWhateverTheCallsDo) {
+    newui::UIInputManager& input = newui::UIInputManager::instance();
+    ASSERT_FALSE(input.pointerHidden());
+    const int start = pointerDisplayCount();
+
+    input.showPointer();
+    EXPECT_EQ(start, pointerDisplayCount()) << "a show without a hide does nothing";
+    input.hidePointer();
+    EXPECT_TRUE(input.pointerHidden());
+    EXPECT_EQ(start - 1, pointerDisplayCount());
+    input.hidePointer();
+    EXPECT_EQ(start - 1, pointerDisplayCount()) << "a second hide does not hide it deeper";
+    input.showPointer();
+    EXPECT_FALSE(input.pointerHidden());
+    EXPECT_EQ(start, pointerDisplayCount()) << "one show brings it back";
+    input.showPointer();
+    EXPECT_EQ(start, pointerDisplayCount());
+}
+
+TEST(UIInputManagerPointer, thePointerIsPutWhereItIsAskedToGoInScreenPixels) {
+    newui::UIInputManager& input = newui::UIInputManager::instance();
+    const newui::Point before = input.pointerScreenPosition();
+    const newui::Point target(before.x < 200.0f ? before.x + 40.0f : before.x - 40.0f, before.y < 200.0f ? before.y + 30.0f : before.y - 30.0f);
+    if (!input.setPointerScreenPosition(target)) {
+        GTEST_SKIP() << "Windows does not let this session move the pointer";
+    }
+    const newui::Point now = input.pointerScreenPosition();
+    EXPECT_FLOAT_EQ(target.x, now.x);
+    EXPECT_FLOAT_EQ(target.y, now.y);
+    EXPECT_TRUE(input.setPointerScreenPosition(before));
+}

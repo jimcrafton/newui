@@ -229,6 +229,12 @@ class App:
     def focused_name(self) -> str:
         return self.ask("focused").get("name", "")
 
+    def pointer(self):
+        """(hidden, (x, y)): whether the app keeps the mouse pointer hidden (UIInputManager::hidePointer) and where it is in
+        screen pixels. Asks the app, not Windows: Windows also hides the pointer while a person types."""
+        r = self.ask("pointer")
+        return bool(r.get("hidden")), (round(r["x"]), round(r["y"]))
+
     def prop(self, name: str, prop: str):
         """One reflected property of a view, as a Python value (number, bool or str)."""
         return self.ask("get", name=name, property=prop).get("value")

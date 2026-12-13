@@ -136,6 +136,7 @@ request's `"id"` (a number) is echoed back when given. A failure is
 | `{"cmd":"getText","name":"editor"}` | `text` (only for `TextControl`; other views report an error) |
 | `{"cmd":"screenshot","name":"mainRoot","path":"C:\\\\shot.bmp"}` | `path`. `name` must be a RootView. Written with Blend2D; use `.bmp` (PNG not verified) |
 | `{"cmd":"idle"}` | replies once the run loop has nothing pending: use it instead of sleeping after sending input |
+| `{"cmd":"pointer"}` | `hidden` (the app keeps the pointer hidden through `UIInputManager::hidePointer`), `x`, `y` (where it is, screen pixels). Ask this rather than Windows' `GetCursorInfo`, which also reports the pointer hidden while a person types |
 
 Every request runs on the app's UI thread, so it never races the views.
 

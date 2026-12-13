@@ -7,6 +7,7 @@
 #include "newui/runloop.h"
 #include "newui/segmentedcontrol.h"
 #include "newui/subview.h"
+#include "newui/uiinputmanager.h"
 #include "newui/utils.h"
 
 #include <json5/json5.hpp>
@@ -40,6 +41,7 @@
 //   {"cmd":"segment","name":"modes","index":1}   -> count, selected, label, x/y/w/h of that segment (a SegmentedControl)
 //   {"cmd":"screenshot","name":"root","path":"C:\\x.bmp"}  -> {"ok":true,"path":".."}  (name = a RootView)
 //   {"cmd":"idle"}                                -> replies once the loop has nothing pending
+//   {"cmd":"pointer"}                             -> hidden (UIInputManager::hidePointer is in force), x, y (screen pixels)
 // Failure: {"id":..,"ok":false,"error":".."}. "id" is echoed when given.
 
 namespace newui {
@@ -628,6 +630,12 @@ std::string Automation::handle(const std::string& requestJson) {
     }
     if (cmd == "idle") {
         return reply(request, true, "");
+    }
+    if (cmd == "pointer") {
+        const UIInputManager& input = UIInputManager::instance();
+        const Point at = input.pointerScreenPosition();
+        return reply(request, true, std::string("\"hidden\":") + (input.pointerHidden() ? "true" : "false") + ",\"x\":" + number(at.x) +
+                                        ",\"y\":" + number(at.y));
     }
     return failure(request, "unknown command '" + cmd + "'");
 }

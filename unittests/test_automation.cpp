@@ -4,6 +4,7 @@
 #include "newui/rootview.h"
 #include "newui/runloop.h"
 #include "newui/segmentedcontrol.h"
+#include "newui/uiinputmanager.h"
 
 #include <gtest/gtest.h>
 
@@ -84,6 +85,17 @@ TEST_F(AutomationFixture, GetTextReturnsTheEditorsTextEscaped) {
 TEST_F(AutomationFixture, AMalformedRequestAndAnUnknownCommandAreRefused) {
     EXPECT_TRUE(contains(Automation::handle("not json"), "\"ok\":false"));
     EXPECT_TRUE(contains(Automation::handle("{\"cmd\":\"dance\"}"), "unknown command 'dance'"));
+}
+
+TEST_F(AutomationFixture, PointerReportsWhetherTheAppHidesItAndWhereItIs) {
+    UIInputManager& input = UIInputManager::instance();
+    std::string answer = Automation::handle("{\"cmd\":\"pointer\"}");
+    EXPECT_TRUE(contains(answer, "\"hidden\":false")) << answer;
+    EXPECT_TRUE(contains(answer, "\"x\":")) << answer;
+    input.hidePointer();
+    answer = Automation::handle("{\"cmd\":\"pointer\"}");
+    input.showPointer();
+    EXPECT_TRUE(contains(answer, "\"hidden\":true")) << answer;
 }
 
 TEST_F(AutomationFixture, FocusedNamesTheFocusedView) {

@@ -316,6 +316,17 @@ namespace newui {
         // A key sequence's first key was taken and the second has not come yet.
         bool waitingForSecondKey() const;
 
+        // The mouse pointer. hidePointer and showPointer are balanced here: Windows counts ShowCursor calls, so a second hide
+        // is a no-op and a show without a hide does nothing, and one showPointer always brings it back. Call them on the UI
+        // thread (the count is per thread).
+        void hidePointer();
+        void showPointer();
+        bool pointerHidden() const { return pointerHidden_; }
+        // Where the pointer is, in screen pixels; (0, 0) when Windows cannot say.
+        Point pointerScreenPosition() const;
+        // Moves the pointer to a point in screen pixels; false when Windows refused (another desktop, a locked session).
+        bool setPointerScreenPosition(const Point& screen);
+
     private:
         UIInputManager() = default;
         UIInputManager(const UIInputManager&) = delete;
@@ -333,6 +344,7 @@ namespace newui {
         std::uint32_t firstKey_ = 0;
         std::uint32_t firstMask_ = 0;
         HWND firstWindow_ = nullptr;   // the top-level window the first key was sent to
+        bool pointerHidden_ = false;
     };
 
 }

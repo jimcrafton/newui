@@ -175,6 +175,34 @@ namespace newui {
         return waitingForSecondKey_;
     }
 
+    void UIInputManager::hidePointer() {
+        if (pointerHidden_) {
+            return;
+        }
+        pointerHidden_ = true;
+        ::ShowCursor(FALSE);
+    }
+
+    void UIInputManager::showPointer() {
+        if (!pointerHidden_) {
+            return;
+        }
+        pointerHidden_ = false;
+        ::ShowCursor(TRUE);
+    }
+
+    Point UIInputManager::pointerScreenPosition() const {
+        POINT pt{};
+        if (::GetCursorPos(&pt) == FALSE) {
+            return Point(0.0f, 0.0f);
+        }
+        return Point(float(pt.x), float(pt.y));
+    }
+
+    bool UIInputManager::setPointerScreenPosition(const Point& screen) {
+        return ::SetCursorPos(int(std::lround(screen.x)), int(std::lround(screen.y))) != FALSE;
+    }
+
     bool UIInputManager::routeHotkeyDown(const View* target, std::uint32_t keyMask, std::uint32_t VKeyCode) {
         if (!waitingForSecondKey()) {
             bool claimed = false;
