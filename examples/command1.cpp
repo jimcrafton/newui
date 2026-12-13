@@ -75,6 +75,7 @@ public:
         labelStyle_->setTextColor(newui::UIColorManager::colorFor(newui::UIColorRole::WindowText));
         setStyle(std::move(style));
         setVisible(true);
+        setAcceptsFocus(true);  // a plain SubView doesn't: without it no click focuses a note, and Copy/Paste stay disabled
         setDesiredSize(newui::Size(0.0f, 60.0f));
         setLayoutParams(std::make_unique<newui::FlexLayoutParams>(1.0f));
 

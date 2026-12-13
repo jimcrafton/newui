@@ -787,6 +787,39 @@ TEST(ScrollView, PlainContentFallsBackToTheDefaultLineStep) {
     delete view;
 }
 
+TEST(ScrollView, APreciseScrollMovesBothWaysByWholePixels) {
+    auto* view = new ScrollView();
+    view->setBounds(Rect(0, 0, 200, 200));
+    view->setContentSize(Size(500.0f, 800.0f));
+
+    // Positive is toward the top/left, as for the wheel.
+    view->onScroll(*view, Point(10, 10), Point(-7.0f, -30.0f), true);
+    EXPECT_FLOAT_EQ(view->hBar()->value(), 7.0f);
+    EXPECT_FLOAT_EQ(view->vBar()->value(), 30.0f);
+
+    view->onScroll(*view, Point(10, 10), Point(0.0f, -0.6f), true);
+    EXPECT_FLOAT_EQ(view->vBar()->value(), 30.0f);
+    view->onScroll(*view, Point(10, 10), Point(0.0f, -0.6f), true);
+    EXPECT_FLOAT_EQ(view->vBar()->value(), 31.0f);
+
+    view->destroy();
+    delete view;
+}
+
+TEST(ScrollView, ASidewaysWheelScrollsHorizontallyAndAVerticalOneIsLeftToTheWheel) {
+    auto* view = new ScrollView();
+    view->setBounds(Rect(0, 0, 200, 200));
+    view->setContentSize(Size(500.0f, 800.0f));
+
+    view->onScroll(*view, Point(10, 10), Point(-120.0f, 0.0f), false);
+    EXPECT_FLOAT_EQ(view->hBar()->value(), 3 * ScrollView::kDefaultLineStep);
+    view->onScroll(*view, Point(10, 10), Point(0.0f, -120.0f), false);
+    EXPECT_FLOAT_EQ(view->vBar()->value(), 0.0f);
+
+    view->destroy();
+    delete view;
+}
+
 TEST(ScrollView, BarValueChangesUpdateContentOrigin) {
     auto* view = new ScrollView();
     view->setBounds(Rect(0, 0, 200, 200));

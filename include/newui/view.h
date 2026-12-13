@@ -58,6 +58,7 @@ namespace newui {
 
         typedef Delegate<View, const Point&, std::uint32_t, std::uint32_t> MouseEventDelegate;        
         typedef Delegate<View, const Point&, float> MouseWheelDelegate;
+        typedef Delegate<View, const Point&, const Point&, bool> ScrollDelegate;
 
         typedef Delegate<View, std::uint32_t, int, int, std::uint32_t> KeyEventDelegate;
 
@@ -562,6 +563,11 @@ namespace newui {
         MouseEventDelegate onMouseUp;
         MouseEventDelegate onMouseMove;
         MouseWheelDelegate onMouseWheel;
+        // Both directions of a scroll: (sender, pointer, amount, precise). amount is positive toward the top/left; it is
+        // in pixels when precise (a trackpad), else in wheel units (120 a notch). A view that only listens to
+        // onMouseWheel still gets the vertical part, converted to wheel units; handle this one to scroll sideways or to
+        // follow a trackpad pixel for pixel. Returning Ignored passes on to onMouseWheel, then to the parent.
+        ScrollDelegate onScroll;
         MouseEventDelegate onMouseEntered;
         MouseEventDelegate onMouseLeft;
         MouseEventDelegate onMouseDblClick;

@@ -43,7 +43,9 @@ namespace newui {
             static void mouseDblClick(RootView& v, const Point& pt, std::uint32_t buttons, std::uint32_t keys) { v.mouseDblClick(pt, buttons, keys); }
             static void mouseEntered(RootView& v, const Point& pt) { v.mouseEntered(pt); }
             static void mouseLeft(RootView& v, const Point& pt, std::uint32_t keys) { v.mouseLeft(pt, 0, keys); }
-            static void mouseWheel(RootView& v, const Point& pt, float delta, std::uint32_t keys) { v.mouseWheel(pt, delta, 0, keys); }
+            static void mouseScroll(RootView& v, const Point& pt, const Point& amount, bool precise, float pixelsPerNotch) {
+                v.mouseScroll(pt, amount, precise, pixelsPerNotch);
+            }
             static void keyEvent(RootView& v, int type, std::uint32_t keys, int character, int repeat, std::uint32_t vk) {
                 v.keyEvent(type, keys, character, repeat, vk);
             }

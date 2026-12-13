@@ -1636,6 +1636,7 @@ namespace newui {
 
         onSizeChanged.add(this, &ScrollView::handleSizeChanged);
         onMouseWheel.add(this, &ScrollView::handleMouseWheel);
+        onScroll.add(this, &ScrollView::handleScroll);
         onQueryContentSize.add(this, &ScrollView::handleQueryContentSize);
 
         updateLayout();
@@ -1947,6 +1948,35 @@ namespace newui {
         // desktop scroll area uses.
         float notches = delta / 120.0f;
         vBar_->setValue(vBar_->value() - notches * wheelLines_ * vBar_->lineStep());
+        return SyncReturn::Handled;
+    }
+
+
+    SyncReturn ScrollView::handleScroll(View& /*sender*/, const Point& /*pt*/, const Point& amount, bool precise) {
+        // A vertical wheel notch is handleMouseWheel()'s.
+        if (!precise && amount.x == 0.0f) {
+            return SyncReturn::Ignored;
+        }
+        // Taken only if there is a bar for the way it mostly goes, so that a ScrollView around this one can have the rest.
+        const bool sideways = std::fabs(amount.x) > std::fabs(amount.y);
+        if (!(sideways ? hBar_ : vBar_)->isVisible()) {
+            return SyncReturn::Ignored;
+        }
+        Point move = amount;
+        if (precise) {
+            // Whole pixels only (content between pixels is blurred); the rest is kept for the next event.
+            scrollRemainder_ = scrollRemainder_ + amount;
+            move = Point(std::trunc(scrollRemainder_.x), std::trunc(scrollRemainder_.y));
+            scrollRemainder_ = scrollRemainder_ - move;
+        } else {
+            move = Point(amount.x / 120.0f * wheelLines_ * kDefaultLineStep, amount.y / 120.0f * wheelLines_ * vBar_->lineStep());
+        }
+        if (hBar_->isVisible() && move.x != 0.0f) {
+            hBar_->setValue(hBar_->value() - move.x);
+        }
+        if (vBar_->isVisible() && move.y != 0.0f) {
+            vBar_->setValue(vBar_->value() - move.y);
+        }
         return SyncReturn::Handled;
     }
 

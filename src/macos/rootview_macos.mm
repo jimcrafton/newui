@@ -340,14 +340,18 @@ namespace {
 
 #pragma mark Scrolling and keys
 
+// A trackpad reports points, to be followed exactly (momentum arrives as more of the same); a mouse wheel reports
+// notches. AppKit has already applied the user's scroll direction, and turns Shift-wheel sideways.
 - (void)scrollWheel:(NSEvent*)event {
-    if (_owner == nullptr || event.scrollingDeltaY == 0) {
+    if (_owner == nullptr || (event.scrollingDeltaX == 0 && event.scrollingDeltaY == 0)) {
         return;
     }
-    // The shared code counts in wheel notches of 120. A trackpad reports points: 40 of them make a notch.
-    // TODO(macport): horizontal and pixel-exact scrolling.
-    const float notches = float(event.hasPreciseScrollingDeltas ? event.scrollingDeltaY / 40.0 : event.scrollingDeltaY);
-    MacAccess::mouseWheel(*_owner, [self pixelPoint:event], notches * 120.0f, keyMaskFrom(event.modifierFlags));
+    const bool precise = event.hasPreciseScrollingDeltas;
+    const float scale = float(newui::detail::scaleOf(self.window));
+    const float unit = precise ? scale : 120.0f;
+    // 40 points of trackpad travel make a notch for what only understands notches.
+    MacAccess::mouseScroll(*_owner, [self pixelPoint:event],
+        newui::Point(float(event.scrollingDeltaX) * unit, float(event.scrollingDeltaY) * unit), precise, 40.0f * scale);
 }
 
 // A registered Action's hotkey is taken before the view, its controls or the menu bar see the key, as on Windows -

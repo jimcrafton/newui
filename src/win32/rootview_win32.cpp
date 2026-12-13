@@ -378,6 +378,18 @@ namespace newui {
 			}
 			break;
 
+			case WM_MOUSEHWHEEL:
+			{
+				POINT screenPt = { static_cast<short>(LOWORD(lParam)), static_cast<short>(HIWORD(lParam)) };
+				::ScreenToClient(newui::win32::toHWND(viewHandle_), &screenPt);
+				Point pt(static_cast<float>(screenPt.x), static_cast<float>(screenPt.y));
+				// Positive is a tilt to the right here, toward the left in mouseScroll().
+				const float sideways = -static_cast<float>(static_cast<short>(HIWORD(wParam)));
+				mouseScroll(pt, Point(sideways, 0.0f), false, 0.0f);
+				result = true;
+			}
+			break;
+
 			case WM_MOUSELEAVE: {
 				POINT pt = { 0,0 };
 				::GetCursorPos(&pt);

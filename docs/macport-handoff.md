@@ -625,7 +625,7 @@ Text fields on the Mac: Control-A/E go to the paragraph's start/end (Shift exten
 line break when already there. In `detail::textEditKey()` (Apple) and `TextController::handleEditKey()`; Windows returns
 `None` as before. No kill buffer, so no Control-Y; Control-B/F/N/P/D/H are not mapped. Mac: build OK, all tests pass.
 
-## Light/Dark switching (2026-12-12), Windows build pending
+## Light/Dark switching (2026-12-12), Windows build and tests OK
 
 * Mac: `systemIsDarkMode()` (`src/macos/appearance_macos.mm`) reads `NSApp.effectiveAppearance`; `NUIRootView`'s
   `viewDidChangeEffectiveAppearance` reloads the theme file, calls `refreshThemes()` and fires `onThemeChanged`.
@@ -637,4 +637,17 @@ line break when already there. In `detail::textEditKey()` (Apple) and `TextContr
 
 Mac: build OK; `newui_tests` run directly passes in Light and Dark (two `MacDialog` tests had been failing that way
 because of a quit request left by earlier tests' windows; fixed in the test helper). Not verified by eye.
+
+Hand-tested on the Mac by the user (2026-12-12): Light/Dark in `controls1` and `dragdrop1` work. `command1`'s Edit >
+Copy/Paste were disabled because its note views never called `setAcceptsFocus(true)`; fixed in the example (not Mac-specific).
+
+## Horizontal and trackpad scrolling (2026-12-12), Windows build pending
+
+* New `View::onScroll(sender, pt, amount, precise)`: both axes; pixels when precise, else wheel units. A view with only
+  `onMouseWheel` still gets the vertical part as wheel units (40 trackpad points = one notch).
+* `ScrollView` handles it (whole pixels, remainder kept); a vertical wheel notch still goes through `onMouseWheel`.
+* Sources: the Mac view (both axes, momentum comes as ordinary events), Windows `WM_MOUSEHWHEEL` (new).
+* Not done: rubber-banding; `TextField` and other non-`ScrollView` controls don't scroll sideways.
+
+Mac: build OK, `newui_tests` 790 pass, 5 skipped. Not tried with a real trackpad.
 

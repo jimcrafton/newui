@@ -1028,6 +1028,8 @@ namespace newui {
         SyncReturn handleVBarValueChanged(ScrollBar& sender);
         SyncReturn handleHBarValueChanged(ScrollBar& sender);
         SyncReturn handleMouseWheel(View& sender, const Point& pt, float delta);
+        // Sideways scrolling, and trackpads in both directions (View::onScroll).
+        SyncReturn handleScroll(View& sender, const Point& pt, const Point& amount, bool precise);
         // Answers this ScrollView's own onQueryContentSize with
         // contentSize_ - see contentSize()'s own doc comment above.
         SyncReturn handleQueryContentSize(View& sender, Size& outSize);
@@ -1076,6 +1078,7 @@ namespace newui {
         bool contentSizeOverridden_ = false;
         int wheelLines_ = 3;
         bool lineStepOverridden_ = false;
+        Point scrollRemainder_;  // the part of a pixel a trackpad has asked for and not yet been given
 
         // Real content lives here, not directly under this ScrollView -
         // origin() (View's own scroll-offset primitive - see its doc

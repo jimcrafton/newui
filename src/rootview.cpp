@@ -906,7 +906,16 @@ namespace newui {
 
 	void RootView::mouseWheel(const Point& pt, float mouseDelta, std::uint32_t /*btnMask*/, std::uint32_t /*keyMask*/)
 	{
-		onMouseWheel(*this, pt, mouseDelta);
+		mouseScroll(pt, Point(0.0f, mouseDelta), false, 0.0f);
+	}
+
+	void RootView::mouseScroll(const Point& pt, const Point& amount, bool precise, float pixelsPerNotch)
+	{
+		const float wheelDelta = !precise ? amount.y : (pixelsPerNotch > 0.0f ? amount.y / pixelsPerNotch * 120.0f : 0.0f);
+		onScroll(*this, pt, amount, precise);
+		if (wheelDelta != 0.0f) {
+			onMouseWheel(*this, pt, wheelDelta);
+		}
 
 		Point localPt;
 		SubView* target = resolveInteractiveHit(pt, localPt);
@@ -929,7 +938,10 @@ namespace newui {
 				break;
 			}
 			if (!sv->isDesignTime()) {
-				if (sv->onMouseWheel.syncCallFirst(*sv, localPt, mouseDelta).handled()) {
+				if (!sv->onScroll.empty() && sv->onScroll.syncCallFirst(*sv, localPt, amount, precise).handled()) {
+					return;
+				}
+				if (wheelDelta != 0.0f && sv->onMouseWheel.syncCallFirst(*sv, localPt, wheelDelta).handled()) {
 					return;
 				}
 			}
