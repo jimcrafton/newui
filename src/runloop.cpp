@@ -163,6 +163,16 @@ namespace newui {
         actions_.erase(std::remove(actions_.begin(), actions_.end(), action), actions_.end());
     }
 
+    bool RunLoop::dispatchHotkey(std::uint32_t virtualKey, std::uint32_t keyMask) {
+        for (Action* action : actions_) {
+            if (action->matchesHotkey(virtualKey, keyMask)) {
+                action->perform();  // may (un)register actions: nothing looks at actions_ after this
+                return true;
+            }
+        }
+        return false;
+    }
+
 	void RunLoop::idleProcessing()
 	{
 		std::function<bool()> task;

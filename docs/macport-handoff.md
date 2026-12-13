@@ -593,7 +593,7 @@ Mac: build OK, ctest 774. Not verified by hand. Not done: Control-A/E/K and the 
 
 Next: drag and drop.
 
-## Drag and drop on the Mac (2026-12-12), Windows build pending
+## Drag and drop on the Mac (2026-12-12), Windows build OK, `dragdrop1` works on Windows
 
 The Command/Option work was committed (`6f45216`) and built OK on Windows.
 
@@ -608,4 +608,14 @@ The Command/Option work was committed (`6f45216`) and built OK on Windows.
 
 Mac: build OK, all tests pass. Not verified by hand (a real drag needs a real mouse). Not done: accepting other apps'
 file promises (Photos, Mail), iOS drag and drop.
+
+## Action hotkeys on the Mac (2026-12-12), Windows build pending
+
+Drag and drop was committed and builds on Windows.
+
+The matching loop moved from the Windows pump into `RunLoop::dispatchHotkey()`; the Mac calls it from `NUIRootView`
+(`performKeyEquivalent:` and `keyDown:`), so an Action wins over the focused control and the menu bar, as on Windows,
+and nothing matches while something modal is up. `kmCtrl` hotkeys are Command. Hotkeys need a RootView in the key
+window. `command1` builds on the Mac (`.app`). Mac: build OK, all tests pass. Not verified by hand.
+Not done: the Control-A/E/K editing keys of Mac text fields.
 

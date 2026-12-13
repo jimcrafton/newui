@@ -8,6 +8,7 @@
 #include "newui/frame.h"
 #include "newui/keyboard_constants.h"
 #include "newui/mouse_constants.h"
+#include "newui/runloop.h"
 #include "newui/subview.h"
 #include "../rootview_platform.h"
 #include "../drop_routing.h"
@@ -79,7 +80,14 @@ namespace {
             default: break;
         }
         NSString* plain = event.charactersIgnoringModifiers;
-        return plain.length > 0 ? characterKeyCode([plain characterAtIndex:0]) : newui::vkUndefined;
+        std::uint32_t vk = plain.length > 0 ? characterKeyCode([plain characterAtIndex:0]) : newui::vkUndefined;
+        if (vk == newui::vkUndefined) {
+            // Shift still applies to the above ("#" for Shift-3), and a non-Latin layout types no Latin letter until
+            // Command is down: ask the layout what the key is without them.
+            NSString* bare = [event charactersByApplyingModifiers:event.modifierFlags & NSEventModifierFlagCommand];
+            vk = bare.length > 0 ? characterKeyCode([bare characterAtIndex:0]) : newui::vkUndefined;
+        }
+        return vk;
     }
 
     NSCursor* nativeCursor(const newui::Cursor& cursor) {
@@ -310,6 +318,23 @@ namespace {
     MacAccess::mouseWheel(*_owner, [self pixelPoint:event], notches * 120.0f, keyMaskFrom(event.modifierFlags));
 }
 
+// A registered Action's hotkey is taken before the view, its controls or the menu bar see the key, as on Windows -
+// and, as there, not while something modal is up.
+- (BOOL)performHotkey:(NSEvent*)event {
+    if (NSApp.modalWindow != nil || self.window.sheetParent != nil || self.window.attachedSheet != nil) {
+        return NO;
+    }
+    return newui::RunLoop::current().dispatchHotkey(virtualKeyFrom(event), keyMaskFrom(event.modifierFlags));
+}
+
+// Where AppKit offers Command and Control keys, ahead of keyDown: and the menu bar.
+- (BOOL)performKeyEquivalent:(NSEvent*)event {
+    if (event.type == NSEventTypeKeyDown && _owner != nullptr && [self performHotkey:event]) {
+        return YES;
+    }
+    return [super performKeyEquivalent:event];
+}
+
 // Key down first (shortcuts, navigation, editing keys), then what it types. In a text control the latter goes through
 // the input system, which may compose instead of typing; while it composes, the keys are all its own.
 - (void)keyDown:(NSEvent*)event {
@@ -324,6 +349,10 @@ namespace {
             return;
         }
         [self unmarkText];
+    }
+
+    if ([self performHotkey:event]) {
+        return;
     }
 
     const std::uint32_t keys = keyMaskFrom(event.modifierFlags);

@@ -117,17 +117,7 @@ namespace newui {
 
 							keyData.VKeyCode = translateVirtualKey(msg.wParam, 0);
 
-							bool msgConsumed = false;
-
-							for (Action* action : actions_) {
-								if (action->matchesHotkey(static_cast<std::uint32_t>(keyData.VKeyCode), keyMask)) {
-									action->perform();
-									msgConsumed = true;
-									break;
-								}
-							}
-
-							if (msgConsumed) {
+							if (dispatchHotkey(static_cast<std::uint32_t>(keyData.VKeyCode), keyMask)) {
 								doTranslateAndDispatch = false;
 							}
 						}

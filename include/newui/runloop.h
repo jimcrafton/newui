@@ -172,6 +172,11 @@ public:
     // registered (or is nullptr).
     void unregisterAction(Action* action);
 
+    // Performs the first registerAction()'d Action whose hotkey matches, and says whether one did - the key is then
+    // used up, even if that Action is disabled. For the platform's key handling (the Windows pump, the Mac's views);
+    // applications don't call it.
+    bool dispatchHotkey(std::uint32_t virtualKey, std::uint32_t keyMask);
+
     // Runs a nested modal message loop directly on the calling thread -
     
     bool runModal(NativeWindowHandle modalHandle, NativeWindowHandle ownerHandle, std::function<bool()> isDone);

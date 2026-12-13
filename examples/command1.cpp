@@ -19,8 +19,10 @@
 // unlocked - try clicking the other NoteField while locked.
 
 #include "newui/newui.h"
+#ifdef _WIN32
 #include "newui/win32/winheaders.h"
 #include "newui/win32/nativehandles.h"
+#endif
 #include "newui/action.h"
 #include "newui/application.h"
 #include "newui/color.h"
@@ -47,7 +49,7 @@ namespace {
 newui::Frame* g_demoFrame = nullptr;
 
 newui::SyncReturn FrameClosed(newui::Frame& frame) {
-    printf("Frame (%p, hwnd: %p) closed, exiting application.\n", &frame, newui::win32::toHWND(frame.frameHandle()));
+    printf("Frame (%p) closed, exiting application.\n", &frame);
     return newui::SyncReturn::Handled;
 }
 
@@ -235,9 +237,13 @@ int main() {
     auto fileMenu = std::make_unique<newui::MenuItem>("File");
     fileMenu->addChild(std::make_unique<newui::MenuItem>("Exit"))->onClick.add(
         [](newui::MenuItem&) {
+#ifdef _WIN32
             if (g_demoFrame != nullptr && newui::win32::toHWND(g_demoFrame->frameHandle()) != nullptr) {
                 ::SendMessage(newui::win32::toHWND(g_demoFrame->frameHandle()), WM_CLOSE, 0, 0);
             }
+#else
+            newui::Application::instance().runLoop().quit();
+#endif
             return newui::SyncReturn::Handled;
         });
     menuItems.push_back(std::move(fileMenu));

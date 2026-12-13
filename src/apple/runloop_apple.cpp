@@ -5,7 +5,8 @@
 // back postDelayed(), and between slices one idle task runs (the same round-robin idleProcessing() the Windows pump uses).
 // When the application has registered its event pump (mainloop.h), the main thread's run() hands over to it instead
 // (-[NSApp run] on macOS): the same source, timers and idle tasks are then serviced by AppKit's run loop.
-// TODO(macport): hotkey Action matching, and runModal()'s owner-disabling.
+// Hotkey Actions are matched by the views that get the keys (rootview_macos.mm), through dispatchHotkey().
+// TODO(macport): runModal()'s owner-disabling.
 #include "newui/runloop.h"
 #include "mainloop.h"
 
