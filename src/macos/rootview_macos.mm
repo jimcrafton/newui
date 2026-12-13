@@ -9,6 +9,8 @@
 #include "newui/keyboard_constants.h"
 #include "newui/mouse_constants.h"
 #include "newui/runloop.h"
+#include "newui/themedata.h"
+#include "newui/uicolormanager.h"
 #include "newui/subview.h"
 #include "../rootview_platform.h"
 #include "../drop_routing.h"
@@ -23,6 +25,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <optional>
 
 using newui::detail::MacAccess;
 
@@ -94,6 +97,21 @@ namespace {
         return (__bridge NSCursor*)cursor.handle() ?: NSCursor.arrowCursor;
     }
 
+    // True the first time each change of Light/Dark is seen (every view reports it); the palette file follows then.
+    bool noteAppearance() {
+        static std::optional<bool> seen;
+        const bool dark = newui::UIColorManager::isDarkMode();
+        if (seen == dark) {
+            return false;
+        }
+        const bool changed = seen.has_value();
+        seen = dark;
+        if (changed) {
+            newui::ThemeData::instance().reloadForCurrentMode();
+        }
+        return changed;
+    }
+
 }
 
 @interface NUIRootView : NSView <NSTextInputClient, NSDraggingSource>
@@ -162,6 +180,20 @@ namespace {
         MacAccess::updateViewBounds(*frame);
     } else {
         _owner->setBounds(newui::Rect(MacAccess::bounds(*_owner).pos(), [self pixelSize]));
+    }
+}
+
+// Also how a change between Light and Dark arrives. Same order as on Windows: redraw, then tell the application.
+- (void)viewDidChangeEffectiveAppearance {
+    [super viewDidChangeEffectiveAppearance];
+    const bool changed = noteAppearance();
+    if (_owner == nullptr) {
+        return;
+    }
+    _owner->refreshThemes();
+    if (changed && _owner->getFrame() != nullptr) {
+        newui::Application& application = newui::Application::instance();
+        application.onThemeChanged(application);
     }
 }
 
@@ -583,6 +615,7 @@ namespace newui {
             return false;
         }
 
+        noteAppearance();  // what a later change is measured from
         NUIRootView* view = [[NUIRootView alloc] initWithFrame:NSZeroRect];
         view.owner = this;
         MacAccess::setViewHandle(*this, (void*)CFBridgingRetain(view));

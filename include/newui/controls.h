@@ -254,6 +254,8 @@ namespace newui {
         void setLinkColor(BLRgba32 color);
         void setHoveredLinkColor(BLRgba32 color);
 
+        void paintStyle(BLContext& ctx) override;
+
         typedef Delegate<Label> LinkClickedDelegate;
         LinkClickedDelegate onLinkClicked;
 
@@ -1462,7 +1464,8 @@ namespace newui {
         const Font& font() const { return font_; }
         void setFont(const Font& font) { font_ = font; owner_.style().markDirty(); }
 
-        const Color& textColor() const { return textColor_; }
+        // UIColorRole::ControlText, as it is now, unless one has been set.
+        Color textColor() const;
         void setTextColor(const Color& color) { textColor_ = color; owner_.style().markDirty(); }
 
         // Per-range colors over textColor() (text::TextColorRun) - e.g. syntax highlighting; empty =
@@ -1821,7 +1824,7 @@ namespace newui {
         bool hasPreferredColumnX_ = false;
 
         Font font_;
-        Color textColor_;
+        Color textColor_ = Color::null();  // null: the system's (textColor())
         std::vector<text::TextColorRun> colorRuns_;
         std::vector<text::TextFontRun> fontRuns_;
         std::vector<text::TextDecoration> decorations_;
@@ -1943,7 +1946,7 @@ namespace newui {
         const Font& font() const { return controller_->font(); }
         void setFont(const Font& font) { controller_->setFont(font); }
 
-        const Color& textColor() const { return controller_->textColor(); }
+        Color textColor() const { return controller_->textColor(); }
         void setTextColor(const Color& color) { controller_->setTextColor(color); }
 
         typedef Delegate<TextField> ReturnPressedDelegate;
@@ -2117,7 +2120,7 @@ namespace newui {
         std::size_t tabWidth() const { return controller_->tabWidth(); }
         void setTabWidth(std::size_t width) { controller_->setTabWidth(width); onContentSizeChanged(*this); }
 
-        const Color& textColor() const { return controller_->textColor(); }
+        Color textColor() const { return controller_->textColor(); }
         void setTextColor(const Color& color) { controller_->setTextColor(color); }
 
         // See TextController::setColorRuns().

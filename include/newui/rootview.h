@@ -536,6 +536,7 @@ namespace newui {
         // See its own definition comment (rootview.cpp) - called once
         // from each constructor.
         void initDefaultBackground();
+        Color systemBackground_;  // the system's colour as last applied: a background still equal to it follows a theme change
 
 	    Frame* parentFrame_ = nullptr;
 		NativeWindowHandle viewHandle_ = nullptr;

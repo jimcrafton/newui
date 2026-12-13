@@ -22,6 +22,18 @@
 
 namespace newui {
 
+    namespace {
+        // A control's own colour or, none having been set, the system's for role - asked for now, so it follows Light/Dark.
+        Color colorOr(const BLVar& own, UIColorRole role) {
+            if (own.is_null()) {
+                return UIColorManager::colorFor(role);
+            }
+            BLRgba32 rgba;
+            own.to_rgba32(&rgba);
+            return Color(rgba);
+        }
+    }
+
 
     // -----------------------------------------------------------------
     // Progress
@@ -117,17 +129,6 @@ namespace newui {
         buttonStyle->setFont(FontManager::getSystemFont(SystemUIFont::Message));
         setStyle(std::move(buttonStyle));
 
-        // UIColorManager::colorFor(), not Color::fromSystemColor() - the
-        // latter reads GetSysColor(), the legacy Windows 9x/2000-era
-        // "color scheme" concept, which does *not* track the modern
-        // Light/Dark mode setting at all (see UIColorManager's own class
-        // comment, uicolormanager.h). ThemedButtonStyle's native chrome
-        // (ThemedViewStyle::paint(), viewstyle.cpp) *does* darken itself
-        // to match UIColorManager::isDarkMode() - using a dark-mode-aware
-        // text color here is what keeps this legible against that,
-        // instead of e.g. black text landing on a now-dark-inverted
-        // button face.
-        textColor_ = UIColorManager::colorFor(UIColorRole::ControlText).toBLRgba32();
 
         // Separate subscriptions from Control's own private click-tracking
         // (already wired in Control::Control()) - these only manage the
@@ -214,7 +215,7 @@ namespace newui {
     }
 
     void Button::paint(BLContext& ctx) {
-        if (text_.empty() || textColor_.is_null()) {
+        if (text_.empty()) {
             return;
         }
 
@@ -274,7 +275,7 @@ namespace newui {
         // does visibly change for PBS_DISABLED (unlike a flat toolbar button),
         // but the text drawn on top of it still needs to dim independently.
         BLRgba32 effectiveTextColor = isEnabled()
-            ? BLRgba32(textColor_.as<BLRgba32>())
+            ? colorOr(textColor_, UIColorRole::ControlText).toBLRgba32()
             : UIColorManager::colorFor(UIColorRole::DisabledText).toBLRgba32();
         effectiveTextColor = detail::buttonLabelColor(dynamic_cast<const ThemedButtonStyle*>(&style()), effectiveTextColor);
 
@@ -420,10 +421,6 @@ namespace newui {
         labelStyle_ = labelStyle.get();
         setStyle(std::move(labelStyle));
 
-        textColor_ = UIColorManager::colorFor(UIColorRole::ControlText).toBLRgba32();
-        linkColor_ = UIColorManager::colorFor(UIColorRole::LinkText).toBLRgba32();
-        hoveredLinkColor_ = UIColorManager::colorFor(UIColorRole::LinkHoverText).toBLRgba32();
-
         onMouseEntered.add(this, &Label::handleMouseEntered);
         onMouseLeft.add(this, &Label::handleMouseLeft);
         onStateChanged.add(this, &Label::handleStateChanged);
@@ -472,19 +469,6 @@ namespace newui {
         updateTextColor(true);
     }
 
-    namespace {
-        // linkColor_/hoveredLinkColor_/textColor_ (Label's own private members, above) are still
-        // plain BLVar, each always actually holding a solid RGBA32 color (never a gradient/image -
-        // set only via Label::setTextColor()/setLinkColor()/setHoveredLinkColor(BLRgba32)) -
-        // LabelStyle::textColor itself is a plain Color now (see its own comment, viewstyle.h), so
-        // this extracts the solid color back out for the assignment.
-        Color colorFromSolidBLVar(const BLVar& var) {
-            BLRgba32 rgba;
-            var.to_rgba32(&rgba);
-            return Color(rgba);
-        }
-    }
-
     void Label::updateTextColor(bool force) {
         const Color& current = labelStyle_->textColor();
         if (!force && !current.isNull() && current != lastAppliedTextColor_) {
@@ -495,13 +479,23 @@ namespace newui {
         if (!isEnabled()) {
             wanted = UIColorManager::colorFor(UIColorRole::DisabledText);
         } else if (hotLink_) {
-            wanted = colorFromSolidBLVar(hovering_ ? hoveredLinkColor_ : linkColor_);
+            wanted = hovering_ ? colorOr(hoveredLinkColor_, UIColorRole::LinkHoverText)
+                               : colorOr(linkColor_, UIColorRole::LinkText);
         } else {
-            wanted = colorFromSolidBLVar(textColor_);
+            wanted = colorOr(textColor_, UIColorRole::ControlText);
         }
+        const bool changed = wanted != current;
         labelStyle_->setTextColor(wanted);
         lastAppliedTextColor_ = wanted;
-        style().markDirty();
+        if (changed) {
+            style().markDirty();
+        }
+    }
+
+    // The style draws the text, so a change of Light/Dark reaches it here.
+    void Label::paintStyle(BLContext& ctx) {
+        updateTextColor();
+        Control::paintStyle(ctx);
     }
 
     SyncReturn Label::handleMouseEntered(View& /*sender*/, const Point& /*pt*/,
@@ -550,13 +544,6 @@ namespace newui {
         groupBoxStyle->setFont(FontManager::getSystemFont(SystemUIFont::Message));
         setStyle(std::move(groupBoxStyle));
 
-        // Same UIColorManager::colorFor() reasoning as Button::Button()'s
-        // own comment above (dark-mode-aware, unlike Color::fromSystemColor()) -
-        // WindowText, not ControlText, since a GroupBox's caption sits
-        // directly on the surrounding window background, not on its own
-        // control-colored fill the way Button's label does.
-        textColor_ = UIColorManager::colorFor(UIColorRole::WindowText).toBLRgba32();
-
         onStateChanged.add(this, &GroupBox::handleStateChanged);
     }
 
@@ -582,7 +569,7 @@ namespace newui {
     }
 
     void GroupBox::paint(BLContext& ctx) {
-        if (text_.empty() || textColor_.is_null()) {
+        if (text_.empty()) {
             return;
         }
 
@@ -638,7 +625,7 @@ namespace newui {
         double y = topOfCaption + fontMetrics.ascent;
 
         BLRgba32 effectiveTextColor = isEnabled()
-            ? BLRgba32(textColor_.as<BLRgba32>())
+            ? colorOr(textColor_, UIColorRole::WindowText).toBLRgba32()
             : UIColorManager::colorFor(UIColorRole::DisabledText).toBLRgba32();
 
         ctx.save();
@@ -2042,8 +2029,6 @@ namespace newui {
         buttonStyle->setFont(FontManager::getSystemFont(SystemUIFont::Message));
         setStyle(std::move(buttonStyle));
 
-        textColor_ = UIColorManager::colorFor(UIColorRole::ControlText).toBLRgba32();
-
         onMouseDown.add(this, &ToolbarButton::handlePressStart);
         onMouseUp.add(this, &ToolbarButton::handlePressEnd);
         onClick.add(this, &ToolbarButton::handleClicked);
@@ -2137,7 +2122,7 @@ namespace newui {
 
     void ToolbarButton::paint(BLContext& ctx) {
         bool hasIcon = !icon_.empty();
-        bool hasText = !text_.empty() && !textColor_.is_null();
+        bool hasText = !text_.empty();
         if (!hasIcon && !hasText) {
             return;
         }
@@ -2215,7 +2200,7 @@ namespace newui {
         if (hasText) {
             double y = centerY - textHeight * 0.5 + blFont->metrics().ascent;
             BLRgba32 effectiveTextColor = enabled
-                ? BLRgba32(textColor_.as<BLRgba32>())
+                ? colorOr(textColor_, UIColorRole::ControlText).toBLRgba32()
                 : UIColorManager::colorFor(UIColorRole::DisabledText).toBLRgba32();
 
             ctx.save();
@@ -2282,8 +2267,6 @@ namespace newui {
         auto paneStyle = std::make_unique<ThemedStatusPaneStyle>();
         paneStyle->setFont(FontManager::getSystemFont(SystemUIFont::Status));
         setStyle(std::move(paneStyle));
-
-        textColor_ = UIColorManager::colorFor(UIColorRole::ControlText).toBLRgba32();
     }
 
     void StatusPane::setText(const std::string& text) {
@@ -2300,7 +2283,7 @@ namespace newui {
     }
 
     void StatusPane::paint(BLContext& ctx) {
-        if (text_.empty() || textColor_.is_null()) {
+        if (text_.empty()) {
             return;
         }
 
@@ -2324,7 +2307,7 @@ namespace newui {
         ctx.save();
         ctx.clip_to_rect(BLRect(clientBounds.left(), clientBounds.top(), clientBounds.size().width, clientBounds.size().height));
         ctx.set_comp_op(toBLCompOp(style().compositingOp()));
-        ctx.set_fill_style(BLRgba32(textColor_.as<BLRgba32>()));
+        ctx.set_fill_style(colorOr(textColor_, UIColorRole::ControlText).toBLRgba32());
         ctx.set_fill_alpha(style().opacity());
         ctx.fill_utf8_text(BLPoint(x, y), *blFont, text_.c_str(), text_.size());
         ctx.restore();
@@ -2384,13 +2367,12 @@ namespace newui {
     // TextController
     // -----------------------------------------------------------------
 
+    Color TextController::textColor() const {
+        return textColor_.isNull() ? UIColorManager::colorFor(UIColorRole::ControlText) : textColor_;
+    }
+
     TextController::TextController(Control& owner) : owner_(owner) {
-        // Same defaults/reasoning as Button's own font_/textColor_ setup
-        // (see Button::Button() above): UIColorManager::colorFor(), not
-        // Color::fromSystemColor(), since only the former tracks the
-        // modern Light/Dark mode setting.
         font_ = FontManager::getSystemFont(SystemUIFont::Message);
-        textColor_ = UIColorManager::colorFor(UIColorRole::ControlText);
 
         caret_.onVisibilityChanged.add(this, &TextController::handleCaretVisibilityChanged);
         caret_.onPositionChanged.add(this, &TextController::handleCaretPositionChanged);

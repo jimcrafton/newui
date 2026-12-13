@@ -74,6 +74,7 @@ public:
     void addChild(SubView* child) override;
     void removeChild(SubView* child) override;
 
+    void paintStyle(BLContext& ctx) override;
     void paint(BLContext& ctx) override;
 
 private:
@@ -96,6 +97,7 @@ private:
     float minPaneSize_ = 40.0f;
     SplitterFixedPane fixedPane_ = SplitterFixedPane::First;
     bool dragging_ = false;
+    Color systemBackground_;  // as last applied: a background still equal to it follows Light/Dark
 };
 
 }

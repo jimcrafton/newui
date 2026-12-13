@@ -8,7 +8,8 @@ namespace newui {
 Splitter::Splitter(Orientation orientation) : orientation_(orientation) {
     setVisible(true);
 
-    style().setBackgroundColor(UIColorManager::colorFor(UIColorRole::ControlBackground));
+    systemBackground_ = UIColorManager::colorFor(UIColorRole::ControlBackground);
+    style().setBackgroundColor(systemBackground_);
 
     updateCursor();
 
@@ -169,6 +170,15 @@ bool Splitter::isPointInDivider(const Point& localPt) const {
 
 void Splitter::updateCursor() {
     setCursor(Cursor(orientation_ == Orientation::Horizontal ? CursorKind::SizeWE : CursorKind::SizeNS));
+}
+
+void Splitter::paintStyle(BLContext& ctx) {
+    const Color background = UIColorManager::colorFor(UIColorRole::ControlBackground);
+    if (background != systemBackground_ && style().backgroundFill().color() == systemBackground_) {
+        style().backgroundFill().setColor(background);
+        systemBackground_ = background;
+    }
+    SubView::paintStyle(ctx);
 }
 
 void Splitter::paint(BLContext& ctx) {

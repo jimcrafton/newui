@@ -1,6 +1,7 @@
 // The macOS half of Application: NSApplication setup and the main event pump RunLoop::run() hands over to.
 // The menu bar is menus_macos.mm.
-// TODO(macport): appearance (Light/Dark) changes, session-end delegates.
+// Light/Dark changes arrive through the views (rootview_macos.mm).
+// TODO(macport): session-end delegates.
 #include "newui/application.h"
 #include "newui/themedata.h"
 #include "../application_platform.h"

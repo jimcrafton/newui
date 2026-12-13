@@ -619,9 +619,22 @@ and nothing matches while something modal is up. `kmCtrl` hotkeys are Command. H
 window. `command1` builds on the Mac (`.app`). Mac: build OK, all tests pass. Not verified by hand.
 Not done: the Control-A/E/K editing keys of Mac text fields.
 
-## Control-A, E and K (2026-12-12), Windows build pending
+## Control-A, E and K (2026-12-12), Windows build OK
 
 Text fields on the Mac: Control-A/E go to the paragraph's start/end (Shift extends), Control-K deletes to its end, or the
 line break when already there. In `detail::textEditKey()` (Apple) and `TextController::handleEditKey()`; Windows returns
 `None` as before. No kill buffer, so no Control-Y; Control-B/F/N/P/D/H are not mapped. Mac: build OK, all tests pass.
+
+## Light/Dark switching (2026-12-12), Windows build pending
+
+* Mac: `systemIsDarkMode()` (`src/macos/appearance_macos.mm`) reads `NSApp.effectiveAppearance`; `NUIRootView`'s
+  `viewDidChangeEffectiveAppearance` reloads the theme file, calls `refreshThemes()` and fires `onThemeChanged`.
+* Shared (changes Windows too): controls no longer copy system colours when built. Unset colour = looked up when painted
+  (`Button`, `Label`, `GroupBox`, `ToolbarButton`, `StatusPane`, text). Root and `Splitter` backgrounds follow while
+  still equal to the system colour. `TextController::textColor()` (and the forwarders) return `Color` by value.
+* Not covered: colours application code copied itself (e.g. `setBackgroundColor(colorFor(...))` on a child view); react
+  to `onThemeChanged`. The accent colour is still fixed blue.
+
+Mac: build OK, ctest all pass. Not verified by eye. Running `newui_tests` as one process (not via ctest) fails two
+`MacDialog` tests, in Light and Dark, independent of the recent tests.
 

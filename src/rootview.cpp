@@ -170,7 +170,8 @@ namespace newui {
 	// ViewStyle fills - see its own comment).
 	void RootView::initDefaultBackground() {
 		style().backgroundFill().setKind(gfx::PaintKind::Color);
-		style().backgroundFill().setColor(UIColorManager::colorFor(UIColorRole::WindowBackground));
+		systemBackground_ = UIColorManager::colorFor(UIColorRole::WindowBackground);
+		style().backgroundFill().setColor(systemBackground_);
 	}
 
 	RootView::~RootView() {
@@ -261,6 +262,11 @@ namespace newui {
 
 	void RootView::refreshThemes() {
 		detail::releaseNativeThemes(*this);
+		const Color background = UIColorManager::colorFor(UIColorRole::WindowBackground);
+		if (style().backgroundFill().color() == systemBackground_) {
+			style().backgroundFill().setColor(background);
+		}
+		systemBackground_ = background;
 		markDirty();
 	}
 

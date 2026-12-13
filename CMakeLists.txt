@@ -278,7 +278,8 @@ if(APPLE)
             "src/macos/dialogs_macos.mm"
             "src/macos/cursor_macos.mm"
             "src/macos/textinput_macos.mm"
-            "src/macos/dragndrop_macos.mm")
+            "src/macos/dragndrop_macos.mm"
+            "src/macos/appearance_macos.mm")
         target_sources(newui PRIVATE ${newui_macos_sources})
         set_source_files_properties(${newui_macos_sources} PROPERTIES COMPILE_FLAGS "-fobjc-arc")
         target_link_libraries(newui PUBLIC "-framework AppKit" "-framework QuartzCore"
