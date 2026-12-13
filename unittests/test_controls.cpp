@@ -3366,6 +3366,43 @@ TEST(TreeView, ClickingTheLabelSelectsWithoutTogglingExpand) {
     delete treeView;
 }
 
+TEST(TreeView, ARowPressListenerCanClaimThePressSoTheSelectionStays) {
+    auto* treeView = new TreeView();
+    treeView->setBounds(Rect(0, 0, 100, 200));
+    auto& model = *new StubTreeRowModel();
+    treeView->setModel(&model);
+
+    std::vector<std::vector<std::size_t>> asked;
+    Point lastPoint;
+    std::uint32_t lastKeys = 0;
+    treeView->onRowPressed.add([&](TreeView&, const std::vector<std::size_t>& path, const Point& inRow, std::uint32_t keys, bool& claimed) {
+        asked.push_back(path);
+        lastPoint = inRow;
+        lastKeys = keys;
+        claimed = inRow.x > 80.0f;
+        return claimed ? SyncReturn::Handled : SyncReturn::Ignored;
+    });
+
+    ClickTreeRow(treeView, 1, 90.0f, kmCtrl);
+    ASSERT_EQ(asked.size(), 1u);
+    EXPECT_EQ(asked[0], (std::vector<std::size_t>{ 1u }));
+    EXPECT_FLOAT_EQ(lastPoint.x, 90.0f);
+    EXPECT_FLOAT_EQ(lastPoint.y, 0.5f * treeView->resolvedRowHeight());
+    EXPECT_EQ(lastKeys, std::uint32_t(kmCtrl));
+    EXPECT_FALSE(treeView->selectedPath().has_value()) << "a claimed press does not select";
+
+    ClickTreeRow(treeView, 1, 50.0f, 0);
+    EXPECT_EQ(asked.size(), 2u);
+    ASSERT_TRUE(treeView->selectedPath().has_value()) << "an unclaimed press selects as before";
+    EXPECT_EQ(*treeView->selectedPath(), (std::vector<std::size_t>{ 1u }));
+
+    ClickTreeRow(treeView, 0, 4.0f, 0);
+    EXPECT_EQ(asked.size(), 2u) << "a press on the expand glyph is not asked about";
+
+    treeView->destroy();
+    delete treeView;
+}
+
 TEST(TreeView, CtrlClickTogglesSelectionAcrossRows) {
     auto* treeView = new TreeView();
     treeView->setBounds(Rect(0, 0, 100, 200));

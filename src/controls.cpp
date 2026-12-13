@@ -4723,6 +4723,14 @@ namespace newui {
             return SyncReturn::Handled;
         }
 
+        if (std::optional<Rect> row = rectForPath(path)) {
+            bool claimed = false;
+            onRowPressed.syncCallFirst(*this, path, Point(pt.x - row->left(), pt.y - row->top()), keyMask, claimed);
+            if (claimed) {
+                return SyncReturn::Handled;
+            }
+        }
+
         if ((keyMask & kmShift) != 0 && selectionAnchorPath_.has_value()) {
             selectRange(*selectionAnchorPath_, path);
         } else if ((keyMask & kmCtrl) != 0) {

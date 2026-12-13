@@ -2743,6 +2743,15 @@ namespace newui {
         typedef Delegate<TreeView> SelectionChangedDelegate;
         SelectionChangedDelegate onSelectionChanged;
 
+        // A query, asked on a mouse press over a row (not over its expand
+        // glyph) before the press changes the selection: the path, the
+        // press relative to the row's top-left (rectForPath()), the key
+        // mask, and `claimed`, false on entry. A listener that sets it to
+        // true takes the press (a button drawn in the row, such as an eye
+        // or a lock) and the selection stays as it is.
+        typedef Delegate<TreeView, const std::vector<std::size_t>&, const Point&, std::uint32_t, bool&> RowPressedDelegate;
+        RowPressedDelegate onRowPressed;
+
         // Same overall shape as ListView::paint() - visible rows found
         // via controller_->indexAt()/itemOffset()/itemHeight(), each
         // pooled from controller_->createItem(controller_->pathAt(i))
