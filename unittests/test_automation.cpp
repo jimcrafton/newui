@@ -94,6 +94,7 @@ TEST_F(AutomationFixture, FocusedNamesTheFocusedView) {
     EXPECT_TRUE(contains(answer, "\"type\":\"TextControl\"")) << answer;
 }
 
+#ifdef _WIN32   // the Mac's socket: test_automation_macos.mm
 TEST(AutomationServer, AnswersRequestsOverTheNamedPipe) {
     RunLoop::RunLoopThread loopThread = RunLoop::runThreaded();
     loopThread.loop->waitForStart();
@@ -128,6 +129,7 @@ TEST(AutomationServer, AnswersRequestsOverTheNamedPipe) {
     loopThread.loop->quit();
     loopThread.thread.join();
 }
+#endif
 
 TEST_F(AutomationFixture, ScrollInfoReportsABarsStateAndThumb) {
     auto* scroll = new ScrollView();
@@ -215,5 +217,7 @@ TEST_F(AutomationFixture, MenuBarListsItsTopLevelButtons) {
     std::string answer = Automation::handle("{\"cmd\":\"menuBar\",\"name\":\"autoBar\"}");
     EXPECT_TRUE(contains(answer, "\"text\":\"File\"")) << answer;
     EXPECT_TRUE(contains(answer, "\"text\":\"Edit\"")) << answer;
+#ifdef _WIN32   // TODO(macport): popupMenu
     EXPECT_TRUE(contains(Automation::handle("{\"cmd\":\"popupMenu\"}"), "no menu is open"));
+#endif
 }

@@ -427,10 +427,16 @@ set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
 add_subdirectory(3rdparty/googletest)
 
 enable_testing()
-if(WIN32)
 # Opt-in GUI-test automation (see include/newui/automation.h): only test builds link this.
-add_library(newui_automation STATIC include/newui/automation.h src/automation.cpp)
-target_link_libraries(newui_automation PUBLIC newui)
-endif() # WIN32
+if(WIN32 OR (APPLE AND NOT CMAKE_SYSTEM_NAME STREQUAL "iOS"))
+    add_library(newui_automation STATIC include/newui/automation.h src/automation.cpp src/automation_platform.h)
+    if(WIN32)
+        target_sources(newui_automation PRIVATE src/win32/automation_win32.cpp)
+    else()
+        target_sources(newui_automation PRIVATE src/macos/automation_macos.mm)
+        set_source_files_properties(src/macos/automation_macos.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
+    endif()
+    target_link_libraries(newui_automation PUBLIC newui)
+endif()
 
 add_subdirectory(unittests)

@@ -114,6 +114,10 @@ without.
   it on the command line) and never ship a build with it on.
 - One client at a time.
 
+On macOS the endpoint is a Unix domain socket, `$TMPDIR/<pipe-name>.sock` (or `<pipe-name>` itself when it starts with `/`;
+the whole path must fit in 103 bytes), mode 0600, and only the same user's connections are served. `start()` fails while
+another process is serving that path. `popupMenu` is not supported there yet, and the Python driver is still Windows only.
+
 ## Protocol (version 1)
 
 One JSON object per line in each direction (UTF-8, `\n` terminated). Every reply has `"ok"`; a
