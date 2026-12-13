@@ -71,7 +71,8 @@ namespace newui::detail {
 
     void styleAsListEdit(ThemedEditStyle& style) { style.listLike = true; }
 
-    // Option moves by word and paragraph, Command to the ends of the line and the document.
+    // Option moves by word and paragraph, Command to the ends of the line and the document; Control-A, E and K are the
+    // Emacs keys every Mac text field has.
     TextEditKey textEditKey(std::uint32_t VKeyCode, std::uint32_t keyMask) {
         const std::uint32_t modifiers = keyMask & (kmCtrl | kmAlt | kmMacControl);
         if (modifiers == kmAlt) {
@@ -91,6 +92,13 @@ namespace newui::detail {
                 case vkUpArrow: return TextEditKey::DocumentStart;
                 case vkDownArrow: return TextEditKey::DocumentEnd;
                 case vkBackSpace: return TextEditKey::DeleteToLineStart;
+                default: break;
+            }
+        } else if (modifiers == kmMacControl) {
+            switch (VKeyCode) {
+                case vkLetterA: return TextEditKey::ThisParagraphStart;
+                case vkLetterE: return TextEditKey::ThisParagraphEnd;
+                case vkLetterK: return TextEditKey::DeleteToParagraphEnd;
                 default: break;
             }
         }

@@ -3119,6 +3119,17 @@ namespace newui {
                 target = at < length ? at + 1 : length;
                 while (target < length && chars[target] != u'\n') ++target;
                 break;
+            case TextEditKey::ThisParagraphStart:
+                while (target > 0 && chars[target - 1] != u'\n') --target;
+                break;
+            case TextEditKey::ThisParagraphEnd:
+            case TextEditKey::DeleteToParagraphEnd:
+                while (target < length && chars[target] != u'\n' && chars[target] != u'\r') ++target;
+                // Nothing left to delete on this line: take the line break.
+                if (edit == TextEditKey::DeleteToParagraphEnd && target == at && at < length) {
+                    target += chars.compare(at, 2, u"\r\n") == 0 ? 2 : 1;
+                }
+                break;
             case TextEditKey::DocumentStart: target = 0; break;
             case TextEditKey::DocumentEnd: target = length; break;
             case TextEditKey::None: return;

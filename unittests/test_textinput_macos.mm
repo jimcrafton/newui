@@ -175,6 +175,46 @@ TEST(MacTextKeys, ArrowsInATextControlReachParagraphsAndTheDocumentEnds) {
     EXPECT_EQ(caret(), 18u);
 }
 
+TEST(MacTextKeys, ControlAEAndKWorkWithinTheParagraph) {
+    Fixture f;
+    auto* editor = new newui::TextControl();
+    f.frame.rootView().addChild(editor);
+    editor->setBounds(newui::Rect(20, 80, 300, 100));
+    f.frame.rootView().setFocusedSubView(editor);
+    editor->controller().model().insert(0, u"first\nsecond\r\nthird");
+    const auto caret = [&] { return editor->controller().caret().position().offset(); };
+    const auto text = [&] { return editor->controller().model().text(); };
+    const auto control = [&](unsigned short code, NSString* characters, NSEventModifierFlags more = 0) {
+        f.key(code, characters, NSEventModifierFlagControl | more);
+    };
+
+    f.key(kUp, kArrow, kCommand);
+    f.key(kRight, kArrow);
+    control(0, @"a");
+    control(0, @"a");  // already there: stays
+    EXPECT_EQ(caret(), 0u);
+    control(14, @"e");
+    control(14, @"e");
+    EXPECT_EQ(caret(), 5u);
+    control(0, @"a", kShift);
+    ASSERT_FALSE(editor->controller().selection().isEmpty());
+    EXPECT_EQ(editor->controller().selection().ranges()[0].length(), 5u);
+
+    control(40, @"k");  // takes the selection
+    EXPECT_EQ(text(), u"\nsecond\r\nthird");
+    control(40, @"k");  // an empty line: its break
+    EXPECT_EQ(text(), u"second\r\nthird");
+    f.key(kRight, kArrow);
+    control(40, @"k");
+    EXPECT_EQ(text(), u"s\r\nthird");
+    control(40, @"k");  // both halves of the break
+    EXPECT_EQ(text(), u"sthird");
+    EXPECT_EQ(caret(), 1u);
+    control(40, @"k");
+    control(40, @"k");  // at the very end: nothing
+    EXPECT_EQ(text(), u"s");
+}
+
 TEST(MacTextKeys, ControlIsNotTheShortcutKey) {
     Fixture f;
     f.type(@"abc");

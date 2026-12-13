@@ -609,7 +609,7 @@ The Command/Option work was committed (`6f45216`) and built OK on Windows.
 Mac: build OK, all tests pass. Not verified by hand (a real drag needs a real mouse). Not done: accepting other apps'
 file promises (Photos, Mail), iOS drag and drop.
 
-## Action hotkeys on the Mac (2026-12-12), Windows build pending
+## Action hotkeys on the Mac (2026-12-12), Windows build OK
 
 Drag and drop was committed and builds on Windows.
 
@@ -618,4 +618,10 @@ The matching loop moved from the Windows pump into `RunLoop::dispatchHotkey()`; 
 and nothing matches while something modal is up. `kmCtrl` hotkeys are Command. Hotkeys need a RootView in the key
 window. `command1` builds on the Mac (`.app`). Mac: build OK, all tests pass. Not verified by hand.
 Not done: the Control-A/E/K editing keys of Mac text fields.
+
+## Control-A, E and K (2026-12-12), Windows build pending
+
+Text fields on the Mac: Control-A/E go to the paragraph's start/end (Shift extends), Control-K deletes to its end, or the
+line break when already there. In `detail::textEditKey()` (Apple) and `TextController::handleEditKey()`; Windows returns
+`None` as before. No kill buffer, so no Control-Y; Control-B/F/N/P/D/H are not mapped. Mac: build OK, all tests pass.
 

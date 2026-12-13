@@ -15,7 +15,10 @@ namespace newui {
         // A keystroke that moves or deletes by more than a character or row, as this platform spells it.
         enum class TextEditKey {
             None, WordLeft, WordRight, LineStart, LineEnd, ParagraphStart, ParagraphEnd, DocumentStart, DocumentEnd,
-            DeleteWordBackward, DeleteWordForward, DeleteToLineStart
+            // Like ParagraphStart/End, but stay put when already there.
+            ThisParagraphStart, ThisParagraphEnd,
+            // The deletions come last.
+            DeleteWordBackward, DeleteWordForward, DeleteToLineStart, DeleteToParagraphEnd
         };
         // None for every key on Windows, where TextController's own handling covers it.
         TextEditKey textEditKey(std::uint32_t VKeyCode, std::uint32_t keyMask);
