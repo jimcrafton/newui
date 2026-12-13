@@ -20,6 +20,10 @@ namespace {
     // Runs test on the loop of a running application that has one window, then closes that window (which ends the loop).
     void inApplication(const std::function<void(newui::Frame&)>& test) {
         newui::Application& app = newui::Application::instance();
+        // Windows that earlier tests closed asked a loop that wasn't running to quit. Still pending, that would end the
+        // first modal loop at once: answer it now.
+        newui::RunLoop::current().quit();
+        newui::RunLoop::current().run();
         newui::Frame frame;
         frame.setBounds(newui::Rect(100, 100, 500, 400));
         app.setFrame(&frame);

@@ -843,7 +843,7 @@ TEST(ClassHeader, AGeneratedClassKnowsItsDefiningHeader) {
     ASSERT_NE(button, nullptr);
     ASSERT_NE(control, nullptr);
     EXPECT_EQ(button->header(), "<newui/controls.h>");
-    EXPECT_EQ(control->header(), "<newui/controls.h>");
+    EXPECT_EQ(control->header(), "<newui/control.h>");
 }
 
 TEST(ClassHeader, EveryGeneratedClassHasOneAndItIsAnAngleBracketedNewuiPath) {

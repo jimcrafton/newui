@@ -635,6 +635,6 @@ line break when already there. In `detail::textEditKey()` (Apple) and `TextContr
 * Not covered: colours application code copied itself (e.g. `setBackgroundColor(colorFor(...))` on a child view); react
   to `onThemeChanged`. The accent colour is still fixed blue.
 
-Mac: build OK, ctest all pass. Not verified by eye. Running `newui_tests` as one process (not via ctest) fails two
-`MacDialog` tests, in Light and Dark, independent of the recent tests.
+Mac: build OK; `newui_tests` run directly passes in Light and Dark (two `MacDialog` tests had been failing that way
+because of a quit request left by earlier tests' windows; fixed in the test helper). Not verified by eye.
 
