@@ -1,6 +1,6 @@
 // The macOS half of RootView: one NSView (NUIRootView) per RootView, which does what RootView's WndProc does on Windows -
 // turns native input into mouseDown()/mouseMove()/keyEvent() and so on. Everything else is src/rootview.cpp.
-// TODO(macport): Option/Command caret movement, drag and drop, pen/tablet data.
+// TODO(macport): drag and drop, pen/tablet data.
 #include "newui/rootview.h"
 #include "newui/application.h"
 #include "newui/controls.h"
@@ -25,12 +25,13 @@ using newui::detail::MacAccess;
 
 namespace {
 
-    // Command and Control both report kmCtrl: the shared shortcut handling (copy, paste, undo...) is written against it.
-    // TODO(macport): a kmPrimary/kmCommand distinction, and Option/Command caret movement in text controls.
+    // Command is kmCtrl, the shortcut key shared code is written against; Control has a bit of its own.
+    // TODO(macport): the Control-A/E/K editing keys of Mac text fields.
     std::uint32_t keyMaskFrom(NSEventModifierFlags flags) {
         std::uint32_t mask = newui::kmUndefined;
         if (flags & NSEventModifierFlagShift) mask |= newui::kmShift;
-        if (flags & (NSEventModifierFlagCommand | NSEventModifierFlagControl)) mask |= newui::kmCtrl;
+        if (flags & NSEventModifierFlagCommand) mask |= newui::kmCtrl;
+        if (flags & NSEventModifierFlagControl) mask |= newui::kmMacControl;
         if (flags & NSEventModifierFlagOption) mask |= newui::kmAlt;
         return mask;
     }
@@ -183,7 +184,7 @@ namespace {
     std::uint32_t keys = keyMaskFrom(event.modifierFlags);
     if (button == newui::mbmLeftButton && (event.modifierFlags & NSEventModifierFlagControl)) {
         button = newui::mbmRightButton;
-        keys &= ~std::uint32_t(newui::kmCtrl);
+        keys &= ~std::uint32_t(newui::kmMacControl);
     }
     _buttonDown = button;
     [self unmarkText];  // a click ends a composition where it stands

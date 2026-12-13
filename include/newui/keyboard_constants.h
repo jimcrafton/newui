@@ -13,7 +13,8 @@ namespace newui {
 		kmUndefined = 0,
 		kmAlt = 1,
 		kmShift = 2,
-		kmCtrl = 4
+		kmCtrl = 4,		// the shortcut key: Ctrl on Windows, Command on Apple
+		kmMacControl = 8	// Apple's Control key; never set on Windows
 	};
 
 

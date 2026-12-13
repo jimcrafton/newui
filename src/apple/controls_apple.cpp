@@ -1,6 +1,7 @@
 // The drawing half of controls.cpp's platform hooks on Apple (see src/controls_platform.h). The native-window hooks are in
 // src/macos/controls_macos.mm and controls_ios_stub.cpp.
 #include "../controls_platform.h"
+#include "newui/keyboard_constants.h"
 #include "newui/rootview.h"
 #include "newui/uicolormanager.h"
 
@@ -69,5 +70,31 @@ namespace newui::detail {
     }
 
     void styleAsListEdit(ThemedEditStyle& style) { style.listLike = true; }
+
+    // Option moves by word and paragraph, Command to the ends of the line and the document.
+    TextEditKey textEditKey(std::uint32_t VKeyCode, std::uint32_t keyMask) {
+        const std::uint32_t modifiers = keyMask & (kmCtrl | kmAlt | kmMacControl);
+        if (modifiers == kmAlt) {
+            switch (VKeyCode) {
+                case vkLeftArrow: return TextEditKey::WordLeft;
+                case vkRightArrow: return TextEditKey::WordRight;
+                case vkUpArrow: return TextEditKey::ParagraphStart;
+                case vkDownArrow: return TextEditKey::ParagraphEnd;
+                case vkBackSpace: return TextEditKey::DeleteWordBackward;
+                case vkDelete: return TextEditKey::DeleteWordForward;
+                default: break;
+            }
+        } else if (modifiers == kmCtrl) {
+            switch (VKeyCode) {
+                case vkLeftArrow: return TextEditKey::LineStart;
+                case vkRightArrow: return TextEditKey::LineEnd;
+                case vkUpArrow: return TextEditKey::DocumentStart;
+                case vkDownArrow: return TextEditKey::DocumentEnd;
+                case vkBackSpace: return TextEditKey::DeleteToLineStart;
+                default: break;
+            }
+        }
+        return TextEditKey::None;
+    }
 
 }

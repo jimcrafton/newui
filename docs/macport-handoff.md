@@ -580,3 +580,16 @@ clusters). `controls1` is portable now and builds on the Mac. Mac: build OK, cte
 Not verified by hand: any real input method or picker (tests call the protocol directly), candidate window placement.
 
 Next: Command vs Control and Option/Command caret movement (plan 4.5), then drag and drop.
+
+## Command vs Control, Option/Command caret movement (2026-12-12), Windows build pending
+
+Text input was hand-tested (`controls1`, user) and committed (`f0e4c7a`). Decided with the user, instead of the plan's `kmPrimary`:
+`kmCtrl` means "the shortcut key" (Ctrl on Windows, Command on Apple) and the Mac's Control key has its own bit, `kmMacControl`
+(never set on Windows). Apps, saved hotkeys and demos need no change. Where shared code tests for "no modifiers", it includes it.
+`TextController` asks a new hook, `detail::textEditKey()` (`controls_platform.h`), for word/line/paragraph/document movement and
+deletion: Option and Command keys on Apple, nothing on Windows (so Ctrl+arrows there behave as before).
+Mac: build OK, ctest 774. Not verified by hand. Not done: Control-A/E/K and the other Control editing keys of Mac text fields;
+`Action` hotkeys are still not matched by the Mac run loop.
+
+Next: drag and drop.
+

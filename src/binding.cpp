@@ -838,7 +838,7 @@ namespace newui {
 
     SyncReturn Binding::handleTargetKeyDown(View& /*sender*/, std::uint32_t keyMask, int /*keyCharVal*/,
                                             int /*repeatCount*/, std::uint32_t VKeyCode) {
-        if (VKeyCode != vkReturn || (keyMask & (kmAlt | kmCtrl)) != 0 || !dirty_) {
+        if (VKeyCode != vkReturn || (keyMask & (kmAlt | kmCtrl | kmMacControl)) != 0 || !dirty_) {
             return SyncReturn::Ignored;
         }
         // Valid: written, and the key goes on to the default button. Invalid: keep the user in the field.

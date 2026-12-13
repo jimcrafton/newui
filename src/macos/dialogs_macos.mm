@@ -85,7 +85,7 @@ using newui::detail::MacAccess;
         if (event.keyCode == 53 || (command && [event.charactersIgnoringModifiers isEqualToString:@"."])) {
             std::uint32_t keys = newui::kmUndefined;
             if (!command && (event.modifierFlags & NSEventModifierFlagShift)) keys |= newui::kmShift;
-            if (!command && (event.modifierFlags & NSEventModifierFlagControl)) keys |= newui::kmCtrl;
+            if (!command && (event.modifierFlags & NSEventModifierFlagControl)) keys |= newui::kmMacControl;
             if (!command && (event.modifierFlags & NSEventModifierFlagOption)) keys |= newui::kmAlt;
             if (!newui::UIInputManager::instance().routeDialogKeyDown(_dialog->rootView(), keys, 0, 1, newui::vkEscape)) {
                 [self requestClose];

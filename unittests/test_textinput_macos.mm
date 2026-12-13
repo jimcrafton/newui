@@ -35,8 +35,8 @@ namespace {
         void compose(NSString* string) {
             [view() setMarkedText:string selectedRange:NSMakeRange(string.length, 0) replacementRange:NSMakeRange(NSNotFound, 0)];
         }
-        void key(unsigned short code, NSString* characters) {
-            [window() sendEvent:[NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:0 timestamp:0
+        void key(unsigned short code, NSString* characters, NSEventModifierFlags flags = 0) {
+            [window() sendEvent:[NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:flags timestamp:0
                                              windowNumber:window().windowNumber context:nil characters:characters
                               charactersIgnoringModifiers:characters isARepeat:NO keyCode:code]];
         }
@@ -108,3 +108,80 @@ TEST(MacTextInput, TheCaretRectangleIsOnScreenInsideTheField) {
     EXPECT_TRUE(NSPointInRect(rect.origin, f.window().frame));
     EXPECT_GT(rect.size.height, 0);
 }
+
+namespace {
+    constexpr unsigned short kLeft = 123, kRight = 124, kDown = 125, kUp = 126, kBackspace = 51, kForwardDelete = 117;
+    NSString* const kArrow = @"";  // the character is not looked at for these keys
+    constexpr NSEventModifierFlags kOption = NSEventModifierFlagOption, kCommand = NSEventModifierFlagCommand;
+    constexpr NSEventModifierFlags kShift = NSEventModifierFlagShift;
+}
+
+TEST(MacTextKeys, OptionMovesByWordAndCommandToTheLineEnds) {
+    Fixture f;
+    f.type(@"one two_2, café");
+    f.key(kLeft, kArrow, kOption);
+    EXPECT_EQ(f.caret(), 11u);
+    f.key(kLeft, kArrow, kOption);
+    EXPECT_EQ(f.caret(), 4u);
+    f.key(kRight, kArrow, kOption);
+    EXPECT_EQ(f.caret(), 9u);
+    f.key(kLeft, kArrow, kCommand);
+    EXPECT_EQ(f.caret(), 0u);
+    f.key(kRight, kArrow, kCommand);
+    EXPECT_EQ(f.caret(), 15u);
+    f.key(kLeft, kArrow, kOption | kShift);
+    ASSERT_FALSE(f.field->controller().selection().isEmpty());
+    EXPECT_EQ(f.field->controller().selection().ranges()[0].start(), 11u);
+    EXPECT_EQ(f.field->controller().selection().ranges()[0].length(), 4u);
+    EXPECT_EQ(f.text(), u"one two_2, café");  // none of it typed anything
+}
+
+TEST(MacTextKeys, OptionAndCommandDeleteByWordAndToTheLineStart) {
+    Fixture f;
+    f.type(@"one two three");
+    f.key(kBackspace, @"\x7f", kOption);
+    EXPECT_EQ(f.text(), u"one two ");
+    f.key(kLeft, kArrow, kCommand);
+    f.key(kForwardDelete, @"", kOption);
+    EXPECT_EQ(f.text(), u" two ");
+    f.key(kRight, kArrow, kCommand);
+    f.key(kBackspace, @"\x7f", kCommand);
+    EXPECT_EQ(f.text(), u"");
+
+    f.type(@"keep this");
+    f.field->controller().selectAll();
+    f.key(kBackspace, @"\x7f", kOption);
+    EXPECT_EQ(f.text(), u"");
+}
+
+TEST(MacTextKeys, ArrowsInATextControlReachParagraphsAndTheDocumentEnds) {
+    Fixture f;
+    auto* editor = new newui::TextControl();
+    f.frame.rootView().addChild(editor);
+    editor->setBounds(newui::Rect(20, 80, 300, 100));
+    f.frame.rootView().setFocusedSubView(editor);
+    editor->controller().model().insert(0, u"first\nsecond\nthird");
+    const auto caret = [&] { return editor->controller().caret().position().offset(); };
+
+    f.key(kUp, kArrow, kCommand);
+    EXPECT_EQ(caret(), 0u);
+    f.key(kDown, kArrow, kOption);
+    EXPECT_EQ(caret(), 5u);
+    f.key(kDown, kArrow, kOption);
+    EXPECT_EQ(caret(), 12u);
+    f.key(kUp, kArrow, kOption);
+    EXPECT_EQ(caret(), 6u);
+    f.key(kDown, kArrow, kCommand);
+    EXPECT_EQ(caret(), 18u);
+}
+
+TEST(MacTextKeys, ControlIsNotTheShortcutKey) {
+    Fixture f;
+    f.type(@"abc");
+    f.key(0, @"\x01", NSEventModifierFlagControl);
+    EXPECT_TRUE(f.field->controller().selection().isEmpty());
+    f.key(0, @"a", kCommand);
+    EXPECT_FALSE(f.field->controller().selection().isEmpty());
+    EXPECT_EQ(f.text(), u"abc");
+}
+

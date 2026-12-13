@@ -1026,7 +1026,7 @@ namespace newui {
 		// ordinary dispatch below, same as any other key.
 		// Ctrl+Tab always navigates, so focus can still leave a View that takes Tab.
 		bool focusedViewWantsTabKey = focusedSubView_ != nullptr && focusedSubView_->wantsTabKey()
-			&& (keyMask & kmCtrl) == 0;
+			&& (keyMask & (kmCtrl | kmMacControl)) == 0;
 		if (VKeyCode == vkTab && !focusedViewWantsTabKey) {
 			if (eventType == keKeyDown) {
 				UIInputManager::instance().moveFocus(*this,

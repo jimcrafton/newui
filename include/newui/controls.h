@@ -22,6 +22,9 @@
 #include <blend2d/blend2d.h>
 
 namespace newui {
+    namespace detail {
+        enum class TextEditKey;  // controls_platform.h
+    }
 
 
 
@@ -1743,6 +1746,12 @@ namespace newui {
         // state goes through this instead of calling selection_.clear()
         // directly.
         void clearSelection();
+
+        // The start (backward) or end (forward) of the next word from `from`, for word-wise movement.
+        std::size_t wordBoundary(std::size_t from, bool forward);
+
+        // Carries out a platform's word/line/document editing keystroke.
+        void handleEditKey(detail::TextEditKey edit, bool extend);
 
         // handleMouseDblClick()'s own behavior - selects the word under
         // localPt (a contiguous run of alnum/underscore characters), or

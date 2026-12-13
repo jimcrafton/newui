@@ -12,6 +12,14 @@ namespace newui {
 
     namespace detail {
 
+        // A keystroke that moves or deletes by more than a character or row, as this platform spells it.
+        enum class TextEditKey {
+            None, WordLeft, WordRight, LineStart, LineEnd, ParagraphStart, ParagraphEnd, DocumentStart, DocumentEnd,
+            DeleteWordBackward, DeleteWordForward, DeleteToLineStart
+        };
+        // None for every key on Windows, where TextController's own handling covers it.
+        TextEditKey textEditKey(std::uint32_t VKeyCode, std::uint32_t keyMask);
+
         // The system's multi-click window: its time, and how far (each way, in pixels) a click may stray from the last.
         unsigned doubleClickMilliseconds();
         float doubleClickSlopX();

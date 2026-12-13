@@ -103,4 +103,6 @@ namespace newui::detail {
 
     void styleAsListEdit(ThemedEditStyle&) {}
 
+    TextEditKey textEditKey(std::uint32_t, std::uint32_t) { return TextEditKey::None; }
+
 }

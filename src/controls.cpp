@@ -3069,6 +3069,80 @@ namespace newui {
         }
     }
 
+    std::size_t TextController::wordBoundary(std::size_t from, bool forward) {
+        const text::TextStorage& chars = model().storage();
+        // A password has no words to step over.
+        if (traits_.isSecureTextEntry()) {
+            return forward ? chars.length() : 0;
+        }
+        std::size_t at = from;
+        if (forward) {
+            while (at < chars.length() && !isTextEditingWordChar(chars.at(at))) ++at;
+            while (at < chars.length() && isTextEditingWordChar(chars.at(at))) ++at;
+        } else {
+            while (at > 0 && !isTextEditingWordChar(chars.at(at - 1))) --at;
+            while (at > 0 && isTextEditingWordChar(chars.at(at - 1))) --at;
+        }
+        return at;
+    }
+
+    void TextController::handleEditKey(detail::TextEditKey edit, bool extend) {
+        using detail::TextEditKey;
+        const std::u16string& chars = model().text();
+        const std::size_t length = chars.size();
+        const std::size_t at = caret_.position().isValid() ? caret_.position().offset() : 0;
+
+        const auto lineStart = [&] {
+            const text::TextRange line = layoutEngine_.lineRange(caret_.position());
+            return line.isValid() ? line.start() : 0;
+        };
+
+        std::size_t target = at;
+        switch (edit) {
+            case TextEditKey::WordLeft:
+            case TextEditKey::DeleteWordBackward: target = wordBoundary(at, false); break;
+            case TextEditKey::WordRight:
+            case TextEditKey::DeleteWordForward: target = wordBoundary(at, true); break;
+            case TextEditKey::LineStart:
+            case TextEditKey::DeleteToLineStart: target = lineStart(); break;
+            case TextEditKey::LineEnd: {
+                const text::TextRange line = layoutEngine_.lineRange(caret_.position());
+                target = line.isValid() ? line.end() : length;
+                break;
+            }
+            // Already at the paragraph's edge: on to the next one's.
+            case TextEditKey::ParagraphStart:
+                target = at > 0 ? at - 1 : 0;
+                while (target > 0 && chars[target - 1] != u'\n') --target;
+                break;
+            case TextEditKey::ParagraphEnd:
+                target = at < length ? at + 1 : length;
+                while (target < length && chars[target] != u'\n') ++target;
+                break;
+            case TextEditKey::DocumentStart: target = 0; break;
+            case TextEditKey::DocumentEnd: target = length; break;
+            case TextEditKey::None: return;
+        }
+
+        if (edit < TextEditKey::DeleteWordBackward) {
+            moveCaret(target, extend);
+            return;
+        }
+
+        // A deletion takes the selection if there is one.
+        text::TextRange range(std::min(at, target), std::max(at, target) - std::min(at, target));
+        if (!selection_.isEmpty()) {
+            range = selection_.ranges()[0];
+            clearSelection();
+        }
+        if (range.length() > 0) {
+            model().remove(range);
+            if (model().length() != length) {   // a read-only field refuses
+                caret_.setPosition(text::TextPosition(range.start()));
+            }
+        }
+    }
+
     void TextController::selectWordAt(const Point& localPt) {
         text::TextPosition hitPos = layoutEngine_.hitTestPoint(toLayoutSpace(localPt));
         if (!hitPos.isValid()) {
@@ -3259,6 +3333,12 @@ namespace newui {
         // (controls.h).
         bool extend = (keyMask & kmShift) != 0;
 
+        const detail::TextEditKey edit = detail::textEditKey(VKeyCode, keyMask);
+        if (edit != detail::TextEditKey::None) {
+            handleEditKey(edit, extend);
+            return SyncReturn::Handled;
+        }
+
         switch (VKeyCode) {
             case vkBackSpace: {
                 if (!selection_.isEmpty()) {
@@ -3275,7 +3355,7 @@ namespace newui {
                 return SyncReturn::Handled;
             }
             case vkDelete: {
-                if ((keyMask & (kmShift | kmCtrl | kmAlt)) == kmShift && !selection_.isEmpty()) {
+                if ((keyMask & (kmShift | kmCtrl | kmAlt | kmMacControl)) == kmShift && !selection_.isEmpty()) {
                     return cut() ? SyncReturn::Handled : SyncReturn::Ignored;   // Shift+Delete
                 }
                 if (!selection_.isEmpty()) {
@@ -3325,7 +3405,7 @@ namespace newui {
             case vkLetterY: {
                 // Ctrl+Z undo, Ctrl+Shift+Z / Ctrl+Y redo. Left alone (Ignored) when there's nothing
                 // to do, so a caller above can still act on the key.
-                if ((keyMask & kmCtrl) == 0 || (keyMask & kmAlt) != 0) {
+                if ((keyMask & kmCtrl) == 0 || (keyMask & (kmAlt | kmMacControl)) != 0) {
                     return SyncReturn::Ignored;
                 }
                 const bool redoing = VKeyCode == vkLetterY || (keyMask & kmShift) != 0;
@@ -3336,7 +3416,7 @@ namespace newui {
             case vkLetterX:
             case vkLetterV: {
                 // Ctrl alone (Ctrl+Shift+letter and Ctrl+Alt+letter are someone else's).
-                if ((keyMask & (kmShift | kmCtrl | kmAlt)) != kmCtrl) {
+                if ((keyMask & (kmShift | kmCtrl | kmAlt | kmMacControl)) != kmCtrl) {
                     return SyncReturn::Ignored;
                 }
                 if (VKeyCode == vkLetterA) {
@@ -3348,7 +3428,7 @@ namespace newui {
             }
             case vkInsert: {
                 // Ctrl+Insert / Shift+Insert are copy / paste; plain Insert toggles overwrite.
-                const std::uint32_t modifiers = keyMask & (kmShift | kmCtrl | kmAlt);
+                const std::uint32_t modifiers = keyMask & (kmShift | kmCtrl | kmAlt | kmMacControl);
                 if (modifiers == kmCtrl) {
                     return copy() ? SyncReturn::Handled : SyncReturn::Ignored;
                 }

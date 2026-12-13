@@ -200,7 +200,7 @@ namespace newui {
     }
 
     bool UIInputManager::routeDialogKeyDown(RootView& root, std::uint32_t keyMask, int keyCharVal, int repeatCount, std::uint32_t VKeyCode) const {
-        if ((keyMask & (kmAlt | kmCtrl)) != 0) {
+        if ((keyMask & (kmAlt | kmCtrl | kmMacControl)) != 0) {
             return false;
         }
         const bool isReturn = VKeyCode == vkReturn;
