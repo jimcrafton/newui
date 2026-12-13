@@ -107,6 +107,37 @@ TEST_F(HotkeyTest, aRegisteredHotkeyRunsItsActionAndTheKeyIsUsed) {
     EXPECT_EQ(performed.size(), 1u);
 }
 
+TEST_F(HotkeyTest, aClaimedKeySkipsTheHotkeysAndGoesOnToTheViews) {
+    addGlobal(newui::vkLetterB);
+    bool claim = true;
+    std::vector<std::uint32_t> asked;
+    newui::ScopedConnection claiming = input.keyClaimed.add([&](newui::UIInputManager&, const newui::View*, std::uint32_t, std::uint32_t vk, bool& claimed) {
+        asked.push_back(vk);
+        claimed = claim;
+        return newui::SyncReturn(newui::SyncReturn::Handled);
+    });
+    EXPECT_FALSE(route(0, key(newui::vkLetterB))) << "claimed: not used here, so the window gets it";
+    EXPECT_TRUE(performed.empty());
+    claim = false;
+    EXPECT_TRUE(route(0, key(newui::vkLetterB)));
+    EXPECT_EQ(performed, std::vector<int>{0});
+    EXPECT_EQ(asked, (std::vector<std::uint32_t>{key(newui::vkLetterB), key(newui::vkLetterB)}));
+}
+
+TEST_F(HotkeyTest, theSecondKeyOfASequenceIsNeverOfferedForAClaim) {
+    add(newui::ActionBinding{newui::ActionContext::global(), newui::vkLetterK, newui::kmCtrl, newui::vkLetterB, 0});
+    bool askedForB = false;
+    newui::ScopedConnection claiming = input.keyClaimed.add([&](newui::UIInputManager&, const newui::View*, std::uint32_t, std::uint32_t vk, bool& claimed) {
+        askedForB = askedForB || vk == key(newui::vkLetterB);
+        claimed = vk == key(newui::vkLetterB);
+        return newui::SyncReturn(newui::SyncReturn::Handled);
+    });
+    EXPECT_TRUE(route(newui::kmCtrl, key(newui::vkLetterK)));
+    EXPECT_TRUE(route(0, key(newui::vkLetterB)));
+    EXPECT_FALSE(askedForB);
+    EXPECT_EQ(performed, std::vector<int>{0});
+}
+
 TEST_F(HotkeyTest, registeringTwiceRunsOnceAndAnUnregisteredActionNoLongerRuns) {
     newui::Action& action = addGlobal(newui::vkF9);
     input.registerAction(&action);

@@ -299,10 +299,16 @@ namespace newui {
         // The first key of a key sequence was taken (waiting true, with that key and its mask), or the wait for the
         // second key ended (waiting false); an app shows "Ctrl+K, ..." while it waits.
         Delegate<UIInputManager, bool, std::uint32_t, std::uint32_t> onWaitingForSecondKey;
+        // Asked on every key-down before the bindings are matched (not while a key sequence waits for its second key),
+        // with the view the key was sent to, its mask and its key. A listener that sets claimed to true keeps the key from
+        // the hotkeys: routeHotkeyDown returns false and the key goes on to the views as an ordinary key. A listener
+        // answers (returns Handled) only for its own window (inWindowOf). Called with syncCallFirst.
+        Delegate<UIInputManager, const View*, std::uint32_t, std::uint32_t, bool&> keyClaimed;
 
         // One key-down sent to target (the root view of the window that got it; null for none; keyMask: kmShift/kmCtrl/
-        // kmAlt). Runs the Action bound to it in the active contexts, starts a key sequence, or ends the wait for a second
-        // key; true when the key was used and must go no further. While waiting, every key but a lone modifier ends the
+        // kmAlt). A key claimed through keyClaimed is not matched and false is returned. Otherwise runs the Action bound
+        // to it in the active contexts, starts a key sequence, or ends the wait for a second key; true when the key was
+        // used and must go no further. While waiting, every key but a lone modifier ends the
         // wait and is used, whether or not it completed a sequence (so Escape cancels); a key sent to another top-level
         // window ends the wait and is then routed as usual. A key combination binding that matches wins over a key
         // sequence that starts with it.

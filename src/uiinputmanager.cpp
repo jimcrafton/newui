@@ -176,6 +176,13 @@ namespace newui {
     }
 
     bool UIInputManager::routeHotkeyDown(const View* target, std::uint32_t keyMask, std::uint32_t VKeyCode) {
+        if (!waitingForSecondKey()) {
+            bool claimed = false;
+            keyClaimed.syncCallFirst(*this, target, keyMask, VKeyCode, claimed);
+            if (claimed) {
+                return false;
+            }
+        }
         std::vector<ActionContext> active;
         activeContexts.syncCallFirst(*this, target, active);
         const bool modifierOnly = VKeyCode == vkCtrl || VKeyCode == vkShift || VKeyCode == vkAlt;
