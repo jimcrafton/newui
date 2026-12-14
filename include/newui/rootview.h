@@ -1,6 +1,8 @@
 #pragma once
 
+#include <cstdint>
 #include <memory>
+#include <string>
 #include <vector>
 
 #include <blend2d/blend2d.h>
@@ -52,6 +54,17 @@ namespace newui {
     // to anything but "0" (read once).
     bool defaultVerifyRepaint();
     void setDefaultVerifyRepaint(bool verify);
+
+    // Whether a newly constructed RootView checks its GPU frames (PresentBackend::D3D12): whatever
+    // setDefaultVerifyGpu() last set, otherwise true if the NEWUI_VERIFY_GPU environment variable is set to anything
+    // but "0" (read once). See RootView::gpuVerifyMismatches(). A debug aid: every repaint also renders the whole
+    // tree on the CPU and reads the GPU frame back.
+    bool defaultVerifyGpu();
+    void setDefaultVerifyGpu(bool verify);
+
+    // NEWUI_VERIFY_GPU when it's neither "0" nor "1": a folder each RootView writes its worst checked frame to so far,
+    // as <name>-cpu.png, <name>-gpu.png and <name>-diff.png (the difference, 8x amplified). Empty otherwise.
+    const std::string& verifyGpuFolder();
 
     // Heap-only, like View - see View's class comment. Construct with
     // new RootView(...), not on the stack - see Frame::rootView_ for
@@ -226,6 +239,11 @@ namespace newui {
         // the View tree each time) - draw from onRedrawNeeded, or a View's
         // paint(), for anything that has to persist. Call invalidate() after
         // drawing to it to put the result on the screen now.
+        //
+        // Under D3D12 (PresentBackend::D3D12) the pixels live on the GPU and
+        // this is a read-only snapshot, read back on every call (slow, it
+        // waits for the GPU): fine for screenshots, but drawing into it
+        // shows nothing.
         BLImage& getImageBuffer() {
             return surface_->image();
         }
@@ -249,6 +267,37 @@ namespace newui {
         //@reflect ignore=true
         std::size_t repaintVerifyMismatches() const {
             return verifyMismatches_;
+        }
+
+        // The GPU frame check (PresentBackend::D3D12 only; on when defaultVerifyGpu() was, or for a pruned repaint
+        // when NEWUI_VERIFY_REPAINT is on, which it replaces there). After each repaint the whole tree is rendered on
+        // the CPU and compared with the GPU frame read back; both sides draw curves at flatten tolerance 0.01 then,
+        // or the two flatteners alone would differ by up to ~20 levels on curve edges. A frame with any pixel more
+        // than kGpuVerifyTolerance levels off is reported (stderr and the debugger's output) and counted here, and
+        // under NEWUI_VERIFY_REPAINT also in repaintVerifyMismatches(). Every checked frame's numbers go to the
+        // debugger's output.
+        static constexpr int kGpuVerifyTolerance = 8;
+        //@reflect ignore=true
+        std::size_t gpuVerifyMismatches() const {
+            return gpuVerifyMismatches_;
+        }
+        //@reflect ignore=true
+        std::size_t gpuVerifiedFrames() const {
+            return gpuVerifiedFrames_;
+        }
+        // The largest per-channel difference of the last checked frame.
+        //@reflect ignore=true
+        int lastGpuVerifyMaxDiff() const {
+            return lastGpuVerifyMaxDiff_;
+        }
+
+        // BLContextErrorFlags of the draws that failed during the last repaint (BLContext::accumulated_error_flags(),
+        // read before the context ends). On D3D12 a refused draw (BL_ERROR_NOT_IMPLEMENTED, say) shows up here,
+        // and with the GPU check on it is reported too; the CPU context only reports failures of asynchronous
+        // rendering this way.
+        //@reflect ignore=true
+        std::uint32_t lastPaintErrorFlags() const {
+            return lastPaintErrorFlags_;
         }
 
         // Shows a region of the buffer's *current* contents on the screen -
@@ -517,6 +566,7 @@ namespace newui {
         // Protected for the same reason: a test flips these per instance.
         void setRepaintMode(RepaintMode mode);
         void setVerifyRepaint(bool verify);
+        void setVerifyGpu(bool verify);
 
         // Replaces this RootView's PresentSurface with a fresh one of the
         // given kind, overriding defaultPresentBackend() for this instance
@@ -567,11 +617,30 @@ namespace newui {
         RepaintMode repaintMode_ = defaultRepaintMode();
         bool verifyRepaint_ = defaultVerifyRepaint();
         std::size_t verifyMismatches_ = 0;
+        bool verifyGpu_ = defaultVerifyGpu();
+        std::size_t gpuVerifyMismatches_ = 0;
+        std::size_t gpuVerifiedFrames_ = 0;
+        int lastGpuVerifyMaxDiff_ = 0;
+        int worstGpuVerifyMaxDiff_ = -1;  // of the frames written to verifyGpuFolder() so far
+        std::uint32_t lastPaintErrorFlags_ = 0;
 
         // Paints this RootView's tree into image, on top of whatever's already there: the background, the
         // children (those overlapping `region` - View::paintChildren() culls the rest), then the overlay.
         // With `clip`, every draw is confined to `region`, so nothing outside it is modified.
-        void paintTree(BLImage& image, const newui::Rect& region, bool clip);
+        // Returns the context's accumulated error flags (BLContextErrorFlags), read before it ends.
+        std::uint32_t paintTree(BLImage& image, const newui::Rect& region, bool clip);
+
+        // The same into `ctx`, which the caller began on any target (PresentSurface::beginContext() for the
+        // surface - a GPU target under D3D12). Ends `ctx`. With `blankFirst`, clears (inside the clip) before
+        // painting, so repaint() needs no separate blank context (see repaint()).
+        std::uint32_t paintTree(BLContext& ctx, const newui::Rect& region, bool clip, bool blankFirst = false);
+
+        // Schedules a full repaint when the surface reports it lost its pixels (PresentSurface::takeContentLost()).
+        void repaintIfContentLost();
+
+        // The GPU frame check (see gpuVerifyMismatches()): renders the whole tree on the CPU and compares it with
+        // the GPU frame. `countAsPruneMismatch` also counts a mismatch in repaintVerifyMismatches().
+        void verifyGpuFrame(const newui::Rect& region, bool countAsPruneMismatch);
 
         // Renders a full frame into a scratch buffer and compares it with what the pruned repaint of `region`
         // just left in the surface's buffer, reporting (and counting) any difference.

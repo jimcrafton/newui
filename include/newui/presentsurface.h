@@ -18,10 +18,16 @@ namespace newui {
     // separate "auto" mode: it would behave identically. What a RootView
     // ended up with is PresentSurface::backend() / RootView::presentBackend().
     //
+    // D3D12 renders on the GPU through Blend2D's Direct3D 12 backend and presents from there
+    // (D3D12PresentSurface). It's only for a Frame's RootView (others get Dxgi), and only exists when newui
+    // was built against a Blend2D with that backend (NEWUI_HAS_D3D12); without it, D3D12 means Dxgi. It falls
+    // back to Dxgi (and that to GDI) on its own, like Dxgi does.
+    //
     // @reflect ignore=true
     enum class PresentBackend {
         Gdi,
-        Dxgi
+        Dxgi,
+        D3D12
     };
 
     // The one place a RootView's "CPU-rendered pixels -> the screen" step
@@ -70,8 +76,70 @@ namespace newui {
 
         virtual bool isValid() const = 0;
 
-        // The Blend2D render target. Empty when !isValid().
+        // The Blend2D render target. Empty when !isValid(). For a surface that renders on the GPU
+        // (rendersOnGpu()) this is a read-only snapshot, read back from the GPU on every call - slow, and
+        // drawing into it shows nothing; draw through beginContext() instead.
         virtual BLImage& image() = 0;
+
+        // Size of the render target, without reading anything back. (0, 0) when !isValid().
+        virtual BLSizeI size() {
+            return image().size();
+        }
+
+        // Begins `ctx` on the render target - the image for CPU surfaces, the GPU target otherwise. What
+        // RootView paints through; the caller end()s the context.
+        virtual BLResult beginContext(BLContext& ctx) {
+            return ctx.begin(image());
+        }
+
+        // True while the pixels live on the GPU (image() is then a snapshot).
+        virtual bool rendersOnGpu() const {
+            return false;
+        }
+
+        // Profiling only (NEWUI_PROFILE_REPAINT): returns once the GPU has finished everything this surface
+        // submitted, so a measured frame includes the GPU's share. Nothing to wait for on the CPU surfaces.
+        virtual void waitForGpu() {}
+
+        // Profiling only (NEWUI_PROFILE_REPAINT): what the GPU did since the previous call, from Blend2D's D3D12
+        // debug profile. False when this surface has nothing to report (the CPU surfaces); the first call on a GPU
+        // surface turns profiling on and reports nothing either.
+        struct GpuFrameStats {
+            unsigned long long draws = 0;
+            unsigned long long batches = 0;
+            unsigned long long uploadBytes = 0;      // everything taken from the upload ring
+            unsigned long long imageHits = 0;        // image draws found in the image cache
+            unsigned long long imageMisses = 0;      // image draws that uploaded their pixels
+            unsigned long long glyphHits = 0;
+            unsigned long long glyphMisses = 0;
+            unsigned long long groups = 0;           // groups of merged draws
+            unsigned long long outOfMemorySubmits = 0;
+            double gpuBatchMs = 0.0;
+            double gpuFlattenMs = 0.0;
+            double gpuBinMs = 0.0;
+            double gpuRasterMs = 0.0;
+            // The bin time's steps, and the sizes of the passes (see Blend2D's d3d12profile_p.h).
+            double gpuBinCountMs = 0.0;
+            double gpuBinScanMs = 0.0;
+            double gpuBinFillMs = 0.0;
+            unsigned long long segmentsReserved = 0;
+            unsigned long long segmentsUsed = 0;
+            unsigned long long entriesReserved = 0;
+            unsigned long long entriesUsed = 0;
+            unsigned long long drawTiles = 0;
+            unsigned long long fineTiles = 0;
+            unsigned long long segmentThreads = 0;
+        };
+        virtual bool takeGpuFrameStats(GpuFrameStats& out) {
+            (void)out;
+            return false;
+        }
+
+        // True once after the surface lost its pixels on its own (a GPU device that was lost and rebuilt, a
+        // fallback to another backend) - the RootView must repaint everything. CPU surfaces never do.
+        virtual bool takeContentLost() {
+            return false;
+        }
 
         // Called once repaint() has finished writing `dirty` (root-local,
         // pixel-snapped) into image() - hands that region to the screen,

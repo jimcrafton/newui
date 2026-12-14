@@ -5,6 +5,9 @@
 
 #include "newui/dxgipresentsurface.h"
 #include "newui/gdipresentsurface.h"
+#if defined(NEWUI_HAS_D3D12)
+#include "newui/d3d12presentsurface.h"
+#endif
 
 namespace {
 
@@ -38,6 +41,10 @@ namespace newui {
 			out = PresentBackend::Dxgi;
 			return true;
 		}
+		if (lower == "d3d12") {
+			out = PresentBackend::D3D12;
+			return true;
+		}
 		return false;
 	}
 
@@ -55,7 +62,13 @@ namespace newui {
 	}
 
 	std::unique_ptr<PresentSurface> createPresentSurface(PresentBackend backend) {
-		if (backend == PresentBackend::Dxgi) {
+#if defined(NEWUI_HAS_D3D12)
+		if (backend == PresentBackend::D3D12) {
+			return std::make_unique<D3D12PresentSurface>();
+		}
+#endif
+		// Without Blend2D's D3D12 backend, D3D12 is the next best GPU presentation path.
+		if (backend == PresentBackend::Dxgi || backend == PresentBackend::D3D12) {
 			return std::make_unique<DxgiPresentSurface>();
 		}
 		return std::make_unique<GdiPresentSurface>();

@@ -42,10 +42,31 @@ add_custom_target(newui_version ALL
 # 0bd5787b54b575ed94bf32ac452153b34385c514); Blend2D's own CMakeLists.txt
 # add_subdirectory()s whatever ASMJIT_DIR points to.
 
-set(BLEND2D_STATIC ON CACHE BOOL "" FORCE)
-set(ASMJIT_DIR ${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/asmjit CACHE PATH "" FORCE)
+#
+# NEWUI_BLEND2D_DIR can point at another Blend2D source tree instead: one with
+# the experimental Direct3D 12 backend (blend2d/d3d12/) turns it on
+# (BL_BUILD_OPT_GPU_D3D12, which needs dxc.exe from the Windows SDK) and
+# defines NEWUI_HAS_D3D12, which adds D3D12PresentSurface
+# (NEWUI_PRESENT=d3d12 - see presentsurface.h). Such a tree brings its own
+# asmjit when it has one in 3rdparty/asmjit. Left at the default, nothing
+# changes.
+set(NEWUI_BLEND2D_DIR ${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/blend2d CACHE PATH "Blend2D source tree to build against")
 
-add_subdirectory(3rdparty/blend2d)
+set(NEWUI_HAS_D3D12 OFF)
+if(EXISTS ${NEWUI_BLEND2D_DIR}/blend2d/d3d12)
+    set(NEWUI_HAS_D3D12 ON)
+endif()
+
+set(BLEND2D_STATIC ON CACHE BOOL "" FORCE)
+if(NEWUI_HAS_D3D12 AND EXISTS ${NEWUI_BLEND2D_DIR}/3rdparty/asmjit)
+    set(ASMJIT_DIR ${NEWUI_BLEND2D_DIR}/3rdparty/asmjit CACHE PATH "" FORCE)
+else()
+    set(ASMJIT_DIR ${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/asmjit CACHE PATH "" FORCE)
+endif()
+set(BL_BUILD_OPT_GPU_D3D12 ${NEWUI_HAS_D3D12} CACHE BOOL "" FORCE)
+message(STATUS "newui: Blend2D from ${NEWUI_BLEND2D_DIR} (D3D12 backend: ${NEWUI_HAS_D3D12})")
+
+add_subdirectory(${NEWUI_BLEND2D_DIR} ${CMAKE_CURRENT_BINARY_DIR}/3rdparty/blend2d)
 
 # zlib - Dependency
 # =================
@@ -216,6 +237,17 @@ target_include_directories(newui PRIVATE
 # Shlwapi: SHCreateMemStream, used by VirtualFileDataObject (dragndrop.cpp)
 # to hand Explorer an in-memory CFSTR_FILECONTENTS IStream per virtual file.
 target_link_libraries(newui PUBLIC blend2d::blend2d Comctl32.lib Uxtheme.lib Ole32.lib Uuid.lib Shell32.lib Advapi32.lib Dwmapi.lib Shlwapi.lib d3d11.lib dxgi.lib dxguid.lib)
+
+# D3D12PresentSurface - only against a Blend2D with the Direct3D 12 backend (see NEWUI_BLEND2D_DIR above).
+if(NEWUI_HAS_D3D12)
+    target_sources(newui PRIVATE "include/newui/d3d12presentsurface.h" "src/d3d12presentsurface.cpp")
+    target_compile_definitions(newui PUBLIC NEWUI_HAS_D3D12=1)
+    target_link_libraries(newui PUBLIC d3d12.lib)
+    # That Blend2D (0.21.3 upstream, unlike the vendored 0.21.2) requires C++20 of everything that links it, and
+    # MSVC's C++20 mode implies strict conformance (/permissive-), which newui's headers were never written for
+    # (two-phase lookup in delegate.h/reflection.h templates). Relaxed again for newui and its users.
+    target_compile_options(newui PUBLIC /permissive)
+endif()
 
 # Precompiled header
 # ===================

@@ -334,6 +334,25 @@ namespace newui {
 		fallBackToGdi(std::string(isDeviceLoss(hr) ? "device lost repeatedly" : "Present failed") + ", hr=" + hex);
 	}
 
+	void DxgiPresentSurface::waitForGpu() {
+		if (!gpu_ || !gpu_->device || !gpu_->context) {
+			return;
+		}
+		// An event query completes once the GPU has done everything submitted before it (the upload and the
+		// copy present() queued). Profiling only, so a spin is fine.
+		D3D11_QUERY_DESC desc = {};
+		desc.Query = D3D11_QUERY_EVENT;
+		ComPtr<ID3D11Query> query;
+		if (FAILED(gpu_->device->CreateQuery(&desc, &query))) {
+			return;
+		}
+		gpu_->context->End(query.Get());
+		BOOL done = FALSE;
+		while (gpu_->context->GetData(query.Get(), &done, sizeof(done), 0) == S_FALSE) {
+			::SwitchToThread();
+		}
+	}
+
 	void DxgiPresentSurface::paint(HDC hdc, const newui::Rect& paintRect) {
 		if (gdi_) {
 			gdi_->setWindow(window());

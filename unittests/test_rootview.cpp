@@ -47,6 +47,7 @@ public:
     using newui::RootView::repaintNow;
     using newui::RootView::setRepaintMode;
     using newui::RootView::setVerifyRepaint;
+    using newui::RootView::setVerifyGpu;
 };
 
 // Delegate::FunctionPtr is a plain function pointer (no capturing lambdas),
@@ -2817,6 +2818,7 @@ struct BenchTree {
     double smallRepaintMs(newui::RepaintMode mode, int iterations) {
         root->setRepaintMode(mode);
         root->setVerifyRepaint(false);
+        root->setVerifyGpu(false);  // NEWUI_VERIFY_GPU would render every frame twice
         const auto start = std::chrono::steady_clock::now();
         for (int i = 0; i < iterations; ++i) {
             root->markDirty(root, newui::Rect(10, 10, 60, 18));
@@ -3027,10 +3029,11 @@ struct PruneFixture {
     TestableRootView* root = new TestableRootView(nullptr, newui::Rect(0, 0, 10, 10), "prune");
 
     PruneFixture() {
-        // Independent of NEWUI_REPAINT / NEWUI_VERIFY_REPAINT in the environment: verification renders a full
-        // frame after each pruned repaint, which would inflate the paint counts these tests read.
+        // Independent of NEWUI_REPAINT / NEWUI_VERIFY_REPAINT / NEWUI_VERIFY_GPU in the environment: verification
+        // renders a full frame after each pruned repaint, which would inflate the paint counts these tests read.
         root->setRepaintMode(newui::RepaintMode::Dirty);
         root->setVerifyRepaint(false);
+        root->setVerifyGpu(false);
     }
 
     ~PruneFixture() {
@@ -3150,6 +3153,11 @@ TEST(RootViewPruning, AnOnRedrawNeededListenerForcesAFullRepaint) {
 
 TEST(RootViewPruning, PixelsOutsideTheDirtyRegionAreNeverTouchedNotEvenByFocusRingsOrShadows) {
     PruneFixture f;
+    if (f.root->presentBackend() == newui::PresentBackend::D3D12) {
+        // The sentinel below is written into getImageBuffer(), which is a read-only snapshot of a GPU target.
+        // The GPU frame check (test_d3d12presentsurface.cpp) covers pruning there instead.
+        GTEST_SKIP() << "writes into the buffer, which a D3D12 RootView only has a snapshot of";
+    }
     auto* raised = addCounter(*f.root, newui::Rect(90, 30, 40, 40), 16.0f);  // drop shadow reaches far past its bounds
     auto* focused = addCounter(*f.root, newui::Rect(55, 60, 30, 20));        // focus ring draws outside its bounds
     auto* label = new newui::Label();

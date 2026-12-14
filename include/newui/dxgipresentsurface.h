@@ -51,6 +51,7 @@ namespace newui {
         BLImage& image() override;
         void present(const newui::Rect& dirty) override;
         void paint(HDC hdc, const newui::Rect& paintRect) override;
+        void waitForGpu() override;
 
         // Why this surface gave up on DXGI - empty while it hasn't. (Also sent to the debugger's output
         // window when it happens.)

@@ -113,7 +113,7 @@ namespace {
                 return;
             }
             *lastReported = now;
-            const char* name = now == newui::PresentBackend::Dxgi ? "DXGI" : "GDI";
+            const char* name = now == newui::PresentBackend::D3D12 ? "D3D12" : now == newui::PresentBackend::Dxgi ? "DXGI" : "GDI";
             std::printf("crossthread1: hosted RootView presenting via %s (worker thread %lu)\n", name, ::GetCurrentThreadId());
             std::fflush(stdout);
             label->setText(std::string("Worker thread, presenting via ") + name);

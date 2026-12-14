@@ -73,5 +73,10 @@ add_executable(newui_tests
 
 target_link_libraries(newui_tests PRIVATE newui newui_automation GTest::gtest_main Threads::Threads)
 
+# Only against a Blend2D with the Direct3D 12 backend (NEWUI_BLEND2D_DIR, root CMakeLists.txt).
+if(NEWUI_HAS_D3D12)
+    target_sources(newui_tests PRIVATE test_d3d12presentsurface.cpp)
+endif()
+
 include(GoogleTest)
 gtest_discover_tests(newui_tests)

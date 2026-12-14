@@ -12,8 +12,11 @@
 #include "newui/viewstyle.h"
 #include "newui/reflection.h"
 
+#include <share.h>
+
 #include <atomic>
 #include <cctype>
+#include <chrono>
 #include <cstdio>
 #include <cmath>
 #include <cstring>
@@ -90,6 +93,76 @@ namespace {
 		return length > 0 && !(length == 1 && buffer[0] == '0');
 	}
 
+	// -1 = not overridden (setDefaultVerifyGpu()), 0 / 1 otherwise.
+	std::atomic<int> g_verifyGpuOverride{ -1 };
+
+	// NEWUI_VERIFY_GPU: unset or "0" = off, "1" = on, anything else = on, and it's the folder the worst frames go to.
+	struct GpuVerifySetting {
+		bool on = false;
+		std::string folder;
+	};
+
+	GpuVerifySetting readEnvironmentVerifyGpu() {
+		GpuVerifySetting setting;
+		char buffer[MAX_PATH] = {};
+		const DWORD length = ::GetEnvironmentVariableA("NEWUI_VERIFY_GPU", buffer, DWORD(sizeof(buffer)));
+		if (length == 0 || length >= sizeof(buffer) || (length == 1 && buffer[0] == '0')) {
+			return setting;
+		}
+		setting.on = true;
+		if (!(length == 1 && buffer[0] == '1')) {
+			setting.folder = buffer;
+		}
+		return setting;
+	}
+
+	const GpuVerifySetting& environmentVerifyGpu() {
+		static const GpuVerifySetting fromEnvironment = readEnvironmentVerifyGpu();
+		return fromEnvironment;
+	}
+
+	// NEWUI_PROFILE_REPAINT=<file>: every repaint of every RootView appends one CSV line to that file (see
+	// RootView::repaint()). Opened once, kept open for the life of the process; nullptr when unset or unwritable.
+	std::FILE* profileRepaintFile() {
+		static std::FILE* const file = []() -> std::FILE* {
+			char path[MAX_PATH] = {};
+			const DWORD length = ::GetEnvironmentVariableA("NEWUI_PROFILE_REPAINT", path, DWORD(sizeof(path)));
+			if (length == 0 || length >= sizeof(path)) {
+				return nullptr;
+			}
+			// Shared, so the file can be read while the app runs.
+			std::FILE* const opened = ::_fsopen(path, "a", _SH_DENYNO);
+			if (opened == nullptr) {
+				return nullptr;
+			}
+			std::fseek(opened, 0, SEEK_END);
+			if (std::ftell(opened) == 0) {
+				std::fputs("root,backend,pid,full,region_w,region_h,paint_ms,present_ms,gpu_wait_ms,total_ms,"
+					"draws,batches,upload_kb,image_hits,image_misses,glyph_hits,glyph_misses,groups,oom_submits,"
+					"gpu_batch_ms,gpu_flatten_ms,gpu_bin_ms,gpu_raster_ms,gpu_bin_count_ms,gpu_bin_scan_ms,gpu_bin_fill_ms,"
+					"segments_reserved,segments_used,entries_reserved,entries_used,draw_tiles,fine_tiles,segment_threads\n", opened);
+			}
+			return opened;
+		}();
+		return file;
+	}
+
+	const char* profileBackendName(newui::PresentBackend backend) {
+		switch (backend) {
+		case newui::PresentBackend::Gdi:
+			return "gdi";
+		case newui::PresentBackend::Dxgi:
+			return "dxgi";
+		case newui::PresentBackend::D3D12:
+			return "d3d12";
+		}
+		return "?";
+	}
+
+	double millisecondsBetween(std::chrono::steady_clock::time_point from, std::chrono::steady_clock::time_point to) {
+		return std::chrono::duration<double, std::milli>(to - from).count();
+	}
+
 }
 
 namespace newui {
@@ -136,12 +209,32 @@ namespace newui {
 		g_verifyRepaintOverride.store(verify ? 1 : 0);
 	}
 
+	bool defaultVerifyGpu() {
+		const int override = g_verifyGpuOverride.load();
+		if (override >= 0) {
+			return override != 0;
+		}
+		return environmentVerifyGpu().on;
+	}
+
+	void setDefaultVerifyGpu(bool verify) {
+		g_verifyGpuOverride.store(verify ? 1 : 0);
+	}
+
+	const std::string& verifyGpuFolder() {
+		return environmentVerifyGpu().folder;
+	}
+
 	void RootView::setRepaintMode(RepaintMode mode) {
 		repaintMode_ = mode;
 	}
 
 	void RootView::setVerifyRepaint(bool verify) {
 		verifyRepaint_ = verify;
+	}
+
+	void RootView::setVerifyGpu(bool verify) {
+		verifyGpu_ = verify;
 	}
 
 	RootView::RootView(Frame* frame, const newui::Rect& bounds, const std::string& name) : parentFrame_(frame) {
@@ -160,7 +253,13 @@ namespace newui {
 
 	RootView::RootView(HWND externalParentHwnd, HINSTANCE instanceHandle, const newui::Rect& bounds, const std::string& name)
 		: externalParentHwnd_(externalParentHwnd), externalInstanceHandle_(instanceHandle) {
-		surface_ = createPresentSurface(defaultPresentBackend());
+		// A hosted RootView doesn't get a D3D12 surface by default - that's for a Frame's window only (each one
+		// holds a device and a few hundred MB of GPU memory). setPresentBackend() can still ask for one.
+		PresentBackend backend = defaultPresentBackend();
+		if (backend == PresentBackend::D3D12) {
+			backend = PresentBackend::Dxgi;
+		}
+		surface_ = createPresentSurface(backend);
 		bounds_ = bounds;
 		name_ = name;
 
@@ -356,8 +455,10 @@ namespace newui {
 	// is what makes a small hover repaint cheap.
 	void RootView::repaint() {
 		const bool hasBuffer = surface_->isValid();
+		// size(), not image().size(): on a GPU surface image() reads the whole target back.
+		const BLSizeI bufferSize = hasBuffer ? surface_->size() : BLSizeI(0, 0);
 		const newui::Rect whole = hasBuffer
-			? newui::Rect(0.0f, 0.0f, float(surface_->image().size().w), float(surface_->image().size().h))
+			? newui::Rect(0.0f, 0.0f, float(bufferSize.w), float(bufferSize.h))
 			: newui::Rect();
 
 		// A listener draws straight into the buffer, unclipped, ahead of the tree - it can't be confined to a
@@ -367,28 +468,98 @@ namespace newui {
 		// Nothing to do when pruning and nothing is dirty (or it's all outside the buffer).
 		const bool render = hasBuffer && (!prune || (region.width() > 0.0f && region.height() > 0.0f));
 
+		// NEWUI_PROFILE_REPAINT: paint = blank + onRedrawNeeded + the tree (on the GPU: recording and submitting
+		// it); present = presentRepaintedBuffer() plus a synchronous WM_PAINT, so GDI's blit is in it too;
+		// gpu_wait = until the GPU has finished all of it (zero on the CPU surfaces). With the GPU frame check
+		// on, paint includes the check.
+		std::FILE* const profile = render ? profileRepaintFile() : nullptr;
+		const auto startTime = std::chrono::steady_clock::now();
+
 		// Blank first, and before onRedrawNeeded so a handler that draws ahead of the tree keeps what it
 		// draws (and, like everything else, redraws it fresh on the next repaint). Transparent black is exactly
-		// what a brand-new buffer holds, so the first frame is unchanged.
-		if (render) {
-			BLContext ctx(surface_->image());
-			if (prune) {
-				ctx.clip_to_rect(region);
+		// what a brand-new buffer holds, so the first frame is unchanged. Without a handler the blank is the
+		// first draw of the tree's own context instead (paintTree's blankFirst): the same operations in the
+		// same order and clip, so the same pixels, but one context fewer - on the GPU that's one batch and one
+		// window-sized pass fewer per frame (Blend2D task 6.17).
+		const bool blankInTree = onRedrawNeeded.empty();
+		if (render && !blankInTree) {
+			BLContext ctx;
+			if (surface_->beginContext(ctx) == BL_SUCCESS) {
+				if (prune) {
+					ctx.clip_to_rect(region);
+				}
+				ctx.clear_all();
+				ctx.end();
 			}
-			ctx.clear_all();
-			ctx.end();
 		}
 
 		onRedrawNeeded(*this);
 
 		if (render) {
-			paintTree(surface_->image(), region, prune);
-			if (prune && verifyRepaint_) {
+			// On the GPU the CPU's pruned-repaint check can't be used (its 2-level tolerance is below the
+			// difference of two rasterizers); the GPU frame check covers it there, comparing the whole frame.
+			const bool onGpu = surface_->rendersOnGpu();
+			const bool checkGpu = onGpu && (verifyGpu_ || (prune && verifyRepaint_));
+
+			lastPaintErrorFlags_ = 0;
+			BLContext ctx;
+			const BLResult begun = surface_->beginContext(ctx);
+			if (begun == BL_SUCCESS) {
+				if (checkGpu) {
+					// What the CPU reference uses too (see gpuVerifyMismatches()).
+					ctx.set_flatten_tolerance(0.01);
+				}
+				lastPaintErrorFlags_ = paintTree(ctx, region, prune, blankInTree);
+			}
+			if (checkGpu) {
+				if (begun != BL_SUCCESS || lastPaintErrorFlags_ != 0) {
+					char message[200];
+					std::snprintf(message, sizeof(message),
+						"newui: RootView '%s': %s (begin 0x%08X, accumulated error flags 0x%08X)\n",
+						name_.c_str(), begun != BL_SUCCESS ? "the GPU repaint couldn't start" : "draws failed during the GPU repaint",
+						unsigned(begun), unsigned(lastPaintErrorFlags_));
+					std::fputs(message, stderr);
+					::OutputDebugStringA(message);
+				}
+				verifyGpuFrame(region, prune && verifyRepaint_);
+			}
+			else if (prune && verifyRepaint_ && !onGpu) {
 				verifyPrunedRepaint(region);
 			}
 		}
 
+		const auto paintedTime = std::chrono::steady_clock::now();
 		presentRepaintedBuffer();
+		if (profile != nullptr) {
+			const HWND hwnd = surface_->window();
+			if (hwnd != nullptr) {
+				::UpdateWindow(hwnd);
+			}
+			const auto presentedTime = std::chrono::steady_clock::now();
+			surface_->waitForGpu();
+			const auto finishedTime = std::chrono::steady_clock::now();
+			std::fprintf(profile, "%s,%s,%lu,%d,%.0f,%.0f,%.4f,%.4f,%.4f,%.4f", name_.c_str(),
+				profileBackendName(surface_->backend()), static_cast<unsigned long>(::GetCurrentProcessId()), prune ? 0 : 1,
+				region.width(), region.height(), millisecondsBetween(startTime, paintedTime),
+				millisecondsBetween(paintedTime, presentedTime), millisecondsBetween(presentedTime, finishedTime),
+				millisecondsBetween(startTime, finishedTime));
+			// After the times: reading Blend2D's profile waits for the GPU again and must not be in them.
+			PresentSurface::GpuFrameStats stats;
+			if (surface_->takeGpuFrameStats(stats)) {
+				std::fprintf(profile, ",%llu,%llu,%.1f,%llu,%llu,%llu,%llu,%llu,%llu,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,"
+					"%llu,%llu,%llu,%llu,%llu,%llu,%llu\n", stats.draws,
+					stats.batches, double(stats.uploadBytes) / 1024.0, stats.imageHits, stats.imageMisses, stats.glyphHits,
+					stats.glyphMisses, stats.groups, stats.outOfMemorySubmits, stats.gpuBatchMs, stats.gpuFlattenMs,
+					stats.gpuBinMs, stats.gpuRasterMs, stats.gpuBinCountMs, stats.gpuBinScanMs, stats.gpuBinFillMs,
+					stats.segmentsReserved, stats.segmentsUsed, stats.entriesReserved, stats.entriesUsed, stats.drawTiles,
+					stats.fineTiles, stats.segmentThreads);
+			}
+			else {
+				std::fputs(",,,,,,,,,,,,,,,,,,,,,,,\n", profile);
+			}
+			std::fflush(profile);
+		}
+		repaintIfContentLost();
 
 		// Here, not inside presentRepaintedBuffer(): that's an overridable
 		// hook (PopupTool replaces it outright), and whether dirtyRect_ gets
@@ -396,14 +567,30 @@ namespace newui {
 		dirtyRect_.clear();
 	}
 
-	void RootView::paintTree(BLImage& image, const newui::Rect& region, bool clip) {
+	// A surface that lost its pixels on its own (a GPU device that was rebuilt, a fallback to another backend -
+	// see PresentSurface::takeContentLost()) needs everything drawn again: schedule a full repaint.
+	void RootView::repaintIfContentLost() {
+		if (surface_->takeContentLost()) {
+			markDirty();
+		}
+	}
+
+	std::uint32_t RootView::paintTree(BLImage& image, const newui::Rect& region, bool clip) {
 		BLContext ctx(image);
+		return paintTree(ctx, region, clip);
+	}
+
+	// Paints into `ctx` (begun by the caller, on whatever target) and ends it.
+	std::uint32_t RootView::paintTree(BLContext& ctx, const newui::Rect& region, bool clip, bool blankFirst) {
 
 		// The clip is set once, here, and every phase below stays inside it: View::paintChildren()'s
 		// pre/post-paint phases (focus ring, drop shadow) call restore_clipping(), but that only restores to
 		// the state saved just before - i.e. it drops the *child's own* clip, never an ancestor's.
 		if (clip) {
 			ctx.clip_to_rect(region);
+		}
+		if (blankFirst) {
+			ctx.clear_all();
 		}
 
 		paintStyle(ctx);
@@ -428,7 +615,10 @@ namespace newui {
 			overlay_->paint(ctx, Rect(0.0f, 0.0f, bounds_.size().width, bounds_.size().height));
 		}
 
+		// Before end(): the views ignore what their draws return, this is how a refused one gets noticed.
+		const std::uint32_t errorFlags = std::uint32_t(ctx.accumulated_error_flags());
 		ctx.end();
+		return errorFlags;
 	}
 
 	namespace {
@@ -505,6 +695,106 @@ namespace newui {
 		::OutputDebugStringA(message);
 	}
 
+	void RootView::verifyGpuFrame(const newui::Rect& region, bool countAsPruneMismatch) {
+		// The GPU frame, read back (waits for the GPU), and the whole tree rendered on the CPU into the same format,
+		// with the same flatten tolerance repaint() gave the GPU context.
+		BLImage& actual = surface_->image();
+		const int width = actual.size().w;
+		const int height = actual.size().h;
+		if (width <= 0 || height <= 0 || actual.format() != BL_FORMAT_PRGB32) {
+			return;
+		}
+		BLImage expected;
+		if (expected.create(width, height, BL_FORMAT_PRGB32) != BL_SUCCESS) {
+			return;
+		}
+		{
+			BLContext ctx(expected);
+			ctx.clear_all();
+			ctx.set_flatten_tolerance(0.01);
+			paintTree(ctx, newui::Rect(0.0f, 0.0f, float(width), float(height)), false);
+		}
+
+		BLImageData a, e;
+		actual.get_data(&a);
+		expected.get_data(&e);
+		int maxDiff = 0, over = 0, minX = width, minY = height, maxX = -1, maxY = -1;
+		for (int y = 0; y < height; ++y) {
+			const auto* rowA = static_cast<const std::uint8_t*>(a.pixel_data) + intptr_t(y) * a.stride;
+			const auto* rowE = static_cast<const std::uint8_t*>(e.pixel_data) + intptr_t(y) * e.stride;
+			if (std::memcmp(rowA, rowE, size_t(width) * 4) == 0) {
+				continue;
+			}
+			for (int x = 0; x < width; ++x) {
+				int pixelDiff = 0;
+				for (int c = 0; c < 4; ++c) {
+					const int d = std::abs(int(rowA[size_t(x) * 4 + size_t(c)]) - int(rowE[size_t(x) * 4 + size_t(c)]));
+					pixelDiff = d > pixelDiff ? d : pixelDiff;
+				}
+				maxDiff = pixelDiff > maxDiff ? pixelDiff : maxDiff;
+				if (pixelDiff > kGpuVerifyTolerance) {
+					++over;
+					minX = x < minX ? x : minX;
+					minY = y < minY ? y : minY;
+					maxX = x > maxX ? x : maxX;
+					maxY = y > maxY ? y : maxY;
+				}
+			}
+		}
+
+		++gpuVerifiedFrames_;
+		lastGpuVerifyMaxDiff_ = maxDiff;
+		char message[400];
+		std::snprintf(message, sizeof(message), "newui: RootView '%s': GPU frame check of (%d,%d %dx%d): max diff %d, %d px over %d\n",
+			name_.c_str(), int(region.left()), int(region.top()), int(region.width()), int(region.height()), maxDiff, over, kGpuVerifyTolerance);
+		::OutputDebugStringA(message);
+
+		if (over > 0) {
+			++gpuVerifyMismatches_;
+			if (countAsPruneMismatch) {
+				++verifyMismatches_;
+			}
+			std::snprintf(message, sizeof(message),
+				"newui: RootView '%s': the GPU frame after repainting (%d,%d %dx%d) differs from a CPU render: %d px over %d levels "
+				"(max %d), within (%d,%d)-(%d,%d)\n",
+				name_.c_str(), int(region.left()), int(region.top()), int(region.width()), int(region.height()),
+				over, kGpuVerifyTolerance, maxDiff, minX, minY, maxX, maxY);
+			std::fputs(message, stderr);
+			::OutputDebugStringA(message);
+		}
+
+		// The worst frame so far, for looking at: CPU | GPU | difference (8x).
+		const std::string& folder = verifyGpuFolder();
+		if (!folder.empty() && maxDiff > worstGpuVerifyMaxDiff_) {
+			worstGpuVerifyMaxDiff_ = maxDiff;
+			BLImage diff;
+			if (diff.create(width, height, BL_FORMAT_PRGB32) == BL_SUCCESS) {
+				BLImageData d;
+				diff.get_data(&d);
+				for (int y = 0; y < height; ++y) {
+					const auto* rowA = static_cast<const std::uint8_t*>(a.pixel_data) + intptr_t(y) * a.stride;
+					const auto* rowE = static_cast<const std::uint8_t*>(e.pixel_data) + intptr_t(y) * e.stride;
+					auto* rowD = static_cast<std::uint8_t*>(d.pixel_data) + intptr_t(y) * d.stride;
+					for (int x = 0; x < width; ++x) {
+						for (int c = 0; c < 3; ++c) {
+							const int v = std::abs(int(rowA[size_t(x) * 4 + size_t(c)]) - int(rowE[size_t(x) * 4 + size_t(c)])) * 8;
+							rowD[size_t(x) * 4 + size_t(c)] = std::uint8_t(v > 255 ? 255 : v);
+						}
+						rowD[size_t(x) * 4 + 3] = 255;
+					}
+				}
+				std::string name;
+				for (char ch : name_) {
+					name += std::isalnum(static_cast<unsigned char>(ch)) || ch == '-' || ch == '_' ? ch : '_';
+				}
+				const std::string base = folder + "\\" + (name.empty() ? std::string("rootview") : name);
+				expected.write_to_file((base + "-cpu.png").c_str());
+				actual.write_to_file((base + "-gpu.png").c_str());
+				diff.write_to_file((base + "-diff.png").c_str());
+			}
+		}
+	}
+
 	void RootView::setOverlay(std::unique_ptr<Overlay> overlay) {
 		overlay_ = std::move(overlay);
 		if (overlay_) {
@@ -564,6 +854,7 @@ namespace newui {
 		// so calling this while a repaint was pending made that repaint present an empty region and
 		// the pending update was never shown.
 		surface_->present(invalidArea != nullptr ? *invalidArea : newui::Rect(newui::Point(0.0f, 0.0f), bounds_.size()));
+		repaintIfContentLost();
 	}
 
 	void RootView::invalidate() {
