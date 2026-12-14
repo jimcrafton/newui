@@ -2529,6 +2529,19 @@ namespace newui {
         typedef Delegate<ListView> SelectionChangedDelegate;
         SelectionChangedDelegate onSelectionChanged;
 
+        // Row dragging, off by default. With it on, a plain press on a row followed by a move of more than kRowDragThreshold pixels drags
+        // that row: a line marks the gap it would go to, and releasing over another gap fires onRowMoved(from, to), `to` being the row's
+        // index once moved. The view moves nothing itself (the listener changes the model); the moved row becomes the selection.
+        bool rowDragEnabled() const { return rowDragEnabled_; }
+        void setRowDragEnabled(bool value);
+        // While a row is dragged: the gap it would land in (0 above the first row, itemCount() below the last).
+        //@reflect ignore=true
+        std::optional<std::size_t> rowDropGap() const { return dropGap_; }
+        static constexpr float kRowDragThreshold = 4.0f;
+
+        typedef Delegate<ListView, std::size_t, std::size_t> RowMovedDelegate;
+        RowMovedDelegate onRowMoved;
+
         // Draws into getClientBounds(), translated further by
         // -scrollOffsetY_ (same two-step TextControl::paint() already
         // does) - for each row currently within the viewport (found via
@@ -2554,6 +2567,10 @@ namespace newui {
         // !hoverHighlightEnabled(), so nothing to undo when it's turned
         // back on mid-hover.
         SyncReturn handleMouseMove(View& sender, const Point& pt, std::uint32_t btnMask, std::uint32_t keyMask);
+        // Ends a row drag (rowDragEnabled()): fires onRowMoved when the row lands in another gap.
+        SyncReturn handleMouseUp(View& sender, const Point& pt, std::uint32_t btnMask, std::uint32_t keyMask);
+        // The gap (0..itemCount()) nearest a point in the view: above a row's middle is the gap before it.
+        std::size_t gapAt(const Point& pt) const;
         // Up/Down/Home/End move/extend/preview selection the same way
         // handleMouseDown()'s own Shift/Ctrl handling does, just relative
         // to whichever row is "current" (keyboardHighlightedIndex_ if a
@@ -2634,6 +2651,11 @@ namespace newui {
         bool hoverHighlightEnabled_ = true;
         std::optional<std::size_t> hoveredIndex_;
         std::optional<std::size_t> keyboardHighlightedIndex_;
+
+        bool rowDragEnabled_ = false;
+        std::optional<std::size_t> dragRow_;   // the row a plain press landed on, while the button is down
+        float pressY_ = 0.0f;
+        std::optional<std::size_t> dropGap_;   // set once the press moved past kRowDragThreshold
 
         // What paint() last fired onRequestScrollIntoView() for - a real,
         // confirmed live bug otherwise: paint() used to fire it every
