@@ -5,6 +5,8 @@ VK = {
     "alt": 0x12, "menu": 0x12, "pause": 0x13, "esc": 0x1B, "escape": 0x1B, "space": 0x20,
     "pageup": 0x21, "pagedown": 0x22, "end": 0x23, "home": 0x24, "left": 0x25, "up": 0x26, "right": 0x27, "down": 0x28,
     "insert": 0x2D, "delete": 0x2E, "del": 0x2E,
+    # "ctrl" is the shortcut key (kmCtrl): Command on macOS. "cmd" says the same; "maccontrol" is the Mac's Control key.
+    "cmd": 0x11, "command": 0x11, "maccontrol": 0x100,
 }
 for _i in range(26):
     VK[chr(ord("a") + _i)] = ord("A") + _i

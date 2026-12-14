@@ -666,7 +666,7 @@ Horizontal scrolling is committed (`6a3a9ad`). `manyrows` and `manyrows_lite` no
 Mac: full build OK, `manyrows_tests` 128 pass, `newui_tests` 790 pass, 5 skipped, both apps' `--check` runs. Not verified by
 eye or by hand. Known cosmetic gap: the Keyboard Shortcuts help text says "Ctrl" and "Alt"; Exit shows Alt+F4.
 
-## GUI automation on the Mac, step 1: the server (2026-12-13), Windows build pending
+## GUI automation on the Mac, step 1: the server (2026-12-13), Windows build and tests OK
 
 `manyrows` is committed (`d92cf4f`); the user built and ran it on Windows with no problems.
 
@@ -684,3 +684,38 @@ Mac: build OK, `newui_tests` 804 pass, `manyrows_tests` 128 pass; `manyrows` que
 Not done: step 2, a macOS backend for `tools/guitest` (`CGEvent`, needs Accessibility permission). The server reports device
 pixels, `CGEvent` wants points, so it must also report the window's scale. Step 3: `popupMenu` (answers "not supported"),
 `menuBar` (the in-window bar is hidden on the Mac, so its buttons have no height) and native dialogs.
+
+## GUI automation on the Mac, step 2: the driver (2026-12-13), Windows build pending
+
+Step 1 and the clipboard test fix are committed; the user's Windows build and unit tests pass.
+
+* `tools/guitest`: `MacApp` (`_mac_app.py`, `_mac.py`, ctypes only) replaces the OS parts of `App`; `_platform.py` picks
+  it. Tests see device pixels as on Windows. `ctrl` in `key()` is Command, `maccontrol` is Control.
+* The Windows path in `app.py` only got refactored (event constants, `_write_line`/`_read_available`/`_release_left`).
+  It has NOT been run: on Windows run `python -m unittest discover -s tools/guitest/tests` and one `check` or GUI test.
+* Server (Windows too): replies with rectangles carry `scale` (`detail::inputScale()`, 1 on Windows).
+* Events arrive through the window server, so `wait_idle()` sleeps 50 ms before asking for `idle`.
+
+Mac: build OK, `newui_tests` 804 pass, 5 skipped; driver tests pass; `check`, `find`, `screenshot` work on `manyrows`.
+**Real input has never been sent**: the terminal had no Accessibility permission. Unverified: clicks, typing, chords,
+double click, drag, wheel direction, the hit test and bring-to-front, the user-is-busy guard, and Retina (scale 2; this
+display is 1x).
+
+Next: live check of the input, then step 3 (menus, `menuBar`, native dialogs).
+
+
+## Upstream merge brought onto the Mac (2026-12-13), Windows build pending
+
+Fast-forwarded `macport` to `6f1a02d` (the user merged `main`'s ownership / control-size / input-manager work, via
+`linuxport`). Fixes needed here:
+
+* `fontmanager_apple.cpp`: local `uiFontSize()` renamed (clashed with `FontManager::uiFontSize`).
+* `Frame::windowRect()` (Mac, iOS stub) and `RootView::penMessage()` (returns false) had Win32 definitions only, and the
+  generated reflection refers to both: `reflectgen` registers methods even when marked `ignore=true`.
+* Mac tests moved to `UIInputManager::registerAction()`, raw-pointer `MenuItem` ownership, `resolvedItemHeight()`.
+* Shared (affects Windows): `TextFoldingController::gutterColumns()` had lost the mark column's width (added in
+  `333fc7f`); restored. A `test_controls.cpp` test asked for "Segoe UI"; it now uses the UI font's name.
+
+Mac: all targets build, `newui_tests` 859 pass, 5 skipped (3 runs), `manyrows_tests` 131 pass. iOS not built.
+To check on a Retina display: UI text comes from `getSystemFont(Message)` (13 on Apple) and is not multiplied by the
+backing scale, while the rest of the UI is in device pixels.

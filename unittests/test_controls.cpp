@@ -497,7 +497,7 @@ TEST(Button, TextLandsOnWholePixelsWhereverTheButtonIs) {
     Button& button = *owner.make<Button>();
     button.setText("Hamburg 0123");
     button.setTextColor(BLRgba32(0xFF000000u));
-    button.style().setFont(Font("Segoe UI", 12.0f));
+    button.style().setFont(Font(FontManager::uiFont().name(), 12.0f));   // Segoe UI on Windows
     ASSERT_NE(nullptr, button.style().font().blFont());
     button.setBounds(Rect(0, 0, 120, 30));
     const BLImage still = paintButtonText(button, 0.0, 0.0);

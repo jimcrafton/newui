@@ -78,7 +78,7 @@ TEST(MacPopup, ClickingARowSelectsItAndCloses) {
     clickButton(f);
     ASSERT_TRUE(f.list->isOpen());
     NSWindow* popup = f.popup();
-    const float rowHeight = f.list->controller().defaultItemHeight();
+    const float rowHeight = f.list->controller().resolvedItemHeight();
     click(popup, 40, rowHeight * 1.5f);
     EXPECT_FALSE(f.list->isOpen());
     ASSERT_TRUE(f.list->selectedIndex().has_value());

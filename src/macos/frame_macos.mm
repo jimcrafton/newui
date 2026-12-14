@@ -138,6 +138,17 @@ namespace newui {
         return true;
     }
 
+    Rect Frame::windowRect() const {
+        if (frameHandle_ == nullptr) {
+            return Rect();
+        }
+        NSWindow* window = (__bridge NSWindow*)frameHandle_;
+        const CGFloat scale = detail::scaleOf(window);
+        const NSRect frame = window.frame;
+        return Rect(float(frame.origin.x * scale), float((detail::primaryScreenHeight() - NSMaxY(frame)) * scale),
+                    float(frame.size.width * scale), float(frame.size.height * scale));
+    }
+
     // Nothing delivers native messages on macOS; events come in through the window delegate and the view.
     bool Frame::handleMessage(NativeMessage, NativeWParam, NativeLParam, NativeLResult&) { return false; }
 

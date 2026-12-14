@@ -24,6 +24,7 @@ namespace newui {
 
     // No native window can be created yet.
     bool RootView::initialize() { return false; }
+    bool RootView::penMessage(NativeMessage, const PenState&) { return false; }
 
     void RootView::viewCreated() {
         onCreated(*this);

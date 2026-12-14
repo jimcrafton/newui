@@ -25,14 +25,14 @@ namespace {
         return result;
     }
 
-    std::unique_ptr<newui::MenuItem> sample(const char* name) {
-        auto menu = std::make_unique<newui::MenuItem>(name);
-        auto* save = menu->addChild(std::make_unique<newui::MenuItem>("&Save"));
+    newui::MenuItem* sample(const char* name) {
+        auto* menu = new newui::MenuItem(name);
+        auto* save = menu->addChild(new newui::MenuItem("&Save"));
         save->setShortcutText("Ctrl+Shift+S");
         save->onClick.add(&countClick);
         menu->addChild(newui::MenuItem::Separator());
         for (const char* size : { "Small", "Large" }) {
-            auto* item = menu->addChild(std::make_unique<newui::MenuItem>(size));
+            auto* item = menu->addChild(new newui::MenuItem(size));
             item->setRadioGroup(0);
             item->setChecked(std::string(size) == "Small");
         }
@@ -50,10 +50,7 @@ TEST(MacMenus, AMenuBarIsHiddenAndItsMenusGoToTheGlobalBar) {
     auto* bar = new newui::MenuBar();
     EXPECT_FALSE(bar->isVisible());
 
-    std::vector<std::unique_ptr<newui::MenuItem>> menus;
-    menus.push_back(sample("File"));
-    menus.push_back(std::make_unique<newui::MenuItem>("Help"));
-    bar->setMenuItems(std::move(menus));
+    bar->setMenuItems({ sample("File"), new newui::MenuItem("Help") });
     frame.rootView().addChild(bar);
     newui::detail::refreshMainMenu();
 

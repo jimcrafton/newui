@@ -110,6 +110,10 @@ bool isInFront(const RootView& root) {
 // The native popup menu that is open right now (a menu bar button's dropdown or a context menu): each item's
 // label (mnemonic marker and shortcut text removed), state and screen rect. Native menus run their own modal
 // loop, so this is how a driver finds what to click.
+double inputScale(const RootView&) {
+    return 1.0;
+}
+
 bool openPopupMenuItems(std::string& items, std::string& error) {
     HWND window = openPopupMenuWindow();
     if (window == nullptr) {

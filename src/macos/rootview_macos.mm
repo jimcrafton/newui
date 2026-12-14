@@ -608,6 +608,9 @@ namespace newui {
         return [object isKindOfClass:NUIRootView.class] ? ((NUIRootView*)object).owner : nullptr;
     }
 
+    // penMessage() takes Windows pointer messages; here a pen comes in as ordinary mouse events.
+    bool RootView::penMessage(NativeMessage, const PenState&) { return false; }
+
     bool RootView::initialize() {
         NativeWindowHandle parent = parentFrame_ ? parentFrame_->frameHandle() : externalParentHandle_;
         if (parent == nullptr || name_.empty()) {

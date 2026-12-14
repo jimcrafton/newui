@@ -5,7 +5,7 @@
 #include "newui/controls.h"
 #include "newui/frame.h"
 #include "newui/rootview.h"
-#include "newui/runloop.h"
+#include "newui/uiinputmanager.h"
 
 #include <gtest/gtest.h>
 
@@ -29,11 +29,11 @@ namespace {
                 ++performed;
                 return newui::SyncReturn::Handled;
             });
-            newui::RunLoop::current().registerAction(&action);
+            newui::UIInputManager::instance().registerAction(&action);
         }
 
         ~Fixture() {
-            newui::RunLoop::current().unregisterAction(&action);
+            newui::UIInputManager::instance().unregisterAction(&action);
             [window() close];
         }
 
@@ -102,7 +102,7 @@ TEST(MacHotkeys, ADisabledActionStillUsesUpItsKey) {
 TEST(MacHotkeys, NothingMatchesOnceUnregistered) {
     Fixture f;
     f.action.setHotkey(newui::vkLetterB);
-    newui::RunLoop::current().unregisterAction(&f.action);
+    newui::UIInputManager::instance().unregisterAction(&f.action);
     f.press(11, @"b");
     EXPECT_EQ(f.performed, 0);
     EXPECT_EQ(f.text(), u"b");

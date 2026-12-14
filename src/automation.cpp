@@ -29,7 +29,8 @@
 // Protocol v1: one JSON object per line in, one per line out.
 //   {"id":1,"cmd":"hello"}                        -> {"id":1,"ok":true,"protocol":1}
 //   {"cmd":"findView","name":"filterEdit"}        -> {"ok":true,"x":..,"y":..,"w":..,"h":..,"visible":true}
-//       x/y/w/h are screen pixels of the view's whole bounds, ready for SendInput.
+//       x/y/w/h are screen pixels of the view's whole bounds, ready for SendInput. Replies with rectangles also carry
+//       "scale": screen pixels per input-event unit (1 on Windows; the backing scale on macOS).
 //   {"cmd":"focused"}                             -> {"ok":true,"name":"..","type":".."}
 //   {"cmd":"getText","name":"editor"}             -> {"ok":true,"text":".."}   (TextControl or TextField)
 //   {"cmd":"scrollInfo","name":"tree scroll"}     -> v/h + Value,Min,Max,Page,x,y,w,h,Visible (bar state and thumb screen rect)
@@ -185,6 +186,12 @@ std::string typeName(const View& view) {
     return demangleTypeName(typeid(view));   // "TextControl"
 }
 
+// For replies that carry screen rectangles (see inputScale()).
+std::string scaleField(const View& view) {
+    const RootView* root = view.rootView();
+    return ",\"scale\":" + number(root != nullptr ? detail::inputScale(*root) : 1.0);
+}
+
 std::string findViewReply(const Request& request) {
     View* view = findNamed(request.text("name"));
     if (view == nullptr) {
@@ -194,7 +201,7 @@ std::string findViewReply(const Request& request) {
     return reply(request, true,
         "\"x\":" + number(bounds.left()) + ",\"y\":" + number(bounds.top()) +
         ",\"w\":" + number(bounds.width()) + ",\"h\":" + number(bounds.height()) +
-        ",\"visible\":" + (view->isVisible() ? "true" : "false"));
+        ",\"visible\":" + (view->isVisible() ? "true" : "false") + scaleField(*view));
 }
 
 std::string focusedReply(const Request& request) {
@@ -257,7 +264,7 @@ std::string scrollInfoReply(const Request& request) {
     if (scroll->hBar() != nullptr) {
         fields += (fields.empty() ? "" : ",") + barFields("h", *scroll->hBar());
     }
-    return reply(request, true, fields);
+    return reply(request, true, fields + scaleField(*view).substr(fields.empty() ? 1 : 0));
 }
 
 // A reflected property value as a JSON literal; empty when its type has no plain form (collections,
@@ -370,7 +377,7 @@ std::string treeReply(const Request& request) {
             ",\"x\":" + number(rowBox.left()) + ",\"y\":" + number(rowBox.top()) +
             ",\"w\":" + number(rowBox.width()) + ",\"h\":" + number(rowBox.height()) + "}";
     }
-    return reply(request, true, "\"count\":" + std::to_string(count) + ",\"rows\":[" + rows + "]");
+    return reply(request, true, "\"count\":" + std::to_string(count) + ",\"rows\":[" + rows + "]" + scaleField(*view));
 }
 
 // A MenuBar's top-level menus, left to right: the text and screen rect of each button.
@@ -389,7 +396,7 @@ std::string menuBarReply(const Request& request) {
             ",\"x\":" + number(box.left()) + ",\"y\":" + number(box.top()) +
             ",\"w\":" + number(box.width()) + ",\"h\":" + number(box.height()) + "}";
     }
-    return reply(request, true, "\"menus\":[" + out + "]");
+    return reply(request, true, "\"menus\":[" + out + "]" + scaleField(*view));
 }
 
 std::string popupMenuReply(const Request& request) {
@@ -431,7 +438,7 @@ std::string segmentReply(const Request& request) {
         ",\"selected\":" + std::to_string(control->selectedIndex()) +
         ",\"label\":" + quote(control->segments()[index]) +
         ",\"x\":" + number(bounds.left()) + ",\"y\":" + number(bounds.top()) +
-        ",\"w\":" + number(bounds.width()) + ",\"h\":" + number(bounds.height()));
+        ",\"w\":" + number(bounds.width()) + ",\"h\":" + number(bounds.height()) + scaleField(*view));
 }
 
 std::string screenshotReply(const Request& request) {

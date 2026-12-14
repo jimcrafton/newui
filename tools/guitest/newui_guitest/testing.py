@@ -13,7 +13,7 @@ A test class may also name a default in `exe`, used when the command line gives 
 import unittest
 from typing import List, Optional
 
-from .app import App
+from ._platform import App
 
 
 class Settings:
