@@ -16,6 +16,7 @@
 
 namespace newui {
 
+
 class Frame;
 class RunLoop;
 
@@ -52,6 +53,10 @@ private:
 // frame then frees itself on the next run-loop turn, so it does not outlive its window (a Dialog does not: its views stay readable until it is
 // freed). A Frame that nothing owns behaves as any other object, on the stack or deleted.
 //
+
+namespace detail { struct MacAccess; }
+
+
 // @reflect proxy=FrameProxy
 class Frame : public Component {
 public:
@@ -149,12 +154,14 @@ public:
 		return bounds_;
 	}
 
+
 	// The outer window rectangle (title bar and borders included) in screen coordinates, read from the native window; an empty
 	// rect while there is no window. getBounds() holds the client size and is not updated when the window moves.
 	//@reflect ignore=true
 	Rect windowRect() const;
 
-	std::tuple<Frame*, RootView*> getTarget(HWND hwnd) ;
+	std::tuple<Frame*, RootView*> getTarget(NativeWindowHandle hwnd) ;
+
 
 	TitleChangedDelegate onTitleChanged;
 	
@@ -172,7 +179,7 @@ public:
 	PosChangedDelegate onPosChanged;
 
 	//@reflect ignore=true
-	HWND frameHandle() const {
+	NativeWindowHandle frameHandle() const {
 		return frameHandle_;
 	}
 
@@ -210,14 +217,14 @@ public:
 	// Dispatches through the vtable from the static WndProc below, so a
 	// derived class (PopupFrame) overriding this gets called automatically
 	// with no need for its own WndProc - see WndProc's own comment.
-	virtual bool handleMessage(UINT message, WPARAM wParam, LPARAM lParam, LRESULT& outLRESULT);
+	virtual bool handleMessage(NativeMessage message, NativeWParam wParam, NativeLParam lParam, NativeLResult& outLRESULT);
 
 	// Reused as-is by PopupFrame::initialize() as its own wcex.lpfnWndProc -
 	// this already does nothing Frame-specific beyond the GWLP_USERDATA/
 	// CREATESTRUCT dance and dispatching to thisPtr->handleMessage(...),
 	// which resolves virtually, so a PopupFrame registered with this same
 	// function still gets PopupFrame::handleMessage() called.
-	static LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam);
+	static NativeLResult WndProc(NativeWindowHandle hWnd, NativeMessage message, NativeWParam wParam, NativeLParam lParam);
 
 	// Both just wrap rootView_->initialize()/destroy() - nothing about
 	// either is specific to Frame's own WS_OVERLAPPEDWINDOW styling, so
@@ -251,12 +258,13 @@ public:
 	std::vector<Converter*> converters_;
 	std::map<std::string, BindingSource> bindingSources_;
 
-	HWND frameHandle_ = nullptr;
-	WNDPROC defaultWndProc_ = nullptr;
-	WNDPROC wndProc_ = nullptr;
+	NativeWindowHandle frameHandle_ = nullptr;
+	NativeWindowProc defaultWndProc_ = nullptr;
+	NativeWindowProc wndProc_ = nullptr;
 
 	void sizeChange(const Size& newSize);
 	void updateViewBounds();
+
 
     private:
 	// Its window is gone while the window procedure (and often one of this frame's own handlers) is still on the stack:
@@ -266,6 +274,10 @@ public:
 	// From WM_DESTROY on.
 	bool windowGoing_ = false;
 	RunLoop* freeLoop_ = nullptr;
+
+	// The macOS window delegate (src/macos) plays the part of WndProc.
+	friend struct detail::MacAccess;
+
 };
 
 }

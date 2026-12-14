@@ -1,9 +1,11 @@
 #include "newui/uiinputmanager.h"
 #include "newui/action.h"
+#include "newui/control.h"
 #include "newui/controls.h"
 #include "newui/keyboard_constants.h"
 #include "newui/rootview.h"
 #include "newui/subview.h"
+#include "uiinputmanager_platform.h"
 
 #include <algorithm>
 #include <cmath>
@@ -131,7 +133,7 @@ namespace newui {
 
     namespace {
         // The top-level window a view is in; null for a view in no window.
-        HWND topLevelOf(const View* view) {
+        NativeWindowHandle topLevelOf(const View* view) {
             if (view == nullptr) {
                 return nullptr;
             }
@@ -142,17 +144,16 @@ namespace newui {
             if (root == nullptr || root->windowHandle() == nullptr) {
                 return nullptr;
             }
-            HWND top = ::GetAncestor(root->windowHandle(), GA_ROOT);
-            return top != nullptr ? top : root->windowHandle();
+            return detail::topLevelWindowOf(root->windowHandle());
         }
     }
 
     bool UIInputManager::inWindowOf(const View* target, const View& scope) {
-        const HWND scopeTop = topLevelOf(&scope);
+        const NativeWindowHandle scopeTop = topLevelOf(&scope);
         if (scopeTop == nullptr) {
             return false;
         }
-        for (HWND top = topLevelOf(target); top != nullptr; top = ::GetWindow(top, GW_OWNER)) {
+        for (NativeWindowHandle top = topLevelOf(target); top != nullptr; top = detail::ownerWindowOf(top)) {
             if (top == scopeTop) {
                 return true;
             }
@@ -180,7 +181,7 @@ namespace newui {
             return;
         }
         pointerHidden_ = true;
-        ::ShowCursor(FALSE);
+        detail::hidePointer();
     }
 
     void UIInputManager::showPointer() {
@@ -188,19 +189,16 @@ namespace newui {
             return;
         }
         pointerHidden_ = false;
-        ::ShowCursor(TRUE);
+        detail::showPointer();
     }
 
     Point UIInputManager::pointerScreenPosition() const {
-        POINT pt{};
-        if (::GetCursorPos(&pt) == FALSE) {
-            return Point(0.0f, 0.0f);
-        }
-        return Point(float(pt.x), float(pt.y));
+        Point screen(0.0f, 0.0f);
+        return detail::pointerScreenPosition(screen) ? screen : Point(0.0f, 0.0f);
     }
 
     bool UIInputManager::setPointerScreenPosition(const Point& screen) {
-        return ::SetCursorPos(int(std::lround(screen.x)), int(std::lround(screen.y))) != FALSE;
+        return detail::setPointerScreenPosition(screen);
     }
 
     bool UIInputManager::routeHotkeyDown(const View* target, std::uint32_t keyMask, std::uint32_t VKeyCode) {
@@ -214,7 +212,7 @@ namespace newui {
         std::vector<ActionContext> active;
         activeContexts.syncCallFirst(*this, target, active);
         const bool modifierOnly = VKeyCode == vkCtrl || VKeyCode == vkShift || VKeyCode == vkAlt;
-        const HWND top = topLevelOf(target);
+        const NativeWindowHandle top = topLevelOf(target);
 
         Action* toPerform = nullptr;
         bool used = false;
@@ -377,7 +375,7 @@ namespace newui {
     }
 
     bool UIInputManager::routeDialogKeyDown(RootView& root, std::uint32_t keyMask, int keyCharVal, int repeatCount, std::uint32_t VKeyCode) const {
-        if ((keyMask & (kmAlt | kmCtrl)) != 0) {
+        if ((keyMask & (kmAlt | kmCtrl | kmMacControl)) != 0) {
             return false;
         }
         const bool isReturn = VKeyCode == vkReturn;

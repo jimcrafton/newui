@@ -1,6 +1,7 @@
 #include "spreadsheetcontroller.h"
 
 #include <newui/keyboard_constants.h>
+#include "newui/win32/winheaders.h"
 
 #include <gtest/gtest.h>
 
@@ -276,18 +277,18 @@ TEST(SpreadsheetController, TheFormulaBarFollowsTheSelectionAndCommits) {
     auto* formula = new newui::TextField();
     f.controller->setFormulaBar(nameBox, formula);
     f.view->setActiveCell(1, 1);
-    EXPECT_EQ(nameBox->text(), L"B2");
-    EXPECT_EQ(formula->text(), L"2");
+    EXPECT_EQ(nameBox->text(), u"B2");
+    EXPECT_EQ(formula->text(), u"2");
 
-    formula->setText(L"99");
+    formula->setText(u"99");
     formula->onReturnPressed(*formula);   // Enter in the formula field edits the active cell
     EXPECT_EQ(f.model->cellText(1, 1), "99");
 
-    nameBox->setText(L"c3");
+    nameBox->setText(u"c3");
     nameBox->onReturnPressed(*nameBox);   // the name box is the Go to box
     EXPECT_EQ(f.view->activeRow(), 2u);
     EXPECT_EQ(f.view->activeColumn(), 2u);
-    EXPECT_EQ(nameBox->text(), L"C3");
+    EXPECT_EQ(nameBox->text(), u"C3");
 
     f.controller->free();
     f.controller = nullptr;
@@ -311,9 +312,9 @@ TEST(SpreadsheetController, FreedItsHandlersOnTheTableTheModelAndTheFormulaBarEn
     f.key(newui::vkDelete);   // was the controller's "clear the selection"
     EXPECT_EQ(f.model->cellText(1, 1), "2");
     f.view->setActiveCell(2, 2);   // the name box no longer follows the selection
-    EXPECT_EQ(nameBox->text(), L"B2");
+    EXPECT_EQ(nameBox->text(), u"B2");
     f.model->makeBlank(2, 2);   // the model's onChanged no longer reaches it
-    formula->setText(L"99");
+    formula->setText(u"99");
     formula->onReturnPressed(*formula);
     EXPECT_EQ(f.model->cellText(1, 1), "");
     EXPECT_EQ(f.edited, 0);

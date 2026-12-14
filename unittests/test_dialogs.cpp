@@ -1,7 +1,9 @@
 #include "newui/dialogs.h"
+#include "newui/win32/winheaders.h"
 #include "newui/reflectionio.h"
 #include "newui/rootview.h"
 #include "newui/subview.h"
+#include "newui/win32/nativehandles.h"
 
 #include "watched.h"
 
@@ -89,14 +91,14 @@ TEST(Dialog, ChildTreeSurvivesWindowDestruction) {
     dialog.rootView().addChild(child);
 
     ASSERT_TRUE(dialog.show());
-    HWND hwnd = dialog.dialogHandle();
+    HWND hwnd = newui::win32::toHWND(dialog.dialogHandle());
     ASSERT_NE(hwnd, nullptr);
 
     ::SendMessage(hwnd, WM_CLOSE, 0, 0);
 
     EXPECT_TRUE(dialog.isClosed());
     EXPECT_EQ(dialog.dialogHandle(), nullptr);
-    EXPECT_EQ(dialog.rootView().windowHandle(), nullptr);
+    EXPECT_EQ(newui::win32::toHWND(dialog.rootView().windowHandle()), nullptr);
     ASSERT_EQ(dialog.rootView().childViews().size(), 1u);
     EXPECT_EQ(dialog.rootView().childViews()[0], child);
     EXPECT_FLOAT_EQ(child->bounds().size().width, 30.0f);  // still live, readable memory
@@ -115,7 +117,7 @@ TEST(Dialog, AStackDialogKeepsItselfAfterClosingAndFreesItsViewsAtTheEndOfItsSco
         root = &dialog.rootView();
         ASSERT_TRUE(dialog.show());
 
-        ::SendMessage(dialog.dialogHandle(), WM_CLOSE, 0, 0);
+        ::SendMessage(newui::win32::toHWND(dialog.dialogHandle()), WM_CLOSE, 0, 0);
 
         EXPECT_TRUE(dialog.isClosed());
         EXPECT_EQ(dialog.owner(), nullptr);

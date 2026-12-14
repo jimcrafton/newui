@@ -1,6 +1,12 @@
 cmake_minimum_required(VERSION 3.24)
 project(newui VERSION 0.1.0 LANGUAGES CXX)
 
+if(APPLE)
+    enable_language(OBJCXX)
+    set(CMAKE_OBJCXX_STANDARD 17)
+    set(CMAKE_OBJCXX_STANDARD_REQUIRED ON)
+endif()
+
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
@@ -95,78 +101,82 @@ include(cmake/ReflectGen.cmake)
 # newui_add_reflectgen_output(newui) below so its DEPENDS on the probe
 # target resolves - see reflectgen.py's --sizeof-probe / that target's own
 # CMakeLists.txt for what it's for.
-add_subdirectory(tools/reflectgen/src)
+if(NOT CMAKE_SYSTEM_NAME STREQUAL "iOS")
+    add_subdirectory(tools/reflectgen/src)
+endif()
 
+# Shared core: compiles on every platform. A file moves here from the Windows list below once it no longer
+# needs <windows.h> (or its platform part has moved to src/win32, src/macos, ...).
 add_library(newui STATIC
     src/newui.cpp
-    src/application.cpp
-    src/frame.cpp
-    "src/rootview.cpp"
     "include/newui/pen.h" "src/pen.cpp"
     "include/newui/presentsurface.h"
-    "include/newui/gdipresentsurface.h" "src/gdipresentsurface.cpp"
-    "include/newui/dxgipresentsurface.h" "src/dxgipresentsurface.cpp"
-    "src/presentsurface.cpp"
     src/subview.cpp
-    src/fontmanager.cpp
-    "src/runloop.cpp" 
-    "include/newui/keyboard_constants.h" 
-    "include/newui/utils.h" 
-    "src/utils.cpp" 
-    "src/view.cpp"
+    "include/newui/keyboard_constants.h"
+    "include/newui/utils.h" "src/stringutils.cpp"
     "include/newui/displayunit.h" "src/displayunit.cpp"
+    "src/compositing.cpp"
+    "src/fontmanager.cpp" "src/uicolormanager.cpp"
+    "include/newui/runloop.h" "src/runloop.cpp"
+    "src/presentsurface.cpp"
+    "src/rootview.cpp"
+    "src/drop_routing.h" "src/drop_routing.cpp"
+    "src/controllers.cpp" "src/themedata.cpp" "src/uiinputmanager.cpp"
+    "include/newui/control.h" "src/control.cpp"
+    "include/newui/menus.h" "src/menus.cpp"
+    "include/newui/application.h" "src/application.cpp"
+    "include/newui/dialogs.h" "src/dialogs.cpp"
+    "include/newui/frame.h" "src/frame.cpp"
     "include/newui/mouse_constants.h"
     "include/newui/color.h" "src/color.cpp"
     "include/newui/color_constants.h"
-    "include/newui/viewstyle.h" "include/newui/fontmanager.h" 
-    "include/newui/font.h" 
-    "include/newui/property.h" 
-    "src/property.cpp" 
-    "include/newui/custom_message_constants.h" 
-    "include/newui/animation.h" 
-    "src/animation.cpp" 
-    "include/newui/animationframe.h" 
-    "include/newui/curveinterpolation.h" 
-    "src/viewstyle.cpp" 
-    "include/newui/layout.h" 
+    "include/newui/viewstyle.h" "src/viewstyle.cpp" "include/newui/fontmanager.h"
+    "src/view.cpp"
+    "include/newui/font.h"
+    "include/newui/property.h"
+    "src/property.cpp"
+    "include/newui/custom_message_constants.h"
+    "include/newui/animation.h"
+    "src/animation.cpp"
+    "include/newui/animationframe.h"
+    "include/newui/curveinterpolation.h"
+    "include/newui/layout.h"
     "src/layout.cpp"
     "include/newui/bundle.h" "src/bundle.cpp"
     "include/newui/viewpath.h" "src/viewpath.cpp"
     "include/newui/namemanager.h" "src/namemanager.cpp"
-    "include/newui/filewatcher.h" "src/filewatcher.cpp"
+    "include/newui/filewatcher.h"
     "include/newui/reflection.h" "src/reflection.cpp"
     "include/newui/cursor.h" "src/cursor.cpp"
     "include/newui/graphics.h" "src/graphics.cpp"
-    "include/newui/menus.h" "src/menus.cpp"
-    "include/newui/dialogs.h" "src/dialogs.cpp"
-    "include/newui/popupframe.h" "src/popupframe.cpp"
-    "include/newui/uicolormanager.h" "src/uicolormanager.cpp"
+    "include/newui/menus.h"
+    "include/newui/dialogs.h"
+    "include/newui/popupframe.h"
+    "include/newui/uicolormanager.h"
     "include/newui/models.h" "src/models.cpp"
     "include/newui/items.h" "src/items.cpp"
-    "include/newui/controllers.h" "src/controllers.cpp"
+    "include/newui/controllers.h"
     "include/newui/component.h" "src/component.cpp"
     "include/newui/groupedlist.h" "src/groupedlist.cpp"
     "include/newui/rootcontroller.h"
-    "include/newui/controls.h" "src/controls.cpp"
+    "include/newui/controls.h" "src/controls.cpp" "src/fluentstyles.cpp"
     "include/newui/shapes.h" "src/shapes.cpp"
     "include/newui/themedata.h"
-    "src/themedata.cpp"
     "include/newui/reflectionio.h"
-    "include/newui/text.h" "src/text.cpp"
+    "include/newui/text.h"
     "include/newui/piecetree.h" "src/piecetree.cpp"
     "include/newui/texthistory.h" "src/texthistory.cpp"
     "include/newui/textstyle.h" "src/textstyle.cpp"
     "include/newui/textfolding.h" "src/textfolding.cpp"
     "include/newui/overlay.h" "src/overlay.cpp"
     "include/newui/underlay.h" "src/underlay.cpp"
-    "include/newui/popuptool.h" "src/popuptool.cpp"
+    "include/newui/popuptool.h"
     "include/newui/action.h"
     "include/newui/actioncontext.h" "src/actioncontext.cpp"
     "include/newui/command.h" "src/command.cpp"
-    "include/newui/clipboardmgr.h" "src/clipboardmgr.cpp"
-    "include/newui/dibimage.h" "src/dibimage.cpp"
-    "include/newui/dragndrop.h" "src/dragndrop.cpp"
-    "include/newui/enum_format_etc.h" "src/enum_format_etc.cpp"
+    "include/newui/clipboardmgr.h"
+    "include/newui/dibimage.h"
+    "include/newui/dragndrop.h"
     "include/newui/component.h"
     "include/newui/componentsettings.h" "src/componentsettings.cpp"
     "include/newui/binding.h" "src/binding.cpp"
@@ -175,11 +185,113 @@ add_library(newui STATIC
     "include/newui/frameproxy.h" "src/frameproxy.cpp"
     "include/newui/rootviewproxy.h" "src/rootviewproxy.cpp"
     "include/newui/splitter.h" "src/splitter.cpp"
-    "include/newui/toolframe.h" "src/toolframe.cpp"
+    "include/newui/toolframe.h"
     "include/newui/segmentedcontrol.h" "src/segmentedcontrol.cpp"
     "include/newui/svgimage.h" "src/svgimage.cpp"
-    "include/newui/uiinputmanager.h" "src/uiinputmanager.cpp"
+    "include/newui/uiinputmanager.h"
     ${REFLECTION_GENERATED_CPP})
+
+if(WIN32)
+    target_sources(newui PRIVATE
+        "src/win32/application_win32.cpp"
+        "src/win32/rootview_win32.cpp" "src/win32/frame_win32.cpp" "src/win32/presentsurface_win32.cpp" "src/win32/environment_win32.cpp"
+        "include/newui/gdipresentsurface.h" "src/gdipresentsurface.cpp"
+        "include/newui/dxgipresentsurface.h" "src/dxgipresentsurface.cpp"
+        "src/win32/fontmanager_win32.cpp"
+        "src/win32/runloop_win32.cpp"
+        "src/utils.cpp"
+        "src/win32/view_win32.cpp"
+        "src/win32/displaymetrics_win32.cpp"
+        "src/win32/themedstyles.cpp"
+        "src/bundle_frames.cpp"
+        "src/win32/bundle_win32.cpp"
+        "src/filewatcher.cpp"
+        "src/win32/cursor_win32.cpp"
+        "src/win32/uiinputmanager_win32.cpp"
+        "src/win32/graphics_win32.cpp"
+        "src/win32/menus_win32.cpp"
+        "src/win32/dialogs_win32.cpp"
+        "src/win32/popupframe_win32.cpp"
+        "src/win32/uicolormanager_win32.cpp"
+        "src/win32/controls_win32.cpp"
+        "src/win32/text_win32.cpp"
+        "src/text.cpp"
+        "src/popuptool.cpp"
+        "src/win32/popuptool_win32.cpp"
+        "src/win32/clipboardmgr_win32.cpp"
+        "src/dibimage.cpp"
+        "src/dragndrop.cpp"
+        "include/newui/win32/enum_format_etc.h" "include/newui/win32/dragndrop_com.h" "src/enum_format_etc.cpp"
+        "src/win32/toolframe_win32.cpp"
+        "src/win32/controllers_win32.cpp"
+        "src/win32/themedata_win32.cpp")
+endif()
+
+# Placeholders for what has no Apple implementation yet.
+if(APPLE)
+    target_sources(newui PRIVATE
+        "src/apple/fontmanager_apple.cpp"
+        "src/apple/uicolormanager_apple.cpp"
+        "src/apple/graphics_apple.cpp"
+        "src/bundle_frames.cpp"
+        "src/apple/bundle_apple.cpp"
+        "src/apple/specialfolders_apple.cpp"
+        "src/apple/runloop_apple.cpp"
+        "src/apple/controllers_apple.cpp"
+        "src/apple/themedata_apple.cpp"
+        "src/apple/text_apple.cpp"
+        "src/text.cpp"
+        "src/apple/popuptool_apple.cpp"
+        "src/popuptool.cpp"
+        "src/apple/controls_apple.cpp"
+        "src/apple/themedstyles_apple.cpp"
+        "src/apple/environment_apple.cpp")
+    target_link_libraries(newui PUBLIC "-framework CoreText" "-framework CoreGraphics" "-framework CoreFoundation")
+
+    # Windows, views and the application object: AppKit on macOS, inert stand-ins on iOS until there is a UIKit half.
+    if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
+        target_sources(newui PRIVATE
+            "src/apple/view_stub.cpp"
+            "src/apple/displaymetrics_stub.cpp"
+            "src/apple/rootview_apple.cpp"
+            "src/apple/frame_apple.cpp"
+            "src/apple/application_apple.cpp"
+            "src/apple/presentsurface_apple.cpp"
+            "src/apple/clipboardmgr_apple.cpp"
+            "src/apple/menus_apple.cpp"
+            "src/apple/popupframe_apple.cpp"
+            "src/apple/controls_ios_stub.cpp"
+            "src/apple/popuptool_ios_stub.cpp"
+            "src/apple/dialogs_apple.cpp"
+            "src/apple/cursor_stub.cpp"
+            "src/apple/uiinputmanager_stub.cpp"
+            "src/apple/toolframe_apple.cpp")
+    else()
+        set(newui_macos_sources
+            "src/macos/view_macos.mm"
+            "src/macos/displaymetrics_macos.mm"
+            "src/macos/rootview_macos.mm"
+            "src/macos/frame_macos.mm"
+            "src/macos/application_macos.mm"
+            "src/macos/presentsurface_macos.mm"
+            "src/macos/clipboardmgr_macos.mm"
+            "src/macos/menus_macos.mm"
+            "src/macos/popupframe_macos.mm"
+            "src/macos/controls_macos.mm"
+            "src/macos/popuptool_macos.mm"
+            "src/macos/toolframe_macos.mm"
+            "src/macos/dialogs_macos.mm"
+            "src/macos/cursor_macos.mm"
+            "src/macos/uiinputmanager_macos.mm"
+            "src/macos/textinput_macos.mm"
+            "src/macos/dragndrop_macos.mm"
+            "src/macos/appearance_macos.mm")
+        target_sources(newui PRIVATE ${newui_macos_sources})
+        set_source_files_properties(${newui_macos_sources} PROPERTIES COMPILE_FLAGS "-fobjc-arc")
+        target_link_libraries(newui PUBLIC "-framework AppKit" "-framework QuartzCore"
+                              "-framework UniformTypeIdentifiers")
+    endif()
+endif()
 
 add_dependencies(newui newui_version)
 
@@ -215,7 +327,10 @@ target_include_directories(newui PRIVATE
 # used by UIColorManager::colorFor() for the real Windows accent color.
 # Shlwapi: SHCreateMemStream, used by VirtualFileDataObject (dragndrop.cpp)
 # to hand Explorer an in-memory CFSTR_FILECONTENTS IStream per virtual file.
-target_link_libraries(newui PUBLIC blend2d::blend2d Comctl32.lib Uxtheme.lib Ole32.lib Uuid.lib Shell32.lib Advapi32.lib Dwmapi.lib Shlwapi.lib d3d11.lib dxgi.lib dxguid.lib)
+target_link_libraries(newui PUBLIC blend2d::blend2d)
+if(WIN32)
+    target_link_libraries(newui PUBLIC Comctl32.lib Uxtheme.lib Ole32.lib Uuid.lib Shell32.lib Advapi32.lib Dwmapi.lib Shlwapi.lib d3d11.lib dxgi.lib dxguid.lib)
+endif()
 
 # Precompiled header
 # ===================
@@ -225,7 +340,10 @@ target_link_libraries(newui PUBLIC blend2d::blend2d Comctl32.lib Uxtheme.lib Ole
 # actively-developed local headers (view.h, subview.h, rootview.h, etc.)
 # are deliberately left out of it. PRIVATE so PCH usage doesn't leak into
 # targets that link against newui.
-target_precompile_headers(newui PRIVATE src/newuicommon_precomp.h)
+# The precompiled header pulls in <windows.h>, so it is Windows-only.
+if(WIN32)
+    target_precompile_headers(newui PRIVATE src/newuicommon_precomp.h)
+endif()
 
 # Resource bundles
 # =================
@@ -238,9 +356,15 @@ target_precompile_headers(newui PRIVATE src/newuicommon_precomp.h)
 # not called anywhere by default, since no target has resources of its own yet.
 function(newui_add_resources target resourceSourceDir)
     if(EXISTS "${resourceSourceDir}")
+        # A .app keeps them in Contents/Resources (see bundle_apple.cpp), not beside the executable.
+        set(resourceDestination "$<TARGET_FILE_DIR:${target}>/Resources")
+        get_target_property(isBundle ${target} MACOSX_BUNDLE)
+        if(APPLE AND isBundle)
+            set(resourceDestination "$<TARGET_BUNDLE_CONTENT_DIR:${target}>/Resources")
+        endif()
         add_custom_command(TARGET ${target} POST_BUILD
             COMMAND ${CMAKE_COMMAND} -E copy_directory
-                "${resourceSourceDir}" "$<TARGET_FILE_DIR:${target}>/Resources"
+                "${resourceSourceDir}" "${resourceDestination}"
             COMMENT "Copying resources for ${target}")
     endif()
 endfunction()
@@ -262,6 +386,10 @@ function(newui_add_bundle_info target infoJsonPath)
     endif()
 endfunction()
 
+# The app, examples, demos, automation and unit tests are still Windows-only (TODO(macport): Step 4.4 brings the
+# platform-neutral tests over).
+if(WIN32)
+
 add_executable(newui_app
     src/main.cpp
  "src/runloop.cpp" "include/newui/keyboard_constants.h" "include/newui/utils.h" "src/utils.cpp" "src/view.cpp" "include/newui/mouse_constants.h" "include/newui/color_constants.h" "include/newui/custom_message_constants.h" "src/viewstyle.cpp" "include/newui/reflectionio.h")
@@ -270,6 +398,28 @@ target_link_libraries(newui_app PRIVATE newui)
 
 add_subdirectory(examples)
 add_subdirectory(demos)
+
+endif() # WIN32
+
+# The examples that run on macOS so far (the rest join as their Windows-only code is removed).
+if(APPLE AND NOT CMAKE_SYSTEM_NAME STREQUAL "iOS")
+    # Built as real .app bundles: Info.plist, and resources (if any) in Contents/Resources.
+    foreach(example example1 layout1 animation1 themes1 mvc1 popuptool1 dialogs1 controls1 dragdrop1 command1)
+        add_executable(${example} MACOSX_BUNDLE examples/${example}.cpp)
+        target_link_libraries(${example} PRIVATE newui)
+        set_target_properties(${example} PROPERTIES
+            MACOSX_BUNDLE_BUNDLE_NAME ${example}
+            MACOSX_BUNDLE_GUI_IDENTIFIER org.newui.examples.${example}
+            MACOSX_BUNDLE_BUNDLE_VERSION 1
+            MACOSX_BUNDLE_SHORT_VERSION_STRING 1.0
+            XCODE_ATTRIBUTE_PRODUCT_BUNDLE_IDENTIFIER org.newui.examples.${example})
+    endforeach()
+    target_sources(popuptool1 PRIVATE examples/popup-card.svg)
+    set_source_files_properties(examples/popup-card.svg PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
+
+    # The demos that run on macOS so far.
+    add_subdirectory(demos/manyrows)
+endif()
 
 # GoogleTest - Testing Framework
 # ==============================
@@ -282,8 +432,10 @@ set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
 add_subdirectory(3rdparty/googletest)
 
 enable_testing()
+if(WIN32)
 # Opt-in GUI-test automation (see include/newui/automation.h): only test builds link this.
 add_library(newui_automation STATIC include/newui/automation.h src/automation.cpp)
 target_link_libraries(newui_automation PUBLIC newui)
+endif() # WIN32
 
 add_subdirectory(unittests)

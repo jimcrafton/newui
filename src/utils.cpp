@@ -1,8 +1,12 @@
 #include "newui/newui.h"
 #include "newui/utils.h"
+#include "newui/win32/nativehandles.h"
 #include "newui/keyboard_constants.h"
 #include "newui/mouse_constants.h"
 #include <bitset>
+#include <cstdlib>
+#include <cstring>
+#include <memory>
 #include <KnownFolders.h>
 #include <ShlObj.h>
 
@@ -34,15 +38,6 @@ namespace newui {
 		std::string result(static_cast<std::size_t>(required), '\0');
 		::WideCharToMultiByte(CP_UTF8, 0, text.c_str(), static_cast<int>(text.size()), result.data(), required, nullptr, nullptr);
 		return result;
-	}
-
-	std::string normalizePath(std::string path)
-	{
-		for (char& c : path) {
-			if (c == '\\') c = '/';
-		}
-		while (path.size() > 1 && path.back() == '/') path.pop_back();
-		return path;
 	}
 
 	std::string toLowerCase(const std::string& text)
@@ -101,52 +96,6 @@ namespace newui {
 		}
 		return normalizePath(wideToUtf8(file));
 	}
-
-	std::string extractNamespace(const std::type_info& info)
-	{
-		std::string result = "";
-
-		std::string name = info.name();
-
-		// Same MSVC "class "/"struct "/"enum "/"union " keyword prefix
-		// demangleTypeName() (below) strips - without this, the namespace
-		// would come back as e.g. "class newui::" instead of "newui::".
-		static const char* kPrefixes[] = { "class ", "struct ", "enum ", "union " };
-		for (const char* prefix : kPrefixes) {
-			size_t len = std::strlen(prefix);
-			if (name.compare(0, len, prefix) == 0) {
-				name.erase(0, len);
-				break;
-			}
-		}
-
-		size_t pos = name.rfind("::");
-		if (pos != std::string::npos) {
-			result = name.substr(0, pos + 2);
-		}
-		return result;
-	}
-
-	std::string demangleTypeName(const std::type_info& info) {
-		std::string name = info.name();
-
-		static const char* kPrefixes[] = { "class ", "struct ", "enum ", "union " };
-		for (const char* prefix : kPrefixes) {
-			size_t len = std::strlen(prefix);
-			if (name.compare(0, len, prefix) == 0) {
-				name.erase(0, len);
-				break;
-			}
-		}
-
-		size_t pos = name.rfind("::");
-		if (pos != std::string::npos) {
-			name.erase(0, pos + 2);
-		}
-
-		return name;
-	}
-
 
 	std::uint32_t translateVirtualKey(int vkCode, int charCode) {
 		std::uint32_t result = 0;
@@ -574,7 +523,7 @@ namespace newui {
 	}
 
 
-	std::uint32_t translateButtonMask(UINT win32ButtonMask)
+	std::uint32_t translateButtonMask(std::uint32_t win32ButtonMask)
 	{
 		std::uint32_t result = mbmUndefined;
 
@@ -593,7 +542,7 @@ namespace newui {
 		return result;
 	}
 
-	std::uint32_t translateKeyMask(UINT win32KeyMask)
+	std::uint32_t translateKeyMask(std::uint32_t win32KeyMask)
 	{
 		std::uint32_t result = kmUndefined;
 
@@ -613,8 +562,20 @@ namespace newui {
 	}
 
 
-	bool translateKeyEventInfo(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam, KeyboardEventInfo& outInfo)
+	std::uint32_t currentKeyModifiers()
 	{
+		// GetKeyState for the same reason as in translateKeyEventInfo() below.
+		std::uint32_t result = kmUndefined;
+		if (GetKeyState(VK_SHIFT) < 0) result |= kmShift;
+		if (GetKeyState(VK_CONTROL) < 0) result |= kmCtrl;
+		if (GetKeyState(VK_MENU) < 0) result |= kmAlt;
+		return result;
+	}
+
+
+	bool translateKeyEventInfo(NativeWindowHandle hwndHandle, NativeMessage message, NativeWParam wParam, NativeLParam lParam, KeyboardEventInfo& outInfo)
+	{
+		HWND hwnd = newui::win32::toHWND(hwndHandle);
 		BYTE keyState[256];
 
 		memset(keyState, 0, sizeof(keyState));

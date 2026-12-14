@@ -37,7 +37,7 @@ namespace newui {
         // owner relationship is what keeps this correctly stacked above/
         // tied to the real window that spawned it (e.g. so it doesn't
         // outlive or float independently of that window).
-        bool initialize(HWND owner);
+        bool initialize(NativeWindowHandle owner);
 
         // Frame::setBounds() (inherited) only ever updates this object's
         // own bounds_/rootView_ sizing model - it never actually moves the
@@ -62,10 +62,10 @@ namespace newui {
         DismissedDelegate onDismissed;
 
     protected:
-        bool handleMessage(UINT message, WPARAM wParam, LPARAM lParam, LRESULT& outLRESULT) override;
+        bool handleMessage(NativeMessage message, NativeWParam wParam, NativeLParam lParam, NativeLResult& outLRESULT) override;
 
     private:
-        HWND owner_ = nullptr;
+        NativeWindowHandle owner_ = nullptr;
 
         // A WH_MOUSE_LL (low-level, system-wide) hook, installed only
         // while shown, is used to detect an outside click - not
@@ -89,17 +89,17 @@ namespace newui {
         // GetWindowRect() and never calls SetCapture/eats the message, so
         // normal child-HWND click routing inside the popup - and every
         // other application's own input - is unaffected.
-        HHOOK mouseHook_ = nullptr;
+        void* mouseHook_ = nullptr;   // HHOOK on Windows
         void installOutsideClickHook();
         void removeOutsideClickHook();
-        static LRESULT CALLBACK MouseHookProc(int code, WPARAM wParam, LPARAM lParam);
+        static NativeLResult MouseHookProc(int code, NativeWParam wParam, NativeLParam lParam);
 
         // dismiss() posts this to itself from MouseHookProc rather than
         // acting directly inside the hook - a hook procedure should stay
         // minimal and not reenter window/message state from within
         // another thread's (or even this same thread's, mid-dispatch)
         // hook chain.
-        static constexpr UINT kDismissMessage = WM_APP + 0x317;
+        static constexpr NativeMessage kDismissMessage = 0x8000 + 0x317;   // WM_APP + 0x317
     };
 
 }

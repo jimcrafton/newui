@@ -7,6 +7,7 @@
 #include "newui/rootview.h"
 #include "newui/runloop.h"
 #include "newui/subview.h"
+#include "newui/win32/nativehandles.h"
 
 #include <gtest/gtest.h>
 
@@ -149,7 +150,7 @@ TEST_F(WindowClose, FeatureControllersAreFreedBeforeAnyViewAndHearNothingAfterwa
     auto* controller = new MainWindowController(*frame);
     frame->addComponent(controller);
     ASSERT_TRUE(frame->initialize());
-    ::ShowWindow(frame->frameHandle(), SW_HIDE);
+    ::ShowWindow(newui::win32::toHWND(frame->frameHandle()), SW_HIDE);
     ASSERT_TRUE(controller->isLoaded());
     ASSERT_TRUE(controller->first);
     ASSERT_TRUE(controller->second);
@@ -159,7 +160,7 @@ TEST_F(WindowClose, FeatureControllersAreFreedBeforeAnyViewAndHearNothingAfterwa
     ASSERT_EQ(countOf("second heard ping"), 1u);
     g_events.clear();
 
-    closeWindow(frame->frameHandle());
+    closeWindow(newui::win32::toHWND(frame->frameHandle()));
 
     // "second" goes first: "first" still hears its ping, then neither hears the view's.
     EXPECT_EQ(g_events, (std::vector<std::string>{
@@ -177,20 +178,20 @@ TEST_F(WindowClose, TheWindowIsStillUsableWhileRootOwnedControllersAreFreed) {
     auto* controller = new MainWindowController(*frame);
     frame->addComponent(controller);
     ASSERT_TRUE(frame->initialize());
-    ::ShowWindow(frame->frameHandle(), SW_HIDE);
+    ::ShowWindow(newui::win32::toHWND(frame->frameHandle()), SW_HIDE);
 
     bool checked = false;
     controller->first->onBeforeDestruction = [&]() {
-        EXPECT_TRUE(::IsWindow(frame->frameHandle()));
+        EXPECT_TRUE(::IsWindow(newui::win32::toHWND(frame->frameHandle())));
         WINDOWPLACEMENT placement = {};
         placement.length = sizeof(placement);
-        EXPECT_TRUE(::GetWindowPlacement(frame->frameHandle(), &placement));
-        EXPECT_TRUE(::IsWindow(frame->rootView().windowHandle()));
+        EXPECT_TRUE(::GetWindowPlacement(newui::win32::toHWND(frame->frameHandle()), &placement));
+        EXPECT_TRUE(::IsWindow(newui::win32::toHWND(frame->rootView().windowHandle())));
         EXPECT_EQ(controller->view->parent(), &frame->rootView());
         checked = true;
     };
 
-    closeWindow(frame->frameHandle());
+    closeWindow(newui::win32::toHWND(frame->frameHandle()));
 
     EXPECT_TRUE(checked);
     frame->free();
@@ -201,18 +202,18 @@ TEST_F(WindowClose, AVetoedCloseFreesNothing) {
     auto* controller = new MainWindowController(*frame);
     frame->addComponent(controller);
     ASSERT_TRUE(frame->initialize());
-    ::ShowWindow(frame->frameHandle(), SW_HIDE);
+    ::ShowWindow(newui::win32::toHWND(frame->frameHandle()), SW_HIDE);
     controller->allowClose = false;
 
-    closeWindow(frame->frameHandle());
+    closeWindow(newui::win32::toHWND(frame->frameHandle()));
 
-    EXPECT_TRUE(::IsWindow(frame->frameHandle()));
+    EXPECT_TRUE(::IsWindow(newui::win32::toHWND(frame->frameHandle())));
     EXPECT_TRUE(controller->first);
     EXPECT_TRUE(controller->second);
     EXPECT_EQ(countOf("will close"), 0u);
 
     controller->allowClose = true;
-    closeWindow(frame->frameHandle());
+    closeWindow(newui::win32::toHWND(frame->frameHandle()));
     EXPECT_FALSE(controller->first);
     EXPECT_EQ(countOf("deleted first"), 1u);
     frame->free();
@@ -221,7 +222,7 @@ TEST_F(WindowClose, AVetoedCloseFreesNothing) {
 TEST_F(WindowClose, RootOwnedViewControllersAndTheirChildrenAreFreedOnce) {
     auto* frame = new Frame();
     ASSERT_TRUE(frame->initialize());
-    ::ShowWindow(frame->frameHandle(), SW_HIDE);
+    ::ShowWindow(newui::win32::toHWND(frame->frameHandle()), SW_HIDE);
     newui::RootView& root = frame->rootView();
     PaneController* parent = root.createOwned<PaneController>("parent");
     parent->present(&root);
@@ -229,7 +230,7 @@ TEST_F(WindowClose, RootOwnedViewControllersAndTheirChildrenAreFreedOnce) {
     parent->addChildController(child, ChildOwnership::Parent);
     Watched<PaneController> childReference(child);
 
-    closeWindow(frame->frameHandle());
+    closeWindow(newui::win32::toHWND(frame->frameHandle()));
 
     EXPECT_FALSE(childReference);
     EXPECT_EQ(countOf("deleted child"), 1u);

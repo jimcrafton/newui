@@ -9,6 +9,7 @@
 #include "newui/runloop.h"
 #include "newui/splitter.h"
 #include "newui/subview.h"
+#include "newui/win32/nativehandles.h"
 
 #include <gtest/gtest.h>
 
@@ -492,7 +493,7 @@ void drainQuitMessages() {
 TEST_F(ViewOwnership, ClosingARealFrameFreesRootOwnedComponentsBeforeTheViews) {
     auto* frame = new newui::Frame();
     ASSERT_TRUE(frame->initialize());
-    ::ShowWindow(frame->frameHandle(), SW_HIDE);
+    ::ShowWindow(newui::win32::toHWND(frame->frameHandle()), SW_HIDE);
     newui::RootView& root = frame->rootView();
 
     auto* container = new ProbeView("container");
@@ -503,7 +504,7 @@ TEST_F(ViewOwnership, ClosingARealFrameFreesRootOwnedComponentsBeforeTheViews) {
     bool viewsAlive = false;
     controller->onBeforeDestruction = [&]() { viewsAlive = countOf("destroyed container") == 0 && container->parent() != nullptr; };
 
-    ::DestroyWindow(frame->frameHandle());
+    ::DestroyWindow(newui::win32::toHWND(frame->frameHandle()));
     drainQuitMessages();
 
     EXPECT_TRUE(viewsAlive);
@@ -526,7 +527,7 @@ TEST(ViewOwnershipDeathTest, DeletingAFrameWithALiveWindowAndRootViewStillFailsL
         {
             auto* frame = new newui::Frame();
             if (frame->initialize()) {
-                ::ShowWindow(frame->frameHandle(), SW_HIDE);
+                ::ShowWindow(newui::win32::toHWND(frame->frameHandle()), SW_HIDE);
                 delete frame;
             }
         },

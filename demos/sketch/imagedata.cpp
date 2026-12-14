@@ -8,7 +8,7 @@
 #include <algorithm>
 
 #ifdef _WIN32
-#include "newui/newui.h"
+#include "newui/win32/winheaders.h"
 #include <wincodec.h>
 #include <wrl/client.h>
 #endif

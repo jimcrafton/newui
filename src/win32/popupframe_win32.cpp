@@ -1,4 +1,5 @@
 #include "newui/popupframe.h"
+#include "newui/win32/nativehandles.h"
 
 #include <dwmapi.h>
 
@@ -24,7 +25,7 @@ namespace newui {
         removeOutsideClickHook();
     }
 
-    bool PopupFrame::initialize(HWND owner) {
+    bool PopupFrame::initialize(NativeWindowHandle owner) {
         owner_ = owner;
 
         WNDCLASSEXA wcex = {};
@@ -35,8 +36,8 @@ namespace newui {
         // CS_VREDRAW/CS_DBLCLKS carried over from Frame::initialize() -
         // same reasoning, unrelated to the popup-specific styling below.
         wcex.style = CS_HREDRAW | CS_VREDRAW | CS_DBLCLKS | CS_DROPSHADOW;
-        wcex.lpfnWndProc = &Frame::WndProc;
-        wcex.hInstance = Application::instance().instanceHandle();
+        wcex.lpfnWndProc = reinterpret_cast<WNDPROC>(&Frame::WndProc);
+        wcex.hInstance = newui::win32::toHINSTANCE(Application::instance().instanceHandle());
         wcex.lpszClassName = className.c_str();
         ::RegisterClassExA(&wcex);
 
@@ -45,8 +46,8 @@ namespace newui {
             WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
             className.c_str(), "", WS_POPUP | WS_BORDER,
             b.left(), b.top(), b.size().width, b.size().height,
-            owner_, NULL,
-            Application::instance().instanceHandle(),
+            newui::win32::toHWND(owner_), NULL,
+            newui::win32::toHINSTANCE(Application::instance().instanceHandle()),
             this
         );
 
@@ -55,7 +56,7 @@ namespace newui {
         }
 
         // frameHandle() was set in Frame::WndProc during WM_NCCREATE.
-        if (hwnd != frameHandle()) {
+        if (hwnd != newui::win32::toHWND(frameHandle())) {
             return false;
         }
 
@@ -64,15 +65,15 @@ namespace newui {
         // older builds, same "square corners, nothing else different"
         // fallback every other app not opting in already gets there.
         DWM_WINDOW_CORNER_PREFERENCE corner = DWMWCP_ROUND;
-        ::DwmSetWindowAttribute(frameHandle(), DWMWA_WINDOW_CORNER_PREFERENCE, &corner, sizeof(corner));
+        ::DwmSetWindowAttribute(newui::win32::toHWND(frameHandle()), DWMWA_WINDOW_CORNER_PREFERENCE, &corner, sizeof(corner));
 
         return Component::initialize();
     }
 
     void PopupFrame::moveTo(const Rect& screenBounds) {
         setBounds(screenBounds);
-        if (frameHandle() != nullptr) {
-            ::SetWindowPos(frameHandle(), NULL,
+        if (newui::win32::toHWND(frameHandle()) != nullptr) {
+            ::SetWindowPos(newui::win32::toHWND(frameHandle()), NULL,
                 int(screenBounds.left()), int(screenBounds.top()),
                 int(screenBounds.size().width), int(screenBounds.size().height),
                 SWP_NOZORDER | SWP_NOACTIVATE);
@@ -80,26 +81,26 @@ namespace newui {
     }
 
     void PopupFrame::show() {
-        if (frameHandle() == nullptr) {
+        if (newui::win32::toHWND(frameHandle()) == nullptr) {
             return;
         }
         // SW_SHOWNOACTIVATE, never SW_SHOW - this window must not steal
         // activation from owner_, consistent with WS_EX_NOACTIVATE.
-        ::ShowWindow(frameHandle(), SW_SHOWNOACTIVATE);
-        ::RedrawWindow(frameHandle(), NULL, NULL, RDW_INVALIDATE | RDW_ERASENOW | RDW_ALLCHILDREN);
+        ::ShowWindow(newui::win32::toHWND(frameHandle()), SW_SHOWNOACTIVATE);
+        ::RedrawWindow(newui::win32::toHWND(frameHandle()), NULL, NULL, RDW_INVALIDATE | RDW_ERASENOW | RDW_ALLCHILDREN);
         installOutsideClickHook();
     }
 
     void PopupFrame::hide() {
-        if (frameHandle() == nullptr) {
+        if (newui::win32::toHWND(frameHandle()) == nullptr) {
             return;
         }
         removeOutsideClickHook();
-        ::ShowWindow(frameHandle(), SW_HIDE);
+        ::ShowWindow(newui::win32::toHWND(frameHandle()), SW_HIDE);
     }
 
     bool PopupFrame::isVisible() const {
-        return frameHandle() != nullptr && ::IsWindowVisible(frameHandle()) != FALSE;
+        return newui::win32::toHWND(frameHandle()) != nullptr && ::IsWindowVisible(newui::win32::toHWND(frameHandle())) != FALSE;
     }
 
     void PopupFrame::installOutsideClickHook() {
@@ -112,21 +113,22 @@ namespace newui {
         // same process (not a separate DLL injected into others). See
         // mouseHook_'s own doc comment (popupframe.h) for why a plain
         // (thread-scoped) WH_MOUSE hook isn't enough here.
-        mouseHook_ = ::SetWindowsHookExA(WH_MOUSE_LL, &PopupFrame::MouseHookProc, NULL, 0);
+        mouseHook_ = (void*)::SetWindowsHookExA(WH_MOUSE_LL, reinterpret_cast<HOOKPROC>(&PopupFrame::MouseHookProc), NULL, 0);
     }
 
     void PopupFrame::removeOutsideClickHook() {
         if (mouseHook_ == nullptr) {
             return;
         }
-        ::UnhookWindowsHookEx(mouseHook_);
+        ::UnhookWindowsHookEx(static_cast<HHOOK>(mouseHook_));
         mouseHook_ = nullptr;
         if (t_hookOwner == this) {
             t_hookOwner = nullptr;
         }
     }
 
-    LRESULT CALLBACK PopupFrame::MouseHookProc(int code, WPARAM wParam, LPARAM lParam) {
+    NativeLResult PopupFrame::MouseHookProc(int code, NativeWParam wParam, NativeLParam lParam) {
+        static_assert(kDismissMessage == WM_APP + 0x317, "kDismissMessage must stay WM_APP + 0x317");
         // HC_ACTION is the only code carrying real message data - other
         // (rare, undocumented-use) codes must be passed straight through
         // without inspecting lParam. WH_MOUSE_LL only ever delivers the
@@ -140,7 +142,7 @@ namespace newui {
                 case WM_MBUTTONDOWN: {
                     auto* hookStruct = reinterpret_cast<MSLLHOOKSTRUCT*>(lParam);
                     RECT windowRect = {};
-                    HWND popupHwnd = t_hookOwner->frameHandle();
+                    HWND popupHwnd = newui::win32::toHWND(t_hookOwner->frameHandle());
                     if (popupHwnd != nullptr && ::GetWindowRect(popupHwnd, &windowRect)) {
                         if (!::PtInRect(&windowRect, hookStruct->pt)) {
                             // Don't act on window/hook state directly from
@@ -175,7 +177,7 @@ namespace newui {
         return ::CallNextHookEx(NULL, code, wParam, lParam);
     }
 
-    bool PopupFrame::handleMessage(UINT message, WPARAM wParam, LPARAM lParam, LRESULT& outLRESULT) {
+    bool PopupFrame::handleMessage(NativeMessage message, NativeWParam wParam, NativeLParam lParam, NativeLResult& outLRESULT) {
         switch (message) {
             case WM_CREATE: {
                 // Unlike Frame::handleMessage()'s own WM_CREATE case, a

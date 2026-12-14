@@ -1,5 +1,6 @@
 #pragma once
 
+#include <newui/platform.h>
 #include <memory>
 #include <vector>
 
@@ -17,6 +18,7 @@
 
 namespace newui {
     class Frame;
+    namespace detail { struct MacAccess; }
 
 	class SubView;
 
@@ -75,7 +77,7 @@ namespace newui {
         // the safe, tested case (MenuBar's own popup code, Bundle's
         // Frame-based loadRootView() overload) - both already null-check
         // it.
-        RootView(HWND externalParentHwnd, HINSTANCE instanceHandle, const newui::Rect& bounds, const std::string& name);
+        RootView(NativeWindowHandle externalParentHwnd, NativeInstanceHandle instanceHandle, const newui::Rect& bounds, const std::string& name);
 
         virtual ~RootView();
 
@@ -101,7 +103,12 @@ namespace newui {
         RedrawNeededDelegate onRedrawNeeded;
 
         void markDirty();
-        void markDirty(const View* fromView, const newui::Rect& rect);
+        // virtual (as are notifySubViewRemoved()/generateDefaultName() below) so shared View code calls them
+        // without linking against rootview.cpp.
+        virtual void markDirty(const View* fromView, const newui::Rect& rect);
+
+        //@reflect ignore=true
+        RootView* asRootView() override { return this; }
 
         // Repaints this RootView's entire tree into getImageBuffer() and
         // calls presentRepaintedBuffer(), synchronously, right now -
@@ -265,7 +272,7 @@ namespace newui {
         //into the coordinate system of root view
         void invalidate(View* fromView, const newui::Rect* invalidArea);
 
-        std::tuple<RootView*, SubView*> getTarget(HWND hwnd);
+        std::tuple<RootView*, SubView*> getTarget(NativeWindowHandle hwnd);
 
         // Which SubView the mouse is currently over (nullptr if none) -
         // updated on every mouse move/leave; drives onMouseEntered()/
@@ -353,15 +360,15 @@ namespace newui {
         // was) deleted. No got/lostFocus or entered/left events fire for
         // this - the view is on its way out, nothing left to safely
         // notify.
-        void notifySubViewRemoved(SubView* removedSubtreeRoot);
+        virtual void notifySubViewRemoved(SubView* removedSubtreeRoot);
 
         // The live Win32 window handle backing this RootView, or nullptr
         // before initialize() has created it. Needed by anything that has
         // to talk to a real Win32 API against this window directly - e.g.
         // ThemedViewStyle (viewstyle.h) opening an HTHEME via
         // OpenThemeData(), which requires a real HWND.
-        HWND windowHandle() const {
-            return viewHwnd_;
+        NativeWindowHandle windowHandle() const {
+            return viewHandle_;
         }
 
         // Cached DPI/font-relative metrics for this RootView's own window -
@@ -437,7 +444,7 @@ namespace newui {
         // View::propagateRootView() for any newly attached View whose
         // name() is still "" - not normally called directly.
         //@reflect ignore=true
-        std::string generateDefaultName(const View& view);
+        virtual std::string generateDefaultName(const View& view);
 
         // Backs generateDefaultName() (and, via View::propagateRootView()/
         // setName(), reserves every hand-set name too, so a later
@@ -465,7 +472,7 @@ namespace newui {
         // mouse events straight from the pointer messages; a second tap in place is a double-click. True then, and
         // Windows makes no mouse messages of its own. False: not taken.
         //@reflect ignore=true
-        bool penMessage(UINT message, const PenState& state);
+        bool penMessage(NativeMessage message, const PenState& state);
 
     protected:
         // Win32-message-driven event entry points - protected (not
@@ -479,6 +486,8 @@ namespace newui {
 		void mouseMove(const Point& pt, std::uint32_t btnMask, std::uint32_t keyMask);
         void mouseEntered(const Point& pt);
         void mouseWheel(const Point& pt, float mouseDelta, std::uint32_t btnMask, std::uint32_t keyMask);
+        // A scroll as View::onScroll describes it; pixelsPerNotch converts a precise amount for wheel-only listeners.
+        void mouseScroll(const Point& pt, const Point& amount, bool precise, float pixelsPerNotch);
         void mouseLeft(const Point& pt, std::uint32_t btnMask, std::uint32_t keyMask);
         void mouseUp(const Point& pt, std::uint32_t btnMask, std::uint32_t keyMask);
         void mouseDblClick(const Point& pt, std::uint32_t btnMask, std::uint32_t keyMask);
@@ -543,9 +552,10 @@ namespace newui {
         // See its own definition comment (rootview.cpp) - called once
         // from each constructor.
         void initDefaultBackground();
+        Color systemBackground_;  // the system's colour as last applied: a background still equal to it follows a theme change
 
 	    Frame* parentFrame_ = nullptr;
-		HWND viewHwnd_ = nullptr;
+		NativeWindowHandle viewHandle_ = nullptr;
 
 		// See displayMetrics()/refreshDisplayMetrics() above.
 		DisplayMetrics displayMetrics_ = DisplayMetrics::forWindow(nullptr);
@@ -553,8 +563,8 @@ namespace newui {
 		// Only set when constructed via the standalone (Frame-less)
 		// constructor above - parentFrame_ stays nullptr in that case.
 		// See initialize()'s parent/hInstance resolution.
-		HWND externalParentHwnd_ = nullptr;
-		HINSTANCE externalInstanceHandle_ = nullptr;
+		NativeWindowHandle externalParentHandle_ = nullptr;
+		NativeInstanceHandle externalInstanceHandle_ = nullptr;
 
         // Owns getImageBuffer()'s pixels and the final transfer of them to
         // the window - see PresentSurface (presentsurface.h). Always
@@ -616,13 +626,13 @@ namespace newui {
 
         void resizeImageBuffer(int width, int height);
 
-        WNDPROC defaultWndProc_ = nullptr;
-        WNDPROC wndProc_ = nullptr;
+        NativeWindowProc defaultWndProc_ = nullptr;
+        NativeWindowProc wndProc_ = nullptr;
 
         bool mouseEnteredControl_ = false;
 
         PenState penState_;
-        bool updatePenState(WPARAM wParam);   // false when the message is not a pen's
+        bool updatePenState(NativeWParam wParam);   // false when the message is not a pen's
         bool directPen_ = false;              // a contact taken by penMessage() is down
         Point directPenPoint_;
         Point directPenPressPoint_;
@@ -643,7 +653,8 @@ namespace newui {
         // automatically - pure listening plumbing with zero behavioral
         // effect until some View actually calls setDropTarget(), so there's
         // no reason to make this opt-in per window.
-        Microsoft::WRL::ComPtr<COMDropTarget> comDropTarget_;
+        // Type-erased so this header needs no COM/WRL: the Windows code in rootview.cpp stores a holder of a ComPtr<COMDropTarget> here.
+        std::shared_ptr<void> comDropTarget_;
 
         // Mouse/keyboard routing state - see hoveredSubView()/
         // capturedSubView()/focusedSubView() above for what each means.
@@ -688,18 +699,21 @@ namespace newui {
         // design-time or not (that's the whole point of selecting it).
         SubView* resolveInteractiveHit(const Point& pt, Point& outLocalPt) const;
 
-        bool handleMessage(UINT message, WPARAM wParam, LPARAM lParam, LRESULT& outLRESULT);
+        bool handleMessage(NativeMessage message, NativeWParam wParam, NativeLParam lParam, NativeLResult& outLRESULT);
 
-        static LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam);
+        static NativeLResult WndProc(NativeWindowHandle hWnd, NativeMessage message, NativeWParam wParam, NativeLParam lParam);
 
     public:
         // The RootView whose window is hwnd, or nullptr if hwnd is not a RootView's window (a Frame, a native control).
-        static RootView* fromWindow(HWND hwnd);
+        static RootView* fromWindow(NativeWindowHandle hwnd);
 
     private:
 
 
         void viewCreated();
+
+        // The macOS window/view classes (src/macos) feed native events into the protected entry points above.
+        friend struct detail::MacAccess;
     };
 
 }

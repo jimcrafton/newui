@@ -40,7 +40,7 @@ namespace {
 }
 
 TEST(ManyRowsSaver, TempPathKeepsTheExtensionSoTheFormatIsTheSame) {
-    EXPECT_EQ(std::filesystem::path(ManyRowsSaver::tempPathFor("C:\\data\\sales.tsv")).filename().string(), "sales.saving.tsv");
+    EXPECT_EQ(std::filesystem::path(ManyRowsSaver::tempPathFor("data/sales.tsv")).filename().string(), "sales.saving.tsv");
 }
 
 TEST(ManyRowsSaver, WritesATempFileThenTheDocumentMovesItIntoPlace) {

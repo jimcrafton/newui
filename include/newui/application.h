@@ -1,5 +1,6 @@
 #pragma once
 
+#include <newui/platform.h>
 #include <atomic>
 #include <memory>
 #include <mutex>
@@ -115,11 +116,13 @@ public:
         return RunLoop::current();
     }
 
-    HINSTANCE instanceHandle() const {
+    //@reflect ignore=true
+    NativeInstanceHandle instanceHandle() const {
         return instanceHandle_;
     }
 
-	HWND dummyWindowHandle() const {
+	//@reflect ignore=true
+	NativeWindowHandle dummyWindowHandle() const {
 		return dummyWindowHandle_;
 	}
 
@@ -200,12 +203,11 @@ private:
     std::string name_;
     SettingsManager settings_;
     Frame* frame_ = nullptr;
-	HWND dummyWindowHandle_ = nullptr;
-    HINSTANCE instanceHandle_ = nullptr;
+	NativeWindowHandle dummyWindowHandle_ = nullptr;
+    NativeInstanceHandle instanceHandle_ = nullptr;
     
     std::unordered_map<std::string, std::string> customValues_;
 
-    static LRESULT CALLBACK DummyWndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam);
 
     SyncReturn runLoopEnding(RunLoop&);
     SyncReturn runLoopDone(RunLoop&);

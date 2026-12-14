@@ -1,4 +1,6 @@
 #include "newui/rootview.h"
+#include "newui/win32/winheaders.h"
+#include "newui/win32/nativehandles.h"
 #include "newui/subview.h"
 #include "newui/controls.h"
 #include "newui/keyboard_constants.h"
@@ -2335,8 +2337,8 @@ TEST(RootViewStandaloneConstruction, InitializeSucceedsAgainstAnExternalParentHw
     EXPECT_EQ(root.getFrame(), nullptr);
 
     ASSERT_TRUE(root.initialize());
-    EXPECT_NE(root.windowHandle(), nullptr);
-    EXPECT_EQ(::GetParent(root.windowHandle()), externalParent);
+    EXPECT_NE(newui::win32::toHWND(root.windowHandle()), nullptr);
+    EXPECT_EQ(::GetParent(newui::win32::toHWND(root.windowHandle())), externalParent);
 
     root.free();   // before its parent window goes
     ::DestroyWindow(externalParent);
@@ -2357,10 +2359,10 @@ TEST(RootViewTyping, ACharacterFromTheAnsiCodePageArrivesAsItsUnicodeValue) {
     const char euroByte = '\x80';
     wchar_t euro = 0;
     ASSERT_EQ(::MultiByteToWideChar(CP_ACP, 0, &euroByte, 1, &euro, 1), 1);
-    ::SendMessageA(root.windowHandle(), WM_CHAR, 'x', 0);
-    ::SendMessageA(root.windowHandle(), WM_CHAR, 0x80, 0);
-    ::SendMessageA(root.windowHandle(), WM_CHAR, 0xB0, 0);
-    EXPECT_EQ(std::wstring(L"x") + euro + L"\x00b0", field->text())
+    ::SendMessageA(newui::win32::toHWND(root.windowHandle()), WM_CHAR, 'x', 0);
+    ::SendMessageA(newui::win32::toHWND(root.windowHandle()), WM_CHAR, 0x80, 0);
+    ::SendMessageA(newui::win32::toHWND(root.windowHandle()), WM_CHAR, 0xB0, 0);
+    EXPECT_EQ(std::u16string(u"x") + char16_t(euro) + u"\x00b0", field->text())
         << "0x80 is what the ANSI code page says (the euro sign in code page 1252), not U+0080";
 
     root.free();
@@ -2394,7 +2396,7 @@ TEST(RootViewStandaloneConstruction, InitializeFailsWithNoParentAtAll) {
     auto& root = *owner.make<newui::RootView>(nullptr, nullptr, newui::Rect(0, 0, 100, 100), "standaloneRootNoParent");
 
     EXPECT_FALSE(root.initialize());
-    EXPECT_EQ(root.windowHandle(), nullptr);
+    EXPECT_EQ(newui::win32::toHWND(root.windowHandle()), nullptr);
 }
 
 TEST(DesignTimeFlagsTest, DefaultToNoneAndCombineIndependently) {

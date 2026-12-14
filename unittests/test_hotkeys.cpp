@@ -5,6 +5,7 @@
 #include "newui/rootview.h"
 #include "newui/toolframe.h"
 #include "newui/uiinputmanager.h"
+#include "newui/win32/nativehandles.h"
 
 #include <gtest/gtest.h>
 

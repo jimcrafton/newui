@@ -1,10 +1,11 @@
 #include "newui/application.h"
 #include "newui/frame.h"
 #include "newui/toolframe.h"
+#include "newui/win32/nativehandles.h"
+#include "newui/win32/geometryconv.h"
 
 #include <gtest/gtest.h>
 
-#include <windows.h>
 
 namespace {
 
@@ -26,7 +27,7 @@ TEST(FrameWindowRect, IsEmptyWithoutAWindow) {
 TEST(FrameWindowRect, IsTheOuterWindowRectInScreenCoordinatesAfterAMove) {
     auto* owner = newui::Application::instance().createFrame<newui::Frame>();
     ASSERT_TRUE(owner->initialize());
-    ::ShowWindow(owner->frameHandle(), SW_HIDE);
+    ::ShowWindow(newui::win32::toHWND(owner->frameHandle()), SW_HIDE);
     auto* tool = owner->createOwned<newui::ToolFrame>();
     ASSERT_TRUE(tool->initialize(owner->frameHandle()));
 
@@ -41,8 +42,8 @@ TEST(FrameWindowRect, IsTheOuterWindowRectInScreenCoordinatesAfterAMove) {
     EXPECT_FLOAT_EQ(seen.height(), wanted.height());
 
     RECT native{};
-    ASSERT_TRUE(::GetWindowRect(tool->frameHandle(), &native));
-    EXPECT_EQ(newui::Rect(native), seen);
+    ASSERT_TRUE(::GetWindowRect(newui::win32::toHWND(tool->frameHandle()), &native));
+    EXPECT_EQ(newui::win32::fromRECT(native), seen);
 
     const newui::Rect moved(200.0f, 160.0f, 420.0f, 300.0f);
     tool->moveTo(moved);
@@ -57,8 +58,8 @@ TEST(FrameWindowRect, IsTheOuterWindowRectInScreenCoordinatesAfterAMove) {
 TEST(FrameWindowRect, IsEmptyOnceTheWindowIsGone) {
     newui::Frame frame;
     ASSERT_TRUE(frame.initialize());
-    ::ShowWindow(frame.frameHandle(), SW_HIDE);
+    ::ShowWindow(newui::win32::toHWND(frame.frameHandle()), SW_HIDE);
     EXPECT_FALSE(frame.windowRect().empty());
-    ::DestroyWindow(frame.frameHandle());
+    ::DestroyWindow(newui::win32::toHWND(frame.frameHandle()));
     EXPECT_TRUE(frame.windowRect().empty());
 }

@@ -4,6 +4,7 @@
 #include "newui/action.h"
 #include "newui/delegate.h"
 #include "newui/geometry.h"
+#include "newui/platform.h"
 #include "newui/subview.h"
 
 #include <blend2d/blend2d.h>
@@ -169,9 +170,9 @@ namespace newui {
         // without MFT_OWNERDRAW's dark-mode caveat above. Not reflected:
         // a runtime handle can't be saved.
         //@reflect ignore=true
-        HBITMAP bitmap() const { return bitmap_; }
+        NativeBitmapHandle bitmap() const { return bitmap_; }
         //@reflect ignore=true
-        void setBitmap(HBITMAP bitmap) { bitmap_ = bitmap; }
+        void setBitmap(NativeBitmapHandle bitmap) { bitmap_ = bitmap; }
 
         // Fired from Frame's WM_MEASUREITEM (via DispatchMenuMeasureItem())
         // only when ownerDrawn is set. outSize arrives pre-filled with a
@@ -261,7 +262,7 @@ namespace newui {
         // the stack (see ContextMenu::show()'s doc comment). Not reflected:
         // runtime-only, never saved or edited.
         //@reflect ignore=true
-        UINT commandId() const {
+        std::uint32_t commandId() const {
             return commandId_;
         }
 
@@ -277,7 +278,7 @@ namespace newui {
 
         std::vector<MenuItem*> children_;
         MenuItem* parent_ = nullptr;
-        UINT commandId_ = 0;
+        std::uint32_t commandId_ = 0;
         Action* action_ = nullptr;
 
         // The exact HMENU this item was inserted into during the most
@@ -287,7 +288,7 @@ namespace newui {
         // directly. Only valid while that show() call is on the stack;
         // dangles once the popup is torn down (harmless - nothing reads
         // it afterward).
-        HMENU ownerMenu_ = nullptr;
+        NativeMenuHandle ownerMenu_ = nullptr;
 
         MenuState state_;
         std::string text_;
@@ -296,7 +297,7 @@ namespace newui {
         int radioGroup_ = -1;
         std::string shortcutText_;
         bool ownerDrawn_ = false;
-        HBITMAP bitmap_ = nullptr;
+        NativeBitmapHandle bitmap_ = nullptr;
     };
 
     // Builds a real, transient native Win32 popup menu (HMENU) from an
@@ -330,7 +331,7 @@ namespace newui {
         // needed at all. Destroys its native popup before returning
         // regardless of outcome. Returns true iff an item was actually
         // clicked (its onClick already fired by the time this returns).
-        bool show(HWND owner, MenuItem& parentItem, int screenX, int screenY);
+        bool show(NativeWindowHandle owner, MenuItem& parentItem, int screenX, int screenY);
 
         // Looks up the leaf MenuItem registered for id (assigned during
         // the show() currently on the stack) and fires its onClick. If
@@ -339,7 +340,7 @@ namespace newui {
         // about-to-be-destroyed native menu - the model update is what
         // matters, so the next show() over the same parent reflects it).
         // Returns false if id isn't currently known.
-        bool dispatchCommand(UINT id);
+        bool dispatchCommand(std::uint32_t id);
 
         // Explicit model+native update - so a click handler that wants
         // checkbox-style toggle behavior writes
@@ -354,7 +355,7 @@ namespace newui {
         // call, or nullptr before either has run. Exposed for inspection
         // (e.g. tests verifying tree structure via GetMenuItemCount()/
         // GetMenuStringA()/etc. against a real HMENU).
-        HMENU handle() const {
+        NativeMenuHandle handle() const {
             return hmenu_;
         }
 
@@ -371,9 +372,9 @@ namespace newui {
         void buildNativeMenu(MenuItem& parentItem);
 
     private:
-        HMENU hmenu_ = nullptr;
-        std::unordered_map<UINT, MenuItem*> commandMap_;
-        UINT nextCommandId_ = 1000;  // stays clear of low ids - same
+        NativeMenuHandle hmenu_ = nullptr;
+        std::unordered_map<std::uint32_t, MenuItem*> commandMap_;
+        std::uint32_t nextCommandId_ = 1000;  // stays clear of low ids - same
                                       // defensive-headroom habit as
                                       // custom_message_constants.h's
                                       // WM_APP + 1
@@ -382,24 +383,11 @@ namespace newui {
         // already-created native container - CreatePopupMenu() for the
         // top level, or a nested one for a submenu), assigning command
         // ids/ownerMenu_ as it goes - see menus.cpp.
-        void buildMenuLevel(HMENU hmenu, MenuItem& parentItem);
+        void buildMenuLevel(NativeMenuHandle hmenu, MenuItem& parentItem);
     };
 
-    // Handle Frame's WM_MEASUREITEM/WM_DRAWITEM for an ownerDrawn
-    // MenuItem - both identify which MenuItem via
-    // MEASUREITEMSTRUCT::itemData/DRAWITEMSTRUCT::itemData directly (set
-    // to the MenuItem* itself at build time - MSDN's documented way to
-    // identify a menu item in these messages, since itemID isn't reliable
-    // for WM_MEASUREITEM), no ContextMenu instance needed - only ever set
-    // (MIIM_DATA) on items built with ownerDrawn, so any ODT_MENU message
-    // a Frame receives is guaranteed to carry a real MenuItem*, whether it
-    // came from a ContextMenu it's hosting via TrackPopupMenu or (if ever
-    // reintroduced) its own native bar. Return false (Frame should fall
-    // back to DefWindowProcA) if CtlType isn't ODT_MENU. Free functions,
-    // not tied to a specific ContextMenu, since neither ever touches an
-    // instance's own state - just the MenuItem* itemData already carries.
-    bool DispatchMenuMeasureItem(MEASUREITEMSTRUCT& mis);
-    bool DispatchMenuDrawItem(const DRAWITEMSTRUCT& dis);
+    // DispatchMenuMeasureItem()/DispatchMenuDrawItem() (WM_MEASUREITEM/WM_DRAWITEM owner-draw dispatch) are Windows-only:
+    // see <newui/win32/menus_win32.h>.
 
     // A custom-drawn (uxtheme-themed) menu bar - a SubView itself (the bar
     // row), not a native Win32 HMENU bar. A window's own menu bar row
@@ -420,7 +408,10 @@ namespace newui {
     // @reflect category=menutoolbar
     class MenuBar : public SubView {
     public:
+        // On macOS the bar is not drawn: it starts hidden, and its menus appear in the system menu bar while its window
+        // is the active one.
         MenuBar();
+        ~MenuBar() override;
 
         // Replaces root()'s children (the top-level items; the old ones are
         // freed, the new ones become root()'s) and rebuilds this MenuBar's

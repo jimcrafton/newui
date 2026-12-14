@@ -18,6 +18,9 @@
 // its own without needing to know what an earlier demo registered.
 
 #include "newui/newui.h"
+#ifdef _WIN32
+#include "newui/win32/winheaders.h"
+#endif
 #include "newui/animation.h"
 #include "newui/curveinterpolation.h"
 #include "newui/geometry.h"

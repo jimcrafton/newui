@@ -2,7 +2,7 @@
 
 // Shared by test_gdipresentsurface.cpp / test_dxgipresentsurface.cpp.
 
-#include "newui/newui.h"
+#include "newui/win32/winheaders.h"
 
 namespace presenttest {
 

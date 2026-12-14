@@ -10,6 +10,7 @@
 #include <newui/newui.h>
 #include <newui/action.h>
 
+#include <newui/control.h>
 #include <newui/controllers.h>
 #include <newui/delegate.h>
 #include <newui/geometry.h>
@@ -17,135 +18,15 @@
 #include <newui/text.h>
 #include <newui/textstyle.h>
 #include <newui/viewstyle.h>
+#include <newui/themedstyles.h>
 
 #include <blend2d/blend2d.h>
 
 namespace newui {
+    namespace detail {
+        enum class TextEditKey;  // controls_platform.h
+    }
 
-    // The "basic Control" half of this toolkit's Control/Controller split
-    // (see controllers.h's class comment): a SubView that represents
-    // something the user interacts with (a button) or that displays live
-    // status (a progress bar), and that may itself host other SubViews -
-    // but that doesn't own or need any real data behind it. A Control
-    // that *does* need real data (a future ListView/TreeView) is expected
-    // to own a Controller as a member, not become one - see controllers.h.
-    //
-    // Not meant to be instantiated directly (constructor is protected) -
-    // a subclassing point, like UIKit's UIControl, for Button/Progress/
-    // EditControl/TextControl below and future controls.
-    class Control : public SubView {
-    public:
-        enum StateFlags {
-            Disabled    = 0x0001,
-            HighLighted = 0x0002,
-            Selected    = 0x0004,
-            Focused     = 0x0008,
-        };
-
-        class State {
-            public:
-                void setEnabled(bool v) { setDisabled(!v); }
-
-                void setDisabled(bool v) {
-                    state_ = v ? state_ | StateFlags::Disabled : state_ & ~StateFlags::Disabled;
-                }
-
-                bool isEnabled() const { return (state_ & StateFlags::Disabled) == 0; }
-
-                operator std::uint32_t () const { return state_; }
-                State& operator=(const std::uint32_t& rhs) { state_ = rhs; return *this; }
-            private:
-            std::uint32_t   state_ = 0;
-        };
-
-        typedef Delegate<Control> StateChangedDelegate;
-
-        // Fired on a "press, then release while still over this Control's
-        // bounds" gesture - this toolkit's equivalent of UIControl's
-        // target-action .touchUpInside, built on top of View's own raw
-        // onMouseDown/onMouseUp (see Control::Control()) rather than a
-        // separate dispatch mechanism, since Delegate already covers what
-        // UIControl's addTarget:action:for: does (and more - multicast,
-        // lambdas, member functions). Does not fire while disabled() -
-        // see setEnabled().
-        typedef Delegate<Control> ClickDelegate;
-
-        virtual ~Control() {}
-
-        StateChangedDelegate onStateChanged;
-        ClickDelegate onClick;
-
-        // Disabling a Control disables every Control inside it too (isEnabled() is false while any ancestor Control is
-        // disabled); enabling it restores each child to its own setting.
-        void setEnabled(bool v) {
-            state_.setEnabled(v);
-            enabledChanged();
-            for (SubView* child : childViews()) {
-                notifyEnabled(*child);
-            }
-        }
-
-        bool isEnabled() const { return state_.isEnabled() && !insideDisabledControl(); }
-
-        // A disabled Control is never a valid focus target - by mouse click or by Tab - even if acceptsFocus() is true.
-        bool canBecomeFocused() const override { return View::canBecomeFocused() && isEnabled(); }
-
-
-        // Non-owning - see Action's own class comment. Setting this does
-        // not by itself wire this Control's onClick to action's
-        // perform(), nor register action with a RunLoop for hotkey
-        // dispatch (see MenuItem::setAction(), which does register) -
-        // it's just storage a caller can use to keep a Control and the
-        // command it triggers associated with each other.
-        void setAction(Action* action) { action_ = action; }
-
-        Action* action() { return action_; }
-        const Action* action() const { return action_; }
-
-        // The Control Return clicks when nothing in the window handles the key itself, and the one Escape
-        // clicks (WPF's IsDefault/IsCancel, AppKit's defaultButtonCell): see UIInputManager::routeDialogKeyDown().
-        // The first visible, enabled one in the tree wins.
-        bool isDefaultControl() const { return defaultControl_; }
-        void setDefaultControl(bool value) {
-            if (defaultControl_ != value) {
-                defaultControl_ = value;
-                defaultControlChanged();
-            }
-        }
-        bool isCancelControl() const { return cancelControl_; }
-        void setCancelControl(bool value) { cancelControl_ = value; }
-
-        // Whether this key, while this Control has focus, clicks it (a push button: Return and Space).
-        virtual bool activatedByKey(std::uint32_t /*VKeyCode*/) const { return false; }
-
-        // Fires onClick() as a completed click would; nothing while disabled.
-        void click() {
-            if (isEnabled()) {
-                onClick(*this);
-            }
-        }
-
-    protected:
-        Control();
-
-        // isDefaultControl() just changed: a control that draws the difference (Button) updates its look.
-        virtual void defaultControlChanged() {}
-
-    private:
-        // This Control (or an ancestor) was enabled or disabled: a disabled one gives up focus and abandons a pending click.
-        void enabledChanged();
-        static void notifyEnabled(View& view);
-        bool insideDisabledControl() const;
-        void releaseFocus();
-        State state_;
-        bool tracking_ = false;
-        bool defaultControl_ = false;
-        bool cancelControl_ = false;
-        Action* action_ = nullptr;
-
-        SyncReturn handleTrackingMouseDown(View& sender, const Point& pt, std::uint32_t btnMask, std::uint32_t keyMask);
-        SyncReturn handleTrackingMouseUp(View& sender, const Point& pt, std::uint32_t btnMask, std::uint32_t keyMask);
-    };
 
 
 
@@ -390,6 +271,8 @@ namespace newui {
         // (LabelStyle::textRole()). Empty goes back to the state-driven color. A color set with setTextColor() replaces it.
         const std::string& textRole() const { return labelStyle_->textRole(); }
         void setTextRole(const std::string& role);
+
+        void paintStyle(BLContext& ctx) override;
 
         typedef Delegate<Label> LinkClickedDelegate;
         LinkClickedDelegate onLinkClicked;
@@ -1185,6 +1068,8 @@ namespace newui {
         SyncReturn handleVBarValueChanged(ScrollBar& sender);
         SyncReturn handleHBarValueChanged(ScrollBar& sender);
         SyncReturn handleMouseWheel(View& sender, const Point& pt, float delta);
+        // Sideways scrolling, and trackpads in both directions (View::onScroll).
+        SyncReturn handleScroll(View& sender, const Point& pt, const Point& amount, bool precise);
         // Answers this ScrollView's own onQueryContentSize with
         // contentSize_ - see contentSize()'s own doc comment above.
         SyncReturn handleQueryContentSize(View& sender, Size& outSize);
@@ -1233,6 +1118,7 @@ namespace newui {
         bool contentSizeOverridden_ = false;
         int wheelLines_ = 3;
         bool lineStepOverridden_ = false;
+        Point scrollRemainder_;  // the part of a pixel a trackpad has asked for and not yet been given
 
         // Real content lives here, not directly under this ScrollView -
         // origin() (View's own scroll-offset primitive - see its doc
@@ -1916,6 +1802,12 @@ namespace newui {
         // directly.
         void clearSelection();
 
+        // The start (backward) or end (forward) of the next word from `from`, for word-wise movement.
+        std::size_t wordBoundary(std::size_t from, bool forward);
+
+        // Carries out a platform's word/line/document editing keystroke.
+        void handleEditKey(detail::TextEditKey edit, bool extend);
+
         // handleMouseDblClick()'s own behavior - selects the word under
         // localPt (a contiguous run of alnum/underscore characters), or
         // just repositions the caret there with no selection if localPt
@@ -1931,8 +1823,8 @@ namespace newui {
         // own doc comment.
         SyncReturn handleCaretVisibilityChanged(text::Caret& sender);
         SyncReturn handleCaretPositionChanged(text::Caret& sender);
-        SyncReturn handleModelAfterChar(text::TextModel& sender, size_t offset, wchar_t ch, text::CharChangeKind kind);
-        SyncReturn handleModelAfterRangeChanged(text::TextModel& sender, const text::TextRange& range, const std::wstring& replacement);
+        SyncReturn handleModelAfterChar(text::TextModel& sender, size_t offset, char16_t ch, text::CharChangeKind kind);
+        SyncReturn handleModelAfterRangeChanged(text::TextModel& sender, const text::TextRange& range, const std::u16string& replacement);
         // Moves colorRuns_, fontRuns_ and decorations_ through an edit replacing removed characters
         // at start with inserted ones: after it they shift, one it lands inside grows or shrinks,
         // one it swallows goes.
@@ -1946,8 +1838,8 @@ namespace newui {
         // maxLength() uniformly, not just the keyboard path. Matches this
         // toolkit's existing "veto in a Before handler" convention (see
         // TextModel::onBeforeChar/onBeforeRangeChanged's own doc comment).
-        SyncReturn handleModelBeforeChar(text::TextModel& sender, size_t offset, wchar_t ch, text::CharChangeKind kind, bool& canChange);
-        SyncReturn handleModelBeforeRangeChanged(text::TextModel& sender, const text::TextRange& range, const std::wstring& replacement, bool& canChange);
+        SyncReturn handleModelBeforeChar(text::TextModel& sender, size_t offset, char16_t ch, text::CharChangeKind kind, bool& canChange);
+        SyncReturn handleModelBeforeRangeChanged(text::TextModel& sender, const text::TextRange& range, const std::u16string& replacement, bool& canChange);
 
         Control& control_;
         bool multiline_ = false;
@@ -2069,8 +1961,8 @@ namespace newui {
         // common case; reach model() directly for insert()/remove()/
         // replace(), or to subscribe to its onBeforeChar/onAfterChar/
         // onBeforeRangeChanged/onAfterRangeChanged/onChanged events.
-        const std::wstring& text() const { return controller_->model().text(); }
-        void setText(const std::wstring& text) { controller_->model().setText(text); }
+        const std::u16string& text() const { return controller_->model().text(); }
+        void setText(const std::u16string& text) { controller_->model().setText(text); }
         // Where the text sits in the field. Left and Top by default (the field has always been top-left); the placeholder stays where it was.
         TextAlignment textAlignment() const { return controller_->textAlignment(); }
         void setTextAlignment(TextAlignment value) { controller_->setTextAlignment(value); }
@@ -2101,7 +1993,7 @@ namespace newui {
         //@reflect ignore=true
         const Font& resolvedFont() const { return controller_->resolvedFont(); }
 
-        const Color& textColor() const { return controller_->textColor(); }
+        Color textColor() const { return controller_->textColor(); }
         void setTextColor(const Color& color) { controller_->setTextColor(color); }
         const std::string& textRole() const { return controller_->textRole(); }
         void setTextRole(const std::string& role) { controller_->setTextRole(role); }
@@ -2215,8 +2107,8 @@ namespace newui {
         // this control's own model().onChanged subscription (handleModelChanged, below) to the new model.
         void setModel(text::TextModel* model);
 
-        const std::wstring& text() const { return controller_->model().text(); }
-        void setText(const std::wstring& text) { controller_->model().setText(text); }
+        const std::u16string& text() const { return controller_->model().text(); }
+        void setText(const std::u16string& text) { controller_->model().setText(text); }
         bool canUndo() const { return controller_->canUndo(); }
         bool canRedo() const { return controller_->canRedo(); }
         bool undo() { return controller_->undo(); }
@@ -2260,7 +2152,7 @@ namespace newui {
         std::size_t tabWidth() const { return controller_->tabWidth(); }
         void setTabWidth(std::size_t width) { controller_->setTabWidth(width); onContentSizeChanged(*this); }
 
-        const Color& textColor() const { return controller_->textColor(); }
+        Color textColor() const { return controller_->textColor(); }
         void setTextColor(const Color& color) { controller_->setTextColor(color); }
         const std::string& textRole() const { return controller_->textRole(); }
         void setTextRole(const std::string& role) { controller_->setTextRole(role); }

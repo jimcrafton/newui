@@ -1,6 +1,8 @@
 #include "newui/dibimage.h"
 
 #include "newui/newui.h"
+#define NOMINMAX
+#include <windows.h>
 
 #include <cstring>
 

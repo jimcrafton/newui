@@ -123,32 +123,6 @@ namespace newui {
 		return Point(rootPt.x - origin.x, rootPt.y - origin.y);
 	}
 
-	Point View::localToScreen(const Point& localPt) const
-	{
-		Point rootPt = localToRoot(localPt);
-		const RootView* root = rootView();
-		HWND hwnd = (root != nullptr) ? root->windowHandle() : nullptr;
-		if (hwnd == nullptr) {
-			return rootPt;
-		}
-		POINT pt = rootPt;
-		::ClientToScreen(hwnd, &pt);
-		return pt;
-	}
-
-	Point View::screenToLocal(const Point& screenPt) const
-	{
-		const RootView* root = rootView();
-		HWND hwnd = (root != nullptr) ? root->windowHandle() : nullptr;
-		Point rootPt = screenPt;
-		if (hwnd != nullptr) {
-			POINT pt = screenPt;
-			::ScreenToClient(hwnd, &pt);
-			rootPt = pt;
-		}
-		return rootToLocal(rootPt);
-	}
-
 	Rect View::localToScreen(const Rect& localRect) const
 	{
 		return Rect(localToScreen(localRect.pos()), localRect.size());
@@ -252,8 +226,7 @@ namespace newui {
 			return true;
 		}
 
-		RootView* rootView = dynamic_cast<RootView*>(this);
-		if (rootView != nullptr) {
+		if (asRootView() != nullptr) {
 			return false;  // a RootView can never be anyone's child
 		}
 		SubView* self = dynamic_cast<SubView*>(this);

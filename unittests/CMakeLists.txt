@@ -1,5 +1,51 @@
 find_package(Threads REQUIRED)
 
+# Off Windows only the tests whose code is already in the shared core are built (TODO(macport): add files here as
+# their sources move out of the Windows-only list in the top-level CMakeLists.txt).
+if(NOT WIN32)
+    add_executable(newui_tests
+        test_version.cpp
+        test_delegate.cpp
+        test_curveinterpolation.cpp
+        test_namemanager.cpp
+        test_command.cpp
+        test_undostack.cpp
+        test_piecetree.cpp
+        test_enumserialization.cpp
+        test_delegateserialization.cpp
+        test_displayunit.cpp
+        test_font.cpp
+        test_layout.cpp
+        test_segmentedcontrol.cpp
+        test_splitter.cpp
+        test_runloop_apple.cpp
+        test_bundle_apple.cpp
+        reflection_environment_apple.cpp
+        test_property.cpp
+        test_shapes.cpp
+        test_reflectionio.cpp
+        test_textlayout.cpp
+        test_texthistory.cpp
+        test_items.cpp
+        test_controllers.cpp
+        test_documents.cpp
+        test_controls.cpp
+        test_table.cpp
+        test_textfolding.cpp
+        test_stylegallery.cpp
+    )
+    if(NOT CMAKE_SYSTEM_NAME STREQUAL "iOS")
+        target_sources(newui_tests PRIVATE test_clipboard_macos.mm test_menus_macos.mm test_popup_macos.mm test_toolwindows_macos.mm test_dialogs_macos.mm test_cursor_macos.mm test_textinput_macos.mm test_dragdrop_macos.mm test_hotkeys_macos.mm test_appearance_macos.mm test_scroll_macos.mm)
+        set_source_files_properties(test_clipboard_macos.mm test_menus_macos.mm test_popup_macos.mm test_toolwindows_macos.mm test_dialogs_macos.mm test_cursor_macos.mm test_textinput_macos.mm test_dragdrop_macos.mm test_hotkeys_macos.mm test_appearance_macos.mm test_scroll_macos.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
+    endif()
+    target_link_libraries(newui_tests PRIVATE newui GTest::gtest_main Threads::Threads)
+    include(GoogleTest)
+    # PRE_TEST: Xcode code-signs after post-build rules, and Apple Silicon kills an unsigned binary, so discovery
+    # can't run as part of the build.
+    gtest_discover_tests(newui_tests DISCOVERY_MODE PRE_TEST)
+    return()
+endif()
+
 add_executable(newui_tests
     test_version.cpp
     test_automation.cpp
@@ -54,6 +100,7 @@ add_executable(newui_tests
     test_themedata.cpp
     test_shapes.cpp
     test_text.cpp
+    test_textlayout.cpp
     test_piecetree.cpp
     test_texthistory.cpp
     test_textfolding.cpp

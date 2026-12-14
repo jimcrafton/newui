@@ -1,15 +1,18 @@
 #pragma once
 
 #include "newui/newui.h"
+#include "newui/platform.h"
 #include "newui/custom_message_constants.h"
 #include "newui/delegate.h"
 
 #include <chrono>
+#include <cstdint>
 #include <condition_variable>
 #include <cstdint>
 #include <deque>
 #include <functional>
 #include <future>
+#include <memory>
 #include <mutex>
 #include <stdexcept>
 #include <thread>
@@ -20,6 +23,8 @@
 
 
 namespace newui {
+
+class View;
 
 // A Win32 message-loop-backed run loop. run() pumps the calling thread's
 // message queue; post() enqueues a task from any thread and wakes the loop
@@ -150,7 +155,7 @@ public:
     // Opaque handle to a still-running postDelayed() timer - accepted by
     // cancelDelayed(). kInvalidTimerHandle is never a real handle
     // postDelayed() itself returns.
-    using TimerHandle = UINT_PTR;
+    using TimerHandle = std::uintptr_t;
     static constexpr TimerHandle kInvalidTimerHandle = 0;
 
     // Like postIdle(), but task only actually runs once per interval has
@@ -166,6 +171,9 @@ public:
     // finished/cancelled. Same thread restriction as postDelayed() itself.
     void cancelDelayed(TimerHandle handle);
 
+    // Internal: called by the platform timer callback when a postDelayed() timer fires. Not for application code.
+    static void timerFired(TimerHandle idEvent);
+
     // Asks the loop to exit; run() returns once it processes this.
     void quit() {
         postQuitMsg();
@@ -174,9 +182,14 @@ public:
     // Hotkeys (registered Actions, their contexts, key sequences) are UIInputManager's (uiinputmanager.h); run() hands it every
     // WM_KEYDOWN/WM_SYSKEYDOWN before the message is dispatched.
 
+    // Hands a key down to UIInputManager::routeHotkeyDown() for target, the root view the key was sent to, and says
+    // whether a hotkey used it up. For the platform's key handling (the Windows pump, the Mac's views); applications
+    // don't call it.
+    bool dispatchHotkey(const View* target, std::uint32_t virtualKey, std::uint32_t keyMask);
+
     // Runs a nested modal message loop directly on the calling thread -
 
-    bool runModal(HWND modalHandle, HWND ownerHandle, std::function<bool()> isDone);
+    bool runModal(NativeWindowHandle modalHandle, NativeWindowHandle ownerHandle, std::function<bool()> isDone);
 
     // Fired right as run()'s own message pump starts/ends - see run().
     RunLoopDelegate onStart;
@@ -248,12 +261,20 @@ private:
     // guarding this one.
     std::unordered_map<TimerHandle, TimerTask> timerTasks_;
 
-    static void CALLBACK TimerProc(HWND hwnd, UINT message, UINT_PTR idEvent, DWORD dwTime);
-
     void checkCalledFromLoopThread(const char* what);
 
     void postTaskMsg() const ;
     void postQuitMsg() const ;
+
+    // Platform hooks, implemented in src/win32/runloop_win32.cpp and src/apple/runloop_apple.cpp. Everything else in
+    // RunLoop (task/idle queues, timer bookkeeping, actions) is shared in src/runloop.cpp.
+    void initPlatform();                                                   // called by the constructor, on the loop's thread
+    static size_t currentThreadId();                                       // id of the calling thread, as threadId_ stores it
+    TimerHandle startTimer(std::chrono::milliseconds interval);            // periodic; returns kInvalidTimerHandle on failure
+    void stopTimer(TimerHandle handle);
+
+    // Opaque per-platform state, created by the constructor on the loop's own thread (null on Windows).
+    std::shared_ptr<void> platform_;
 
     // Runs a single queued idle task, if any - not the whole queue at
     // once. run()'s idle loop calls this repeatedly (see hasIdleTasks()),

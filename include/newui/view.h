@@ -1,5 +1,6 @@
 #pragma once
 
+#include <newui/platform.h>
 #include <memory>
 #include <optional>
 
@@ -57,6 +58,7 @@ namespace newui {
 
         typedef Delegate<View, const Point&, std::uint32_t, std::uint32_t> MouseEventDelegate;        
         typedef Delegate<View, const Point&, float> MouseWheelDelegate;
+        typedef Delegate<View, const Point&, const Point&, bool> ScrollDelegate;
 
         typedef Delegate<View, std::uint32_t, int, int, std::uint32_t> KeyEventDelegate;
 
@@ -519,7 +521,7 @@ namespace newui {
         }
 
         // Convenience for cursor().handle().
-        HCURSOR resolvedCursor() const {
+        NativeCursorHandle resolvedCursor() const {
             return cursor_.handle();
         }
 
@@ -586,6 +588,11 @@ namespace newui {
         MouseEventDelegate onMouseUp;
         MouseEventDelegate onMouseMove;
         MouseWheelDelegate onMouseWheel;
+        // Both directions of a scroll: (sender, pointer, amount, precise). amount is positive toward the top/left; it is
+        // in pixels when precise (a trackpad), else in wheel units (120 a notch). A view that only listens to
+        // onMouseWheel still gets the vertical part, converted to wheel units; handle this one to scroll sideways or to
+        // follow a trackpad pixel for pixel. Returning Ignored passes on to onMouseWheel, then to the parent.
+        ScrollDelegate onScroll;
         MouseEventDelegate onMouseEntered;
         MouseEventDelegate onMouseLeft;
         MouseEventDelegate onMouseDblClick;
@@ -743,6 +750,11 @@ namespace newui {
         // RootView::getFrame() (rootview.h) is already ignore-annotated
         // for.
         //@reflect ignore=true
+        // This View as a RootView, or nullptr. Used instead of dynamic_cast so the shared View code doesn't need
+        // RootView's type info (and with it the platform window code) to link.
+        //@reflect ignore=true
+        virtual RootView* asRootView() { return nullptr; }
+
         RootView* rootView() {
             return rootView_;
         }

@@ -19,6 +19,10 @@
 // unlocked - try clicking the other NoteField while locked.
 
 #include "newui/newui.h"
+#ifdef _WIN32
+#include "newui/win32/winheaders.h"
+#include "newui/win32/nativehandles.h"
+#endif
 #include "newui/action.h"
 #include "newui/application.h"
 #include "newui/color.h"
@@ -46,7 +50,7 @@ namespace {
 newui::Frame* g_demoFrame = nullptr;
 
 newui::SyncReturn FrameClosed(newui::Frame& frame) {
-    printf("Frame (%p, hwnd: %p) closed, exiting application.\n", &frame, frame.frameHandle());
+    printf("Frame (%p) closed, exiting application.\n", &frame);
     return newui::SyncReturn::Handled;
 }
 
@@ -72,6 +76,7 @@ public:
         labelStyle_->setTextColor(newui::UIColorManager::colorFor(newui::UIColorRole::WindowText));
         setStyle(std::move(style));
         setVisible(true);
+        setAcceptsFocus(true);  // a plain SubView doesn't: without it no click focuses a note, and Copy/Paste stay disabled
         setDesiredSize(newui::Size(0.0f, 60.0f));
         setLayoutParams(std::make_unique<newui::FlexLayoutParams>(1.0f));
 
@@ -234,9 +239,13 @@ int main() {
     auto* fileMenu = new newui::MenuItem("File");
     fileMenu->addChild(new newui::MenuItem("Exit"))->onClick.add(
         [](newui::MenuItem&) {
-            if (g_demoFrame != nullptr && g_demoFrame->frameHandle() != nullptr) {
-                ::SendMessage(g_demoFrame->frameHandle(), WM_CLOSE, 0, 0);
+#ifdef _WIN32
+            if (g_demoFrame != nullptr && newui::win32::toHWND(g_demoFrame->frameHandle()) != nullptr) {
+                ::SendMessage(newui::win32::toHWND(g_demoFrame->frameHandle()), WM_CLOSE, 0, 0);
             }
+#else
+            newui::Application::instance().runLoop().quit();
+#endif
             return newui::SyncReturn::Handled;
         });
     menuItems.push_back(fileMenu);

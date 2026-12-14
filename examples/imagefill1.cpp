@@ -37,6 +37,8 @@
 // step, same as a real app's asset pipeline would.
 
 #include "newui/newui.h"
+#include "newui/win32/winheaders.h"
+#include "newui/win32/nativehandles.h"
 #include "newui/application.h"
 #include "newui/bundle.h"
 #include "newui/color.h"
@@ -123,7 +125,7 @@ namespace {
     const char* kRobotAlphaFileName = "robot2.png";
 
     newui::SyncReturn FrameClosed(newui::Frame& frame) {
-        printf("Frame (%p, hwnd: %p) closed, exiting application.\n", &frame, frame.frameHandle());
+        printf("Frame (%p, hwnd: %p) closed, exiting application.\n", &frame, newui::win32::toHWND(frame.frameHandle()));
         return newui::SyncReturn::Handled;
     }
 

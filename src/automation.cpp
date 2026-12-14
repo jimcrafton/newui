@@ -1,4 +1,5 @@
 #include "newui/automation.h"
+#include "newui/win32/nativehandles.h"
 
 #include "newui/controls.h"
 #include "newui/menus.h"
@@ -175,11 +176,7 @@ View* findNamed(const std::string& name) {
 }
 
 std::string typeName(const View& view) {
-    std::string name = typeid(view).name();   // "class newui::TextControl"
-    size_t colons = name.rfind("::");
-    size_t space = name.rfind(' ');
-    size_t start = colons != std::string::npos ? colons + 2 : (space != std::string::npos ? space + 1 : 0);
-    return name.substr(start);
+    return demangleTypeName(typeid(view));   // "TextControl"
 }
 
 std::string findViewReply(const Request& request) {
@@ -203,7 +200,7 @@ std::string focusedReply(const Request& request) {
         if (focused == nullptr) {
             continue;
         }
-        HWND window = root->windowHandle();
+        HWND window = newui::win32::toHWND(root->windowHandle());
         bool inForeground = window != nullptr && (window == foreground || ::GetAncestor(window, GA_ROOT) == foreground);
         if (found == nullptr || inForeground) {
             found = focused;
@@ -224,10 +221,10 @@ std::string getTextReply(const Request& request) {
         return failure(request, "no view named '" + request.text("name") + "'");
     }
     if (auto* edit = dynamic_cast<TextControl*>(view)) {
-        return reply(request, true, "\"text\":" + quote(wideToUtf8(edit->text())));
+        return reply(request, true, "\"text\":" + quote(utf16ToUtf8(edit->text())));
     }
     if (auto* field = dynamic_cast<TextField*>(view)) {
-        return reply(request, true, "\"text\":" + quote(wideToUtf8(field->text())));
+        return reply(request, true, "\"text\":" + quote(utf16ToUtf8(field->text())));
     }
     return failure(request, "'" + request.text("name") + "' (" + typeName(*view) + ") has no text to read");
 }
@@ -271,7 +268,7 @@ std::string valueToJson(const std::any& value) {
     if (const float* v = std::any_cast<float>(&value)) return number(*v);
     if (const double* v = std::any_cast<double>(&value)) return number(*v);
     if (const std::string* v = std::any_cast<std::string>(&value)) return quote(*v);
-    if (const std::wstring* v = std::any_cast<std::wstring>(&value)) return quote(wideToUtf8(*v));
+    if (const std::u16string* v = std::any_cast<std::u16string>(&value)) return quote(utf16ToUtf8(*v));
     return std::string();
 }
 

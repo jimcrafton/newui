@@ -9,6 +9,8 @@
 #include "newui/rootview.h"
 #include "newui/subview.h"
 #include "newui/uiinputmanager.h"
+#include "newui/win32/nativehandles.h"
+#include "newui/win32/dragndrop_com.h"
 
 #include <gtest/gtest.h>
 
@@ -142,8 +144,8 @@ TEST(BackPointers, ADragLeavingAfterTheHoveredViewWasDestroyedDoesNotTouchIt) {
     int over = 0;
     int left = 0;
     auto dropTarget = std::make_unique<newui::DropTarget>();
-    dropTarget->onTextDropped.add([](newui::DropTarget&, const std::wstring&) { return SyncReturn::Handled; });
-    dropTarget->onTextDragOver.add([&over](newui::DropTarget&, const std::wstring&, const Point&, newui::DropEffect&) {
+    dropTarget->onTextDropped.add([](newui::DropTarget&, const std::u16string&) { return SyncReturn::Handled; });
+    dropTarget->onTextDragOver.add([&over](newui::DropTarget&, const std::u16string&, const Point&, newui::DropEffect&) {
         ++over;
         return SyncReturn::Handled;
     });
@@ -152,7 +154,7 @@ TEST(BackPointers, ADragLeavingAfterTheHoveredViewWasDestroyedDoesNotTouchIt) {
         return SyncReturn::Handled;
     });
     child->setDropTarget(std::move(dropTarget));
-    auto dataObject = Microsoft::WRL::Make<newui::TextDataObject>(L"payload");
+    auto dataObject = Microsoft::WRL::Make<newui::TextDataObject>(u"payload");
     auto comDropTarget = Microsoft::WRL::Make<newui::COMDropTarget>(*root);
     DWORD effect = DROPEFFECT_COPY;
     comDropTarget->dragEnterAt(dataObject.Get(), Point(50, 50), &effect);
@@ -172,7 +174,7 @@ TEST(BackPointers, AViewRemovedBetweenPressAndDragStartsNoDrag) {
     root->addChild(child);
     int asked = 0;
     auto dragSource = std::make_unique<newui::DropSource>();
-    dragSource->onProvideText.add([&asked](newui::DropSource&, std::wstring&) {
+    dragSource->onProvideText.add([&asked](newui::DropSource&, std::u16string&) {
         ++asked;
         return SyncReturn::Ignored;
     });
@@ -191,7 +193,7 @@ TEST(BackPointers, ADropDownListOpensAgainAfterItsPopupWindowWasDestroyed) {
     TestOwner owner;
     auto& frame = *owner.make<newui::Frame>();
     ASSERT_TRUE(frame.initialize());
-    ::ShowWindow(frame.frameHandle(), SW_HIDE);
+    ::ShowWindow(newui::win32::toHWND(frame.frameHandle()), SW_HIDE);
     auto* list = new TestableDropDownList();
     list->setVisible(true);
     list->setModel(new RowModel());
@@ -202,7 +204,7 @@ TEST(BackPointers, ADropDownListOpensAgainAfterItsPopupWindowWasDestroyed) {
 
     list->onMouseDown(*list, onButton, newui::mbmLeftButton, 0);
     ASSERT_TRUE(list->isOpen());
-    const HWND first = popupOwnedBy(frame.frameHandle());
+    const HWND first = popupOwnedBy(newui::win32::toHWND(frame.frameHandle()));
     ASSERT_NE(first, nullptr);
     ::DestroyWindow(first);
     ASSERT_FALSE(list->isOpen());
@@ -211,7 +213,7 @@ TEST(BackPointers, ADropDownListOpensAgainAfterItsPopupWindowWasDestroyed) {
     list->onMouseDown(*list, onButton, newui::mbmLeftButton, 0);
 
     EXPECT_TRUE(list->isOpen());
-    ::DestroyWindow(frame.frameHandle());
+    ::DestroyWindow(newui::win32::toHWND(frame.frameHandle()));
     MSG message;
     while (::PeekMessage(&message, nullptr, 0, 0, PM_REMOVE)) {
         if (message.message != WM_QUIT) {
