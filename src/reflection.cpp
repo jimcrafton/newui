@@ -239,6 +239,7 @@ namespace newui::reflection {
                     return false;
                 }
             }
+            return true;
         }
 
     private:

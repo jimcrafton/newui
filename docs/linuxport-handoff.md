@@ -10,7 +10,42 @@ and what's open. Claude doesn't commit; changes stay in the working tree.
 
 ## Status
 
-### Phase 0, step 1 (platform.h, Linux CMake branch, json5): BLOCKED, nothing changed
+### Phase 0, step 2 (reflectgen on Linux): done
+
+* Venv folder (`.venv-linux`), `.gitignore` and the Linux scan excludes: done in step 1 (below).
+* `tools/reflectgen_lib/parser.py`: `default_linux_libclang_path()`: the newest `/usr/lib/llvm-N/lib/libclang.so*`,
+  else `/usr/lib64/libclang.so` (Fedora), `/usr/lib/libclang.so` (Arch). `LIBCLANG_PATH` still overrides. Here it
+  picks `/usr/lib/llvm-18/lib/libclang.so` and the bindings load it.
+* `.gitattributes`: `*.py`, `*.sh`, `*.cmake`, `*.xml`, `*.md` with `eol=lf`. Every such file newui owns is already LF
+  in the repo; four vendored WIL files (`3rdparty/wil`, two `.md`, two `.cmake`) are stored CRLF and would be
+  renormalized if ever touched. Harmless (Windows-only).
+* The broken shared `tools/reflectgen/.venv` stays deleted; Windows recreates it on its next configure. The user
+  confirmed (2026-12-13) building this checkout on Windows was temporary.
+
+### Phase 0, step 1 (platform.h, Linux CMake branch, json5): done, not yet built on Windows or the Mac
+
+* `include/newui/platform.h`: `NEWUI_PLATFORM_LINUX` (`__linux__`), 0 on the other platforms; `#error` for anything else.
+* json5: `#include <cstring>` (`json5.hpp`), `<cstdlib>`/`<cstring>` (`json5_input.hpp`), `<cmath>`
+  (`json5_output.hpp`), each marked `newui patch`; noted in the json5 comment in `CMakeLists.txt`. The plan listed only
+  `<cmath>`; GCC also needed the other two.
+* `CMakeLists.txt`: `FATAL_ERROR` on an unsupported `CMAKE_SYSTEM_NAME`; a Linux block (Threads; platform sources come
+  in steps 3-4; `-Wno-c++11-narrowing` on `src/svgimage.cpp` for Clang, because svgandme's `maths.h` narrows
+  `double` `sin`/`cos` results under libstdc++); WIL include path on Windows only (plan 5.1).
+* Pulled forward from step 2, because the first Linux configure broke the Windows venv:
+  * `cmake/ReflectGen.cmake`: Linux hosts use `tools/reflectgen/.venv-linux` (and `.gitignore`); `parser.py`'s
+    libclang fallback cache follows. README notes it.
+  * `cmake/ReflectGen.cmake`: Linux excludes `include/newui/win32` and `include/newui/apple` from the scan.
+  * The broken `tools/reflectgen/.venv` was deleted; the next Windows configure recreates it.
+* Merge bug found by GCC (`-Wreturn-type`), affects every platform: `src/reflection.cpp` `DefaultSnapshot::matches()`
+  had lost its final `return true;` in the merge (so leaving defaults out of saved files was undefined behaviour).
+  Restored to `linuxport`'s version.
+* Verified on Linux (build dirs `~/build/newui-gcc`, `~/build/newui-clang`, outside the checkout): configure, reflectgen
+  and `ninja newui` succeed with GCC 13 and Clang 18. Only the static library: nothing links yet (no platform
+  sources). Windows syntax check of `reflection.cpp`, `componentsettings.cpp`, `test_reflectionio.cpp`: clean.
+* Left alone: `src/frame.cpp:77` throws in `~Frame` (GCC `-Wterminate`); on both branches before the merge, deliberate.
+* Builds bump `VERSION.state`: restored with `git checkout VERSION.state` after the Linux builds.
+
+### The macport merge (done: `a05db5e`, then `6f1a02d` for three later macport commits)
 
 The plan was written against `macport` (`6a3a9ad`), which has the platform split (`NEWUI_PLATFORM_*` in `platform.h`,
 `src/apple/`, `cmake/ReflectGen.cmake` Apple handling). The `linuxport` branch (`26e83c0`, same as `main`) doesn't

@@ -3,6 +3,7 @@
 #include "json5_base.hpp"
 
 #include <algorithm>
+#include <cstring>   // newui patch: strcmp (libstdc++ does not pull it in through <string>)
 #include <cstdint>
 #include <string>
 #include <vector>

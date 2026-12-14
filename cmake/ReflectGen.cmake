@@ -27,7 +27,7 @@
 # see HANDOFF.md "Where things stand"), where a manual reconfigure may
 # occasionally still be needed for that specific case.
 #
-# Needs reflectgen's own venv (tools/reflectgen/.venv, see its README's
+# Needs reflectgen's own venv (tools/reflectgen/.venv, .venv-linux on Linux; see its README's
 # "Setup" section), not a bare system Python - reflectgen.py needs the
 # `clang` bindings package installed there specifically.
 #
@@ -41,7 +41,13 @@
 set(NEWUI_REFLECTGEN_DIR ${CMAKE_CURRENT_SOURCE_DIR}/tools/reflectgen)
 set(NEWUI_REFLECTGEN_LIB_DIR ${CMAKE_CURRENT_SOURCE_DIR}/tools/reflectgen_lib)
 
-set(NEWUI_REFLECTGEN_VENV_DIR ${NEWUI_REFLECTGEN_DIR}/.venv)
+# Linux gets its own venv folder: one checkout is often used from both Windows and WSL, and a venv only works for the
+# Python that made it (a Linux `python -m venv` over the Windows .venv rewrites its pyvenv.cfg and breaks it).
+if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux")
+    set(NEWUI_REFLECTGEN_VENV_DIR ${NEWUI_REFLECTGEN_DIR}/.venv-linux)
+else()
+    set(NEWUI_REFLECTGEN_VENV_DIR ${NEWUI_REFLECTGEN_DIR}/.venv)
+endif()
 if(CMAKE_HOST_WIN32)
     set(NEWUI_REFLECTGEN_PYTHON ${NEWUI_REFLECTGEN_VENV_DIR}/Scripts/python.exe)
 else()
@@ -140,6 +146,11 @@ if(APPLE)
     endif()
     set(NEWUI_REFLECTGEN_PLATFORM_EXCLUDES
         ${CMAKE_CURRENT_SOURCE_DIR}/include/newui/win32)
+elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    # Neither platform's headers parse here (no <windows.h>; the Apple header set is the Mac's own).
+    set(NEWUI_REFLECTGEN_PLATFORM_EXCLUDES
+        ${CMAKE_CURRENT_SOURCE_DIR}/include/newui/win32
+        ${CMAKE_CURRENT_SOURCE_DIR}/include/newui/apple)
 else()
     # include/newui/apple/themedstyles.h declares the same Themed*Style names as the Windows header.
     set(NEWUI_REFLECTGEN_PLATFORM_EXCLUDES

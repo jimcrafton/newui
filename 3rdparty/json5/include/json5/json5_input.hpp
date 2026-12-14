@@ -10,6 +10,8 @@
 #endif
 
 #include <fstream>
+#include <cstdlib>   // newui patch: strtod
+#include <cstring>   // newui patch: strchr
 #include <sstream>
 
 namespace json5 {

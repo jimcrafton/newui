@@ -42,9 +42,27 @@ _CPP_IDENTIFIER_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 # bindings' C API is stable across libclang versions, so a newer bindings
 # release against an older installed libclang.dll (as here: bindings 21.x,
 # system LLVM 19.1.0) works fine.
+def default_linux_libclang_path():
+    """The distribution's libclang: the newest /usr/lib/llvm-N (Debian, Ubuntu), else the unversioned one in
+    /usr/lib64 (Fedora) or /usr/lib (Arch)."""
+    versioned = []
+    for path in glob.glob("/usr/lib/llvm-*/lib/libclang.so*"):
+        match = re.match(r"/usr/lib/llvm-(\d+)/", path)
+        if match and os.path.isfile(path):
+            # Newest LLVM first; within it the plain libclang.so (a dev-package symlink) before libclang.so.N.
+            versioned.append((-int(match.group(1)), len(os.path.basename(path)), path))
+    if versioned:
+        return min(versioned)[2]
+    candidates = ("/usr/lib64/libclang.so", "/usr/lib/libclang.so", "/usr/lib/x86_64-linux-gnu/libclang.so")
+    return next((c for c in candidates if os.path.isfile(c)), "")
+
+
 def default_libclang_path():
     """The system libclang to use when LIBCLANG_PATH isn't set: the LLVM install on Windows, Xcode's own
-    libclang.dylib on macOS (asked of xcode-select, so it follows whichever Xcode is selected)."""
+    libclang.dylib on macOS (asked of xcode-select, so it follows whichever Xcode is selected), the distribution's
+    on Linux."""
+    if sys.platform.startswith("linux"):
+        return default_linux_libclang_path()
     if sys.platform != "darwin":
         return r"C:\Program Files\LLVM\bin\libclang.dll"
     try:
@@ -61,12 +79,14 @@ def default_libclang_path():
 
 # Where a downloaded fallback native library (see fetch_fallback_libclang()
 # below) is cached, so it's only ever downloaded once per venv. Lives
-# inside tools/reflectgen/.venv, not in site-packages - installing the
+# inside the venv folder running reflectgen (tools/reflectgen/.venv, or
+# .venv-linux on Linux), not in site-packages - installing the
 # `libclang` PyPI package properly would collide with the `clang` bindings
 # package already installed (both occupy the same clang/ import path), so
 # instead this pulls just the native library out of libclang's wheel by hand.
 FALLBACK_CACHE_DIR = os.path.join(
-    os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "reflectgen", ".venv", "libclang-fallback"
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "reflectgen",
+    ".venv-linux" if sys.platform.startswith("linux") else ".venv", "libclang-fallback"
 )
 FALLBACK_LIB_NAME = "libclang.dll" if os.name == "nt" else ("libclang.dylib" if sys.platform == "darwin" else "libclang.so")
 
@@ -78,7 +98,7 @@ def fetch_fallback_libclang():
 
     sys.stderr.write(
         "reflectgen: no system LLVM/libclang found - downloading a prebuilt "
-        "libclang via pip (one-time, cached under tools/reflectgen/.venv/libclang-fallback)...\n"
+        "libclang via pip (one-time, cached under %s)...\n" % FALLBACK_CACHE_DIR
     )
     with tempfile.TemporaryDirectory() as tmp:
         try:

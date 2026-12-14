@@ -6,15 +6,18 @@
 // reflectgen's separate libclang parse always agree (libclang only needs the right target and sysroot).
 //
 // This header must stay free of any platform SDK header (no <windows.h>, no Objective-C). Exactly one of
-// NEWUI_PLATFORM_WIN32 / NEWUI_PLATFORM_MACOS / NEWUI_PLATFORM_IOS is defined to 1; the others are 0.
+// NEWUI_PLATFORM_WIN32 / NEWUI_PLATFORM_MACOS / NEWUI_PLATFORM_IOS / NEWUI_PLATFORM_LINUX is defined to 1; the others
+// are 0.
 
 #if defined(_WIN32)
 #   define NEWUI_PLATFORM_WIN32 1
 #   define NEWUI_PLATFORM_MACOS 0
 #   define NEWUI_PLATFORM_IOS   0
+#   define NEWUI_PLATFORM_LINUX 0
 #elif defined(__APPLE__)
 #   include <TargetConditionals.h>
 #   define NEWUI_PLATFORM_WIN32 0
+#   define NEWUI_PLATFORM_LINUX 0
 #   if TARGET_OS_IOS
 #       define NEWUI_PLATFORM_MACOS 0
 #       define NEWUI_PLATFORM_IOS   1
@@ -24,8 +27,13 @@
 #   else
 #       error "Unsupported Apple platform"
 #   endif
+#elif defined(__linux__)
+#   define NEWUI_PLATFORM_WIN32 0
+#   define NEWUI_PLATFORM_MACOS 0
+#   define NEWUI_PLATFORM_IOS   0
+#   define NEWUI_PLATFORM_LINUX 1
 #else
-#   error "Unsupported platform: newui targets Windows, macOS and iOS"
+#   error "Unsupported platform: newui targets Windows, macOS, iOS and Linux"
 #endif
 
 #define NEWUI_PLATFORM_APPLE (NEWUI_PLATFORM_MACOS || NEWUI_PLATFORM_IOS)
@@ -39,6 +47,7 @@ namespace newui {
     //   Windows: HWND        (see newui/win32/nativehandles.h)
     //   macOS:   NSWindow* / NSView*  (bridge with (__bridge void*))
     //   iOS:     UIWindow* / UIView*
+    //   Linux:   none yet (Phase 1 picks what the Wayland backend in src/linux/wayland hands out)
     // One type covers both windows and views; the compiler will not catch mixing them up.
     using NativeWindowHandle = void*;
 

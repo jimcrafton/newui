@@ -4,5 +4,6 @@ out/
 .vs/
 CMakeUserPresets.json
 tools/reflectgen/.venv/
+tools/reflectgen/.venv-linux/
 tools/reflectgen/__pycache__/
 tools/reflectgen/unittests/__pycache__/

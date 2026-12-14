@@ -1,6 +1,11 @@
 cmake_minimum_required(VERSION 3.24)
 project(newui VERSION 0.1.0 LANGUAGES CXX)
 
+# Windows, macOS, iOS and Linux (docs/linux-wayland-port-plan.md). include/newui/platform.h refuses anything else too.
+if(NOT WIN32 AND NOT APPLE AND NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    message(FATAL_ERROR "newui builds on Windows, macOS, iOS and Linux, not ${CMAKE_SYSTEM_NAME}")
+endif()
+
 if(APPLE)
     enable_language(OBJCXX)
     set(CMAKE_OBJCXX_STANDARD 17)
@@ -73,6 +78,9 @@ add_subdirectory(3rdparty/zlib)
 # Vendored under 3rdparty/ as a permanent part of the project (P-i-N/json5,
 # MIT, header-only) - used by the reflection-driven save/load format (see
 # include/newui/reflection.h/reflectionio.h).
+# Patched here: json5.hpp, json5_input.hpp and json5_output.hpp include <cstring>, <cstdlib> and <cmath> for the C
+# functions they call (each line marked "newui patch"). MSVC and libc++ pull those in through other headers;
+# libstdc++ (GCC and Clang on Linux) doesn't. Keep the patch when updating json5.
 
 # svgandme - Dependency
 # =====================
@@ -293,6 +301,17 @@ if(APPLE)
     endif()
 endif()
 
+# Linux (docs/linux-wayland-port-plan.md). Phase 0 is headless: src/linux has no display-server code and needs no
+# Wayland libraries. The platform sources arrive in the next steps of Phase 0 (src/generic stand-ins, then src/linux).
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    find_package(Threads REQUIRED)
+    target_link_libraries(newui PUBLIC Threads::Threads)
+    # svgandme's maths.h brace-initializes floats from sin()/cos(). With libc++ (the Mac) those calls pick the float
+    # overloads; with libstdc++ they are the C double functions, and Clang makes the narrowing an error (GCC warns).
+    set_source_files_properties(src/svgimage.cpp PROPERTIES
+        COMPILE_OPTIONS "$<$<CXX_COMPILER_ID:Clang>:-Wno-c++11-narrowing>")
+endif()
+
 add_dependencies(newui newui_version)
 
 # Adds this build's combined reflectgen-generated registration .cpp (see
@@ -308,8 +327,11 @@ target_include_directories(newui PUBLIC
     include
     ${CMAKE_CURRENT_BINARY_DIR}/include
     3rdparty/json5/include
-    3rdparty/wil/include
 )
+if(WIN32)
+    # WIL wraps Windows handles and COM; only the Windows drag-and-drop code uses it.
+    target_include_directories(newui PUBLIC 3rdparty/wil/include)
+endif()
 
 # PRIVATE, not PUBLIC like json5/wil above - svgandme is only ever included
 # from src/svgimage.cpp, never from a public newui/ header, so there's no
