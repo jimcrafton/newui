@@ -1,4 +1,4 @@
-// TODO(macport): take the scale from the window's backingScaleFactor. Until then every window is at the baseline.
+// Stand-in for iOS and headless Linux (macOS: src/macos/displaymetrics_macos.mm): every window is at the baseline.
 #include "newui/displayunit.h"
 
 namespace newui {

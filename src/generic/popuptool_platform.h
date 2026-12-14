@@ -1,5 +1,5 @@
 #pragma once
-// PopupTool's native window on Apple (macos/popuptool_macos.mm, popuptool_ios_stub.cpp). window is the RootView's handle.
+// PopupTool's native window off Windows (macos/popuptool_macos.mm, generic/popuptool_stub.cpp). window is the RootView's handle.
 #include "newui/geometry.h"
 #include "newui/platform.h"
 

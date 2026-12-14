@@ -266,7 +266,7 @@ private:
     void postTaskMsg() const ;
     void postQuitMsg() const ;
 
-    // Platform hooks, implemented in src/win32/runloop_win32.cpp and src/apple/runloop_apple.cpp. Everything else in
+    // Platform hooks, implemented in src/win32/runloop_win32.cpp and src/apple/runloop_apple.cpp (Linux: src/linux). Everything else in
     // RunLoop (task/idle queues, timer bookkeeping, actions) is shared in src/runloop.cpp.
     void initPlatform();                                                   // called by the constructor, on the loop's thread
     static size_t currentThreadId();                                       // id of the calling thread, as threadId_ stores it

@@ -147,14 +147,12 @@ if(APPLE)
     set(NEWUI_REFLECTGEN_PLATFORM_EXCLUDES
         ${CMAKE_CURRENT_SOURCE_DIR}/include/newui/win32)
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    # Neither platform's headers parse here (no <windows.h>; the Apple header set is the Mac's own).
     set(NEWUI_REFLECTGEN_PLATFORM_EXCLUDES
-        ${CMAKE_CURRENT_SOURCE_DIR}/include/newui/win32
-        ${CMAKE_CURRENT_SOURCE_DIR}/include/newui/apple)
+        ${CMAKE_CURRENT_SOURCE_DIR}/include/newui/win32)
 else()
-    # include/newui/apple/themedstyles.h declares the same Themed*Style names as the Windows header.
+    # include/newui/generic/themedstyles.h declares the same Themed*Style names as the Windows header.
     set(NEWUI_REFLECTGEN_PLATFORM_EXCLUDES
-        ${CMAKE_CURRENT_SOURCE_DIR}/include/newui/apple)
+        ${CMAKE_CURRENT_SOURCE_DIR}/include/newui/generic)
 endif()
 
 # Default OFF - scan-all is the real default (see reflection.md and this

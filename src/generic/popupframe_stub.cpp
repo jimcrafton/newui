@@ -1,5 +1,4 @@
-// iOS placeholder for PopupFrame (macOS: src/macos/popupframe_macos.mm).
-// TODO(macport): UIKit presentation.
+// PopupFrame on iOS and headless Linux (macOS: src/macos/popupframe_macos.mm): never shows.
 #include "newui/popupframe.h"
 
 namespace newui {

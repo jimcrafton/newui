@@ -1,4 +1,4 @@
-// gfx::Image's Apple backing: Blend2D owns the pixels, and there is no device context.
+// gfx::Image off Windows: Blend2D owns the pixels, and there is no device context.
 // TODO(macport): back it with a CGBitmapContext if a CoreGraphics caller needs one.
 #include "newui/graphics.h"
 

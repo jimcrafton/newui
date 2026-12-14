@@ -1,6 +1,6 @@
 #pragma once
 // The two places where shared dialogs.cpp touches the native window system. Implemented in src/win32/dialogs_win32.cpp and
-// src/apple/dialogs_apple.cpp. Internal: not installed with the public headers.
+// src/generic/dialogs_stub.cpp (and src/macos). Internal: not installed with the public headers.
 #include "newui/platform.h"
 
 namespace newui {

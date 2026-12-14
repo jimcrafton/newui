@@ -1,5 +1,5 @@
-// Apple placeholder for ToolFrame (top-level tool window, non-activating by default).
-// TODO: NSPanel (nonactivating, floating) / UIKit equivalent.
+// ToolFrame (top-level tool window, non-activating by default) on iOS and headless Linux (macOS:
+// src/macos/toolframe_macos.mm): never shows.
 #include "newui/toolframe.h"
 
 namespace newui {

@@ -1,7 +1,7 @@
 #pragma once
 // The places where shared uiinputmanager.cpp has to touch the native window system: which top-level window a view is in, which
 // window owns another, and the mouse pointer. Implemented in src/win32/uiinputmanager_win32.cpp,
-// src/macos/uiinputmanager_macos.mm and src/apple/uiinputmanager_stub.cpp (iOS). Internal: not installed with the public headers.
+// src/macos/uiinputmanager_macos.mm and src/generic/uiinputmanager_stub.cpp (iOS, Linux). Internal: not installed with the public headers.
 #include "newui/geometry.h"
 #include "newui/platform.h"
 

@@ -6,10 +6,10 @@
 #include "newui/viewstyle.h"
 namespace newui {
 
-    // Apple: no uxtheme. The state-carrying classes below keep the same public fields and enums as the Windows ones, so
-    // controls.h/.cpp compile unchanged (mirror any public member the Windows header gains). The Themed* ones are drawn in
-    // the macOS look with Blend2D (src/apple/themedstyles_apple.cpp); the Fluent* ones are pure Blend2D and shared with
-    // Windows (src/fluentstyles.cpp).
+    // Every platform but Windows: no uxtheme. The state-carrying classes below keep the same public fields and enums as
+    // the Windows ones, so controls.h/.cpp compile unchanged (mirror any public member the Windows header gains). The
+    // Themed* ones are drawn per platform with Blend2D (the macOS look: src/apple/themedstyles_apple.cpp); the Fluent*
+    // ones are pure Blend2D and shared with Windows (src/fluentstyles.cpp).
     class ThemedViewStyle : public ViewStyle {
     public:
         explicit ThemedViewStyle(std::string themeClassName) : themeClassName_(std::move(themeClassName)) {}

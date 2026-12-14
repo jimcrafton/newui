@@ -1,3 +1,4 @@
+// environmentVariable() off Windows: the C library's getenv.
 #include "newui/utils.h"
 
 #include <cstdlib>

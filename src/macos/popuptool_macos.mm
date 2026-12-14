@@ -1,7 +1,7 @@
 // The macOS window of a PopupTool: a borderless, transparent NSPanel attached to its owner. Unlike PopupFrame's it takes the
 // keyboard, and losing it is what the shared code hears as lost focus (WM_KILLFOCUS on Windows).
 #include "newui/popuptool.h"
-#include "../apple/popuptool_platform.h"
+#include "../generic/popuptool_platform.h"
 #include "coordinates.h"
 #include "macaccess.h"
 

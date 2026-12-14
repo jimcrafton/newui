@@ -1,4 +1,4 @@
-// TODO(macport): UIKit half of PopupTool's window.
+// Stand-in for PopupTool's window on iOS and headless Linux (macOS: src/macos/popuptool_macos.mm).
 #include "popuptool_platform.h"
 
 namespace newui::detail {

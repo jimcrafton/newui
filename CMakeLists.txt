@@ -222,6 +222,7 @@ if(WIN32)
         "src/win32/popupframe_win32.cpp"
         "src/win32/uicolormanager_win32.cpp"
         "src/win32/controls_win32.cpp"
+        "src/generic/controls_fluent.cpp"
         "src/win32/text_win32.cpp"
         "src/text.cpp"
         "src/popuptool.cpp"
@@ -235,45 +236,50 @@ if(WIN32)
         "src/win32/themedata_win32.cpp")
 endif()
 
-# Placeholders for what has no Apple implementation yet.
+# Off Windows: src/generic holds the pure-C++ halves that need no platform API, and the inert stand-ins for platforms
+# that have no native windows yet (iOS, and Linux until its Wayland half).
+set(newui_generic_sources
+    "src/generic/controllers_generic.cpp"
+    "src/generic/themedata_generic.cpp"
+    "src/generic/environment_generic.cpp"
+    "src/generic/graphics_generic.cpp"
+    "src/generic/popuptool_platform.h" "src/generic/popuptool_generic.cpp")
+set(newui_windowless_sources
+    "src/generic/view_stub.cpp"
+    "src/generic/displaymetrics_stub.cpp"
+    "src/generic/rootview_stub.cpp"
+    "src/generic/frame_stub.cpp"
+    "src/generic/application_stub.cpp"
+    "src/generic/presentsurface_memory.cpp"
+    "src/generic/clipboardmgr_inprocess.cpp"
+    "src/generic/menus_stub.cpp"
+    "src/generic/popupframe_stub.cpp"
+    "src/generic/controls_stub.cpp"
+    "src/generic/popuptool_stub.cpp"
+    "src/generic/dialogs_stub.cpp"
+    "src/generic/cursor_stub.cpp"
+    "src/generic/uiinputmanager_stub.cpp"
+    "src/generic/toolframe_stub.cpp")
+
 if(APPLE)
     target_sources(newui PRIVATE
+        ${newui_generic_sources}
         "src/apple/fontmanager_apple.cpp"
         "src/apple/uicolormanager_apple.cpp"
-        "src/apple/graphics_apple.cpp"
         "src/bundle_frames.cpp"
         "src/apple/bundle_apple.cpp"
         "src/apple/specialfolders_apple.cpp"
         "src/apple/runloop_apple.cpp"
-        "src/apple/controllers_apple.cpp"
-        "src/apple/themedata_apple.cpp"
         "src/apple/text_apple.cpp"
         "src/text.cpp"
-        "src/apple/popuptool_apple.cpp"
         "src/popuptool.cpp"
         "src/apple/controls_apple.cpp"
-        "src/apple/themedstyles_apple.cpp"
-        "src/apple/environment_apple.cpp")
+        "src/apple/themedstyles_apple.cpp")
     target_link_libraries(newui PUBLIC "-framework CoreText" "-framework CoreGraphics" "-framework CoreFoundation")
 
     # Windows, views and the application object: AppKit on macOS, inert stand-ins on iOS until there is a UIKit half.
     if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
-        target_sources(newui PRIVATE
-            "src/apple/view_stub.cpp"
-            "src/apple/displaymetrics_stub.cpp"
-            "src/apple/rootview_apple.cpp"
-            "src/apple/frame_apple.cpp"
-            "src/apple/application_apple.cpp"
-            "src/apple/presentsurface_apple.cpp"
-            "src/apple/clipboardmgr_apple.cpp"
-            "src/apple/menus_apple.cpp"
-            "src/apple/popupframe_apple.cpp"
-            "src/apple/controls_ios_stub.cpp"
-            "src/apple/popuptool_ios_stub.cpp"
-            "src/apple/dialogs_apple.cpp"
-            "src/apple/cursor_stub.cpp"
-            "src/apple/uiinputmanager_stub.cpp"
-            "src/apple/toolframe_apple.cpp")
+        target_sources(newui PRIVATE ${newui_windowless_sources})
     else()
         set(newui_macos_sources
             "src/macos/view_macos.mm"
@@ -302,8 +308,13 @@ if(APPLE)
 endif()
 
 # Linux (docs/linux-wayland-port-plan.md). Phase 0 is headless: src/linux has no display-server code and needs no
-# Wayland libraries. The platform sources arrive in the next steps of Phase 0 (src/generic stand-ins, then src/linux).
+# Wayland libraries: windows are the src/generic stand-ins until Phase 1. src/linux arrives in step 4 of Phase 0.
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    target_sources(newui PRIVATE
+        ${newui_generic_sources}
+        ${newui_windowless_sources}
+        "src/generic/controls_fluent.cpp"
+        "src/popuptool.cpp")
     find_package(Threads REQUIRED)
     target_link_libraries(newui PUBLIC Threads::Threads)
     # svgandme's maths.h brace-initializes floats from sin()/cos(). With libc++ (the Mac) those calls pick the float

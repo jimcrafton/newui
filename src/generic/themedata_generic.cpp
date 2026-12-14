@@ -1,3 +1,4 @@
+// themedata_platform.h off Windows: no native theme parts, so nothing to name.
 #include "../themedata_platform.h"
 
 namespace newui {

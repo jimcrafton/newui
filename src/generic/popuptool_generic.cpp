@@ -1,5 +1,5 @@
-// The Apple half of PopupTool. The model/dismiss logic mirrors win32/popuptool_win32.cpp; the window itself is behind
-// popuptool_platform.h (macos/popuptool_macos.mm, or popuptool_ios_stub.cpp).
+// PopupTool off Windows. The model/dismiss logic mirrors win32/popuptool_win32.cpp; the window itself is behind
+// popuptool_platform.h (macos/popuptool_macos.mm, or popuptool_stub.cpp).
 #include "newui/popuptool.h"
 #include "popuptool_platform.h"
 #include "newui/color.h"

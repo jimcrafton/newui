@@ -1,5 +1,5 @@
-// The iOS stand-in for controls.cpp's native-window touchpoints (see src/controls_platform.h).
-// TODO(macport): UIKit presentation.
+// Stand-in for controls.cpp's native-window touchpoints on iOS and headless Linux (see src/controls_platform.h;
+// macOS: src/macos/controls_macos.mm).
 #include "../controls_platform.h"
 
 namespace newui::detail {

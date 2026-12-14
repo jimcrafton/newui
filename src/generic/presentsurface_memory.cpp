@@ -1,5 +1,5 @@
-// Apple PresentSurface: a plain Blend2D buffer that presents nowhere yet.
-// TODO(macport): replace with an IOSurface-backed CALayer (macos-ios-port-plan.md) once a native view exists.
+// A PresentSurface that is a plain Blend2D buffer and presents nowhere: iOS and headless Linux, until they have native
+// views (macOS: src/macos/presentsurface_macos.mm).
 #include "newui/presentsurface.h"
 
 namespace newui {

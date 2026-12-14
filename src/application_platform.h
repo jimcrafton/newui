@@ -1,5 +1,5 @@
 #pragma once
-// The native half of Application startup/shutdown. Implemented in src/win32/application_win32.cpp and src/apple/application_apple.cpp.
+// The native half of Application startup/shutdown. Implemented in src/win32/application_win32.cpp, src/macos/application_macos.mm and src/generic/application_stub.cpp.
 // Internal: not installed with the public headers.
 #include <string>
 

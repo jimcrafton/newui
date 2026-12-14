@@ -1,5 +1,5 @@
-// The iOS half of the menus (macOS has src/macos/menus_macos.mm). TODO(macport): UIMenu in ContextMenu::show(). Until then a popup shows nothing and
-// reports that nothing was clicked; the MenuItem model and command dispatch are fully shared and work.
+// The menus' native half on iOS and headless Linux (macOS: src/macos/menus_macos.mm). A popup shows nothing and reports
+// that nothing was clicked; the MenuItem model and command dispatch are fully shared and work.
 #include "newui/menus.h"
 #include "../menus_platform.h"
 

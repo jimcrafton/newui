@@ -1,5 +1,5 @@
-// TODO(macport): placeholder until NSCursor support. No native cursors: loading fails and handle() is null, so a
-// Cursor keeps its system kind. These don't abort because every View destroys a Cursor.
+// Stand-in for iOS and headless Linux (macOS: src/macos/cursor_macos.mm). No native cursors: loading fails and handle()
+// is null, so a Cursor keeps its system kind. These don't abort because every View destroys a Cursor.
 #include "newui/cursor.h"
 
 namespace newui {

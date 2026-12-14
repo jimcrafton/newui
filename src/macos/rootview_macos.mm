@@ -15,7 +15,7 @@
 #include "newui/subview.h"
 #include "../rootview_platform.h"
 #include "../drop_routing.h"
-#include "../apple/popuptool_platform.h"
+#include "../generic/popuptool_platform.h"
 #include "coordinates.h"
 #include "dragndrop.h"
 #include "macaccess.h"

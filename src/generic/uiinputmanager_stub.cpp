@@ -1,5 +1,5 @@
-// iOS half of uiinputmanager_platform.h, until there is a UIKit half: every window stands alone and there is no mouse
-// pointer to hide or move.
+// uiinputmanager_platform.h on iOS and headless Linux, until they have native windows: every window stands alone and
+// there is no mouse pointer to hide or move.
 #include "../uiinputmanager_platform.h"
 
 namespace newui {

@@ -1,4 +1,5 @@
-// TODO(macport): screen conversions need the hosting NSView/NSWindow. Aborts rather than returning wrong points.
+// Stand-in for iOS and headless Linux until they have native views: screen conversions need the hosting window, so these
+// abort rather than return wrong points. (macOS: src/macos/view_macos.mm.)
 #include "newui/view.h"
 #include "newui/utils.h"
 

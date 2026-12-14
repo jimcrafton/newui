@@ -1,6 +1,5 @@
-// The Apple half of Application. TODO(macport): NSApplication setup (activation policy, the main menu, delegate), and driving the main
-// thread's event pump from RunLoop::run(); on iOS UIApplicationMain. Until then there is no native window, so Frame::initialize() fails and
-// run() reports that.
+// Application's native half on iOS and headless Linux (macOS: src/macos/application_macos.mm). There is no native
+// window, so Frame::initialize() fails and run() reports that.
 #include "newui/application.h"
 #include "newui/themedata.h"
 #include "../application_platform.h"

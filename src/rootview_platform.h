@@ -1,6 +1,6 @@
 #pragma once
 // The few places where shared rootview.cpp has to touch the native window system. Implemented in src/win32/rootview_win32.cpp and
-// src/apple/rootview_apple.cpp (the same arrangement as fontmanager_platform.h). Internal: not installed with the public headers.
+// src/generic/rootview_stub.cpp, and src/macos (the same arrangement as fontmanager_platform.h). Internal: not installed with the public headers.
 #include <functional>
 #include <string>
 #include <vector>

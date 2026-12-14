@@ -1,5 +1,5 @@
-// The Apple half of Frame: there is no native window yet, so initialize() fails and the hooks have nothing to talk to.
-// TODO(macport): one NSWindow (macOS) / UIWindow (iOS) per Frame, with the RootView's native view as its content view.
+// Frame's native half on iOS and headless Linux (macOS: src/macos/frame_macos.mm): there is no native window, so
+// initialize() fails and the hooks have nothing to talk to.
 #include "newui/frame.h"
 #include "../frame_platform.h"
 

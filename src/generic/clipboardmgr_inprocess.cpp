@@ -1,6 +1,6 @@
-// The Apple ClipboardManager: an in-process clipboard (copy/paste works inside the app, and the contract matches the Windows
+// ClipboardManager on iOS and headless Linux: an in-process clipboard (copy/paste works inside the app, and the contract matches the Windows
 // one - a new set replaces the previous content, "text/plain" is null-terminated UTF-16 bytes).
-// TODO(macport): back it with NSPasteboard / UIPasteboard (needs Objective-C++), promised data for delayed renderers.
+// macOS has the real pasteboard (src/macos/clipboardmgr_macos.mm); iOS still needs UIPasteboard, Linux the Wayland data device.
 #include "newui/clipboardmgr.h"
 #include "newui/dibimage.h"
 

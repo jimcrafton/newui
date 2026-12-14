@@ -1,6 +1,5 @@
-// The Apple half of RootView: no native view yet, so the window lifecycle is inert and the platform hooks do nothing.
-// TODO(macport): one NSView/UIView per RootView, input translation into mouseDown()/mouseMove()/keyEvent(), cursor and drag
-// sessions, and an IOSurface-backed CALayer behind the PresentSurface.
+// RootView's native half on iOS and headless Linux (macOS: src/macos/rootview_macos.mm): no native view, so the window
+// lifecycle is inert and the platform hooks do nothing.
 #include "newui/rootview.h"
 #include "newui/application.h"
 #include "../rootview_platform.h"
