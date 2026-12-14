@@ -56,6 +56,13 @@ add_executable(manyrows MACOSX_BUNDLE
     manyrowstoolbar.h manyrowstoolbar.cpp
 )
 target_link_libraries(manyrows PRIVATE manyrows_files)
+# GUI automation (see automation.md): `manyrows --automation <name>` lets a test driver ask about the window.
+# Turn it OFF for a build that is shipped - nothing of it is then compiled in.
+option(MANYROWS_GUI_AUTOMATION "Build manyrows with newui's automation server" ON)
+if(MANYROWS_GUI_AUTOMATION)
+    target_link_libraries(manyrows PRIVATE newui_automation)
+    target_compile_definitions(manyrows PRIVATE MANYROWS_GUI_AUTOMATION)
+endif()
 newui_add_resources(manyrows "${CMAKE_CURRENT_SOURCE_DIR}/Resources")
 
 # The lite app: Resources/manyrows_lite.newui is copied beside it (both apps share one Resources folder).

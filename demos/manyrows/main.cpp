@@ -5,8 +5,12 @@
 // main() only builds, optionally opens the file named on the command line, and runs.
 //
 // `manyrows.exe file.csv` opens that file instead of the sample table.
+// `manyrows.exe --automation <name>` serves the window to a GUI test driver (see automation.md).
 // `manyrows.exe --check` loads, lays out, prints the view tree and the model shape, then exits (smoke test).
 
+#ifdef MANYROWS_GUI_AUTOMATION
+#include "newui/automation.h"
+#endif
 #include "newui/newui.h"
 #include "newui/win32/winheaders.h"
 #include "newui/application.h"
@@ -45,11 +49,14 @@ int main(int argc, char** argv) {
 
     std::string startupPath;
     bool checkOnly = false;
+    std::string automationName;
     int checkDepth = 4;
     for (int i = 1; i < argc; ++i) {
         std::string arg = argv[i];
         if (arg == "--check") {
             checkOnly = true;
+        } else if (arg == "--automation" && i + 1 < argc) {
+            automationName = argv[++i];
         } else if (arg.rfind("--depth=", 0) == 0) {
             checkDepth = std::stoi(arg.substr(8));
         } else if (startupPath.empty() && arg.rfind("--", 0) != 0) {
@@ -91,6 +98,15 @@ int main(int argc, char** argv) {
     if (!startupPath.empty()) {
         window->openOnStart(startupPath);
     }
+#ifdef MANYROWS_GUI_AUTOMATION
+    if (!automationName.empty()) {
+        newui::Automation::expose(frame->rootView());
+        newui::Automation::start(automationName, app.runLoop());
+    }
+#endif
     app.run();
+#ifdef MANYROWS_GUI_AUTOMATION
+    newui::Automation::stop();
+#endif
     return 0;
 }

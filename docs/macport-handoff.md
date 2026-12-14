@@ -665,3 +665,22 @@ Horizontal scrolling is committed (`6a3a9ad`). `manyrows` and `manyrows_lite` no
 
 Mac: full build OK, `manyrows_tests` 128 pass, `newui_tests` 790 pass, 5 skipped, both apps' `--check` runs. Not verified by
 eye or by hand. Known cosmetic gap: the Keyboard Shortcuts help text says "Ctrl" and "Alt"; Exit shows Alt+F4.
+
+## GUI automation on the Mac, step 1: the server (2026-12-13), Windows build pending
+
+`manyrows` is committed (`d92cf4f`); the user built and ran it on Windows with no problems.
+
+* `src/automation.cpp` is now the protocol only. Transport, "which window is in front" and native popup menus are behind
+  `src/automation_platform.h`: `src/win32/automation_win32.cpp` (named pipe, moved code) and `src/macos/automation_macos.mm`.
+* Mac endpoint: a Unix domain socket, `$TMPDIR/<name>.sock` (or `<name>` itself when it starts with `/`), mode 0600 and
+  same-user only. A killed app leaves the file; the next start on that name removes it.
+* Shared change (Windows too): a request the loop never runs no longer blocks `stop()`.
+* `manyrows --automation <name>` (CMake option `MANYROWS_GUI_AUTOMATION`, ON).
+* `screenshot` needs no Screen Recording permission (the app writes its own frame; `.png` works). This is how to look at
+  a Mac build: run it with `--automation` and ask for a screenshot.
+
+Mac: build OK, `newui_tests` 804 pass, `manyrows_tests` 128 pass; `manyrows` queried and screenshotted over the socket.
+
+Not done: step 2, a macOS backend for `tools/guitest` (`CGEvent`, needs Accessibility permission). The server reports device
+pixels, `CGEvent` wants points, so it must also report the window's scale. Step 3: `popupMenu` (answers "not supported"),
+`menuBar` (the in-window bar is hidden on the Mac, so its buttons have no height) and native dialogs.
