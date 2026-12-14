@@ -106,6 +106,11 @@ bool isInFront(const RootView& root) {
     return view != nil && view.window.isKeyWindow;
 }
 
+double inputScale(const RootView& root) {
+    NSView* view = (__bridge NSView*)root.windowHandle();
+    return view != nil && view.window != nil ? view.window.backingScaleFactor : 1.0;
+}
+
 bool openPopupMenuItems(std::string&, std::string& error) {
     error = "popupMenu is not supported on macOS yet";   // TODO(macport): walk the NSMenu that is tracking
     return false;

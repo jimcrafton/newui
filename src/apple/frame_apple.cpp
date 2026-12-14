@@ -14,6 +14,8 @@ namespace newui {
 
     bool Frame::initialize() { return false; }
 
+    Rect Frame::windowRect() const { return Rect(); }
+
     // Nothing delivers native messages on Apple; events come in through the native view instead.
     bool Frame::handleMessage(NativeMessage, NativeWParam, NativeLParam, NativeLResult&) { return false; }
 

@@ -5,7 +5,8 @@ other applications do not have. For anything else it fails with "no automation p
 
     from newui_guitest import App, AppTestCase, ScreenShot
 """
-from .app import App, AutomationError, GuiTestError, MenuEntry, Rect, TreeRow, UserBusyError
+from ._platform import App
+from .app import AutomationError, GuiTestError, MenuEntry, Rect, TreeRow, UserBusyError
 from .screenshot import ScreenShot, dark, differs
 from .runner import main
 from .testing import AppTestCase

@@ -11,7 +11,8 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from newui_guitest import _win32 as w                       # noqa: E402
+if sys.platform == "win32":
+    from newui_guitest import _win32 as w                   # noqa: E402
 from newui_guitest.app import Rect                          # noqa: E402
 from newui_guitest.keys import VK, parse_key_combination    # noqa: E402
 from newui_guitest.screenshot import ScreenShot, dark, differs  # noqa: E402
@@ -138,6 +139,70 @@ class Win32Layouts(unittest.TestCase):
 
     def test_the_real_machine_has_a_virtual_desktop(self):
         self.assertGreater(w.GetSystemMetrics(w.SM_CXVIRTUALSCREEN), 0)
+
+
+@unittest.skipUnless(sys.platform == "darwin", "the macOS backend")
+class MacEvents(unittest.TestCase):
+    """What the macOS backend would post, with the posting itself replaced: nothing reaches the desktop."""
+
+    def setUp(self):
+        from unittest import mock
+        from newui_guitest import _mac, _mac_app
+        self.m, self.mac = _mac, _mac_app
+        self.posted = []
+        for name in ("post_mouse", "post_key", "post_scroll"):
+            patch = mock.patch.object(_mac, name, lambda *a, _n=name: self.posted.append((_n,) + a))
+            patch.start()
+            self.addCleanup(patch.stop)
+        patch = mock.patch.object(_mac, "permitted", lambda: True)
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.app = _mac_app.MacApp.__new__(_mac_app.MacApp)       # no process: only the input side
+        self.app.user_input_guard = False
+        self.app.scale, self.app._position, self.app._held, self.app._flags = 2.0, (0.0, 0.0), None, 0
+        self.app._own_at = None
+
+    def test_every_key_name_has_a_mac_key(self):
+        for name, vk in VK.items():
+            self.assertIn(vk, self.mac.KEYCODES, name)
+
+    def test_pixels_become_points_and_a_double_click_counts(self):
+        a = self.app
+        a._move_to((200, 100))
+        a._send([a._mouse(0x0002), a._mouse(0x0004), a._mouse(0x0002), a._mouse(0x0004)])
+        self.assertEqual((100.0, 50.0), self.posted[0][2])
+        self.assertEqual([1, 1, 2, 2], [e[-1] for e in self.posted[1:]])
+
+    def test_moving_with_the_button_down_is_a_drag(self):
+        a = self.app
+        a._send([a._mouse(0x0002)])
+        a._move_to((20, 20))
+        a._send([a._mouse(0x0004)])
+        self.assertEqual(self.m.LEFT_MOUSE_DRAGGED, self.posted[1][1])
+        a._move_to((40, 40))
+        self.assertEqual(self.m.MOUSE_MOVED, self.posted[-1][1])
+
+    def test_ctrl_is_command_and_is_released(self):
+        a = self.app
+        a._send([a._key(VK["ctrl"]), a._key(VK["z"]), a._key(VK["z"], up=True), a._key(VK["ctrl"], up=True)])
+        flags = [e[3] for e in self.posted]
+        self.assertEqual([self.m.FLAG_COMMAND] * 3 + [0], flags)
+        self.assertEqual([55, 6, 6, 55], [e[1] for e in self.posted])
+
+    def test_typed_characters_and_line_breaks(self):
+        a = self.app
+        a._send([a._key(0, unicode_char="x"), a._key(0, unicode_char="\n")])
+        self.assertEqual("x", self.posted[0][4])
+        self.assertEqual((36, None), (self.posted[1][1], self.posted[1][4]))
+        self.assertEqual(2, len(self.m.utf16_units("\U0001F600")))
+
+    def test_an_app_bundle_stands_for_its_program(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as folder:
+            bundle = os.path.join(folder, "demo.app")
+            os.mkdir(bundle)
+            self.assertEqual(os.path.join(bundle, "Contents", "MacOS", "demo"), self.mac.executable_in(bundle))
+        self.assertEqual(os.path.abspath("x"), self.mac.executable_in("x"))
 
 
 if __name__ == "__main__":

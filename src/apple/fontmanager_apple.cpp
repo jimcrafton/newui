@@ -76,7 +76,7 @@ namespace {
         return text;
     }
 
-    float uiFontSize(CTFontUIFontType type) {
+    float coreTextUiSize(CTFontUIFontType type) {
         CTFontRef font = CTFontCreateUIFontForLanguage(type, 0.0, nullptr);
         if (font == nullptr) {
             return 13.0f;
@@ -152,7 +152,7 @@ namespace detail {
             case SystemUIFont::Message:      break;
         }
 
-        Font font(kUIFontFamily, uiFontSize(type));
+        Font font(kUIFontFamily, coreTextUiSize(type));
         font.setBold(which == SystemUIFont::Caption);
         return font;
     }

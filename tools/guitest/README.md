@@ -15,6 +15,20 @@ and keyboard input with `SendInput`, and asks the app what it shows over a named
 (ctypes), Windows only. The protocol is described in `D:\code\newui-demos\automation.md`; this driver is the reference
 implementation of the "what a driver has to do" table there.
 
+## macOS
+
+The same driver and the same tests, with `CGEvent` for input and the Accessibility API for windows (`_mac.py`,
+`_mac_app.py`). What differs:
+
+* `--exe` takes the `.app` bundle or the program inside it.
+* To send input, the program running the tests (Terminal, an IDE) needs **System Settings > Privacy & Security >
+  Accessibility**. `check` and questions need no permission.
+* Coordinates stay in device pixels, as on Windows.
+* In `key()`, `"ctrl"` (or `"cmd"`) is Command, the framework's shortcut key; the Control key is `"maccontrol"`; `"alt"`
+  is Option. Letter shortcuts assume an ANSI (US) keyboard layout.
+* Menus and native dialogs are not supported yet.
+* The app is killed when the test or the driver ends normally, but not if the driver is killed outright.
+
 ## What the app needs from newui
 
 | newui feature | What the driver gets from it |

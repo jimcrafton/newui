@@ -15,6 +15,10 @@ namespace detail {
     // Whether root is in the window the user is working in.
     bool isInFront(const RootView& root);
 
+    // Screen units in the replies per unit of the OS's input events, for root's window: 1 on Windows, the backing scale
+    // on macOS (replies are device pixels, events are points).
+    double inputScale(const RootView& root);
+
     // The items of the native popup menu that is open, as comma-separated JSON objects; false (and why) when there is none.
     bool openPopupMenuItems(std::string& items, std::string& error);
 

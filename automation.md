@@ -135,7 +135,7 @@ request's `"id"` (a number) is echoed back when given. A failure is
 | `{"cmd":"get","name":"filterInput","property":"text"}` | `value` of one reflected property |
 | `{"cmd":"tree","name":"explorerTree","limit":50}` | For a `TreeView`: `count` (visible rows) and `rows`, the first `limit` (default 50) as `{"depth":n,"text":"...","expanded":b,"hasChildren":b,"x":..,"y":..,"w":..,"h":..}` (the row's screen rect; the text is the model's `value()` for the row's path when it is a string, else empty) |
 | `{"cmd":"segment","name":"explorerModes","index":1}` | For a `SegmentedControl`: `count`, `selected` (index), and that segment's `label` and screen rect `x`, `y`, `w`, `h` |
-| `{"cmd":"findView","name":"filterEdit"}` | `x`, `y`, `w`, `h` (screen pixels of the view's whole bounds, ready for `SendInput`), `visible` |
+| `{"cmd":"findView","name":"filterEdit"}` | `x`, `y`, `w`, `h` (screen pixels of the view's whole bounds, ready for `SendInput`), `visible`, `scale` (see below) |
 | `{"cmd":"focused"}` | `name`, `type` of the focused view (the foreground window wins; empty if none) |
 | `{"cmd":"getText","name":"editor"}` | `text` (only for `TextControl`; other views report an error) |
 | `{"cmd":"screenshot","name":"mainRoot","path":"C:\\\\shot.bmp"}` | `path`. `name` must be a RootView. Written with Blend2D; use `.bmp` (PNG not verified) |
@@ -146,6 +146,10 @@ Every request runs on the app's UI thread, so it never races the views.
 
 The protocol version is `Automation::kProtocolVersion`; the driver should send `hello` first and
 refuse a version it doesn't know.
+
+`findView`, `scrollInfo`, `menuBar`, `tree` and `segment` replies also carry `scale`: screen pixels per unit of the OS's
+input events. It is 1 on Windows; on macOS it is the window's backing scale, and a driver divides by it before posting a
+`CGEvent`. On macOS `<name>` is a Unix socket, `$TMPDIR/<name>.sock`, or `<name>` itself when it starts with `/`.
 
 ## Trying it by hand
 
