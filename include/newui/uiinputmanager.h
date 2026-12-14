@@ -125,6 +125,18 @@ namespace newui {
         Connection targetGoing_;
     };
 
+    // What UIInputManager moves, reads, hides and shows the mouse pointer through. The default is Windows (GetCursorPos,
+    // SetCursorPos, ShowCursor); a test installs its own (setPointerDevice) so it does not move the pointer the person at the
+    // machine and other running programs share.
+    //@reflect ignore=true
+    class PointerDevice {
+    public:
+        virtual ~PointerDevice() = default;
+        virtual Point position() const = 0;
+        virtual bool setPosition(const Point& screen) = 0;
+        virtual void setVisible(bool visible) = 0;
+    };
+
     // The process's mouse and keyboard handling that does not belong on any single View: which View a click focuses
     // (resolveClickFocusTarget()), where Tab, the arrow keys, Return and Escape move or act (moveFocus(),
     // routeArrowKeyDown(), routeDialogKeyDown()), and the hotkeys: the registered Actions, the contexts their bindings
@@ -326,6 +338,10 @@ namespace newui {
         Point pointerScreenPosition() const;
         // Moves the pointer to a point in screen pixels; false when Windows refused (another desktop, a locked session).
         bool setPointerScreenPosition(const Point& screen);
+        // Where the pointer calls above go: `device`, or Windows when null. The caller owns the device and puts null back before
+        // freeing it. A pointer hidden through one device is shown on it before the switch, and hidden on the new one.
+        void setPointerDevice(PointerDevice* device);
+        PointerDevice* pointerDevice() const { return pointerDevice_; }
 
     private:
         UIInputManager() = default;
@@ -345,6 +361,7 @@ namespace newui {
         std::uint32_t firstMask_ = 0;
         HWND firstWindow_ = nullptr;   // the top-level window the first key was sent to
         bool pointerHidden_ = false;
+        PointerDevice* pointerDevice_ = nullptr;
     };
 
 }

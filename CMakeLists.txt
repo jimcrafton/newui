@@ -134,6 +134,7 @@ add_library(newui STATIC
     "include/newui/viewpath.h" "src/viewpath.cpp"
     "include/newui/namemanager.h" "src/namemanager.cpp"
     "include/newui/filewatcher.h" "src/filewatcher.cpp"
+    "include/newui/filelock.h" "src/filelock.cpp"
     "include/newui/reflection.h" "src/reflection.cpp"
     "include/newui/cursor.h" "src/cursor.cpp"
     "include/newui/graphics.h" "src/graphics.cpp"

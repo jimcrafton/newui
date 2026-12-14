@@ -152,6 +152,17 @@ namespace newui {
 		std::uint32_t result = 0;
 
 		switch (vkCode) {
+		// The bracket keys of a US layout, so a key-down with Ctrl or Shift held (which types no bracket) still matches a hotkey.
+		case VK_OEM_4: {
+			result = vkOpenBracket;
+		}
+		break;
+
+		case VK_OEM_6: {
+			result = vkCloseBracket;
+		}
+		break;
+
 		case VK_F1: {
 			result = vkF1;
 		}

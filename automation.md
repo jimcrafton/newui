@@ -122,7 +122,7 @@ request's `"id"` (a number) is echoed back when given. A failure is
 
 | Request | Reply fields |
 |---------|--------------|
-| `{"cmd":"hello"}` | `protocol` |
+| `{"cmd":"hello"}` | `protocol`. Answered off the UI thread, so it answers even while a modal question the app asks at start is up |
 | `{"cmd":"scrollInfo","name":"explorerScroll"}` | For a `ScrollView`: per bar (prefix `v` or `h`) `Value`, `Min`, `Max`, `Page`, `Visible`, and the thumb's screen rect `x`, `y`, `w`, `h` (e.g. `vValue`, `vx`). Lets a test aim a scrollbar drag and check the position |
 | `{"cmd":"menuBar","name":"testharnessMenuBar"}` | For a `MenuBar`: `menus`, each top-level button as `{"text","x","y","w","h"}` (screen pixels) |
 | `{"cmd":"popupMenu"}` | The native popup menu open right now (a menu bar dropdown or context menu): `items`, each `{"text","separator","enabled","checked","hasSubmenu","x","y","w","h"}`; text has the `&` and shortcut removed. Native menus run their own modal loop, so `idle` does not answer while one is open; poll this instead. Error `no menu is open` otherwise |
@@ -609,8 +609,9 @@ only its reflected properties. Name the views and add reflected properties (or a
 Commands are an `if (cmd == "...")` chain in `Automation::handle()` (`src/automation.cpp`); there is no plugin
 registration. Write a `fooReply(const Request&)`, add the branch, document it in the table above and in the header
 comment at the top of `automation.cpp`, add a headless case in `unittests/test_automation.cpp`, then a typed wrapper in the driver.
-Replies run on the app's UI thread. The one exception, `popupMenu`, is answered off it so it works while a native
-menu's modal loop is running.
+Replies run on the app's UI thread. The exceptions, `popupMenu` and `hello`, are answered off it: `popupMenu` so it works
+while a native menu's modal loop is running, `hello` (which reads nothing of the app) so a driver can connect while a native
+message box shown at start is up.
 
 ## Teaching Claude Code to use it (a skill)
 

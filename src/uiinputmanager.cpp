@@ -175,12 +175,48 @@ namespace newui {
         return waitingForSecondKey_;
     }
 
+    namespace {
+        class WindowsPointer : public PointerDevice {
+        public:
+            Point position() const override {
+                POINT pt{};
+                if (::GetCursorPos(&pt) == FALSE) {
+                    return Point(0.0f, 0.0f);
+                }
+                return Point(float(pt.x), float(pt.y));
+            }
+            bool setPosition(const Point& screen) override {
+                return ::SetCursorPos(int(std::lround(screen.x)), int(std::lround(screen.y))) != FALSE;
+            }
+            void setVisible(bool visible) override {
+                ::ShowCursor(visible ? TRUE : FALSE);
+            }
+        };
+
+        PointerDevice& windowsPointer() {
+            static WindowsPointer device;
+            return device;
+        }
+    }
+
+    void UIInputManager::setPointerDevice(PointerDevice* device) {
+        if (device == pointerDevice_) {
+            return;
+        }
+        const bool hidden = pointerHidden_;
+        showPointer();
+        pointerDevice_ = device;
+        if (hidden) {
+            hidePointer();
+        }
+    }
+
     void UIInputManager::hidePointer() {
         if (pointerHidden_) {
             return;
         }
         pointerHidden_ = true;
-        ::ShowCursor(FALSE);
+        (pointerDevice_ != nullptr ? *pointerDevice_ : windowsPointer()).setVisible(false);
     }
 
     void UIInputManager::showPointer() {
@@ -188,19 +224,15 @@ namespace newui {
             return;
         }
         pointerHidden_ = false;
-        ::ShowCursor(TRUE);
+        (pointerDevice_ != nullptr ? *pointerDevice_ : windowsPointer()).setVisible(true);
     }
 
     Point UIInputManager::pointerScreenPosition() const {
-        POINT pt{};
-        if (::GetCursorPos(&pt) == FALSE) {
-            return Point(0.0f, 0.0f);
-        }
-        return Point(float(pt.x), float(pt.y));
+        return (pointerDevice_ != nullptr ? *pointerDevice_ : windowsPointer()).position();
     }
 
     bool UIInputManager::setPointerScreenPosition(const Point& screen) {
-        return ::SetCursorPos(int(std::lround(screen.x)), int(std::lround(screen.y))) != FALSE;
+        return (pointerDevice_ != nullptr ? *pointerDevice_ : windowsPointer()).setPosition(screen);
     }
 
     bool UIInputManager::routeHotkeyDown(const View* target, std::uint32_t keyMask, std::uint32_t VKeyCode) {

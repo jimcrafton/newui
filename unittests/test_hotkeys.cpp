@@ -316,3 +316,46 @@ TEST(UIInputManagerPointer, thePointerIsPutWhereItIsAskedToGoInScreenPixels) {
     EXPECT_FLOAT_EQ(target.y, now.y);
     EXPECT_TRUE(input.setPointerScreenPosition(before));
 }
+
+namespace {
+    class FakePointer : public newui::PointerDevice {
+    public:
+        newui::Point position() const override { return at; }
+        bool setPosition(const newui::Point& screen) override {
+            at = screen;
+            ++moves;
+            return true;
+        }
+        void setVisible(bool shown) override { visible = shown; }
+
+        newui::Point at{500.0f, 400.0f};
+        int moves = 0;
+        bool visible = true;
+    };
+}
+
+TEST(UIInputManagerPointer, anInstalledDeviceTakesEveryPointerCallAndTheRealPointerIsLeftAlone) {
+    newui::UIInputManager& input = newui::UIInputManager::instance();
+    ASSERT_FALSE(input.pointerHidden());
+    const int start = pointerDisplayCount();
+
+    FakePointer fake;
+    input.setPointerDevice(&fake);
+    EXPECT_EQ(&fake, input.pointerDevice());
+    EXPECT_FLOAT_EQ(500.0f, input.pointerScreenPosition().x);
+    EXPECT_TRUE(input.setPointerScreenPosition(newui::Point(3.0f, 4.0f)));
+    EXPECT_FLOAT_EQ(3.0f, fake.at.x);
+    EXPECT_FLOAT_EQ(4.0f, fake.at.y);
+    input.hidePointer();
+    EXPECT_FALSE(fake.visible);
+    EXPECT_EQ(start, pointerDisplayCount()) << "the real pointer stays shown";
+
+    input.setPointerDevice(nullptr);
+    EXPECT_TRUE(fake.visible) << "the device's pointer is shown again before the switch";
+    EXPECT_TRUE(input.pointerHidden()) << "and it stays hidden, now on Windows";
+    EXPECT_EQ(start - 1, pointerDisplayCount());
+    input.showPointer();
+    EXPECT_EQ(start, pointerDisplayCount());
+    EXPECT_EQ(nullptr, input.pointerDevice());
+    EXPECT_EQ(1, fake.moves);
+}

@@ -172,6 +172,54 @@ TEST(Document, SaveFailureLeavesModifiedAndPathUnchanged) {
     EXPECT_FALSE(doc.hasFilePath());
 }
 
+TEST(Document, SaveCopyWritesWithoutAdoptingThePathOrClearingModified) {
+    TestOwner owner;
+    auto& doc = *owner.make<FakeDocument>();
+    ASSERT_TRUE(doc.load("C:/docs/mine.txt"));
+    doc.setValue(std::any(std::string("edited")));
+
+    EXPECT_TRUE(doc.saveCopy("C:/autosave/mine.txt"));
+
+    EXPECT_EQ(doc.writeToFileCallCount, 1);
+    EXPECT_EQ(doc.filePath(), "C:/docs/mine.txt");
+    EXPECT_TRUE(doc.isModified());
+    EXPECT_FALSE(doc.saveCopy(std::string()));
+    EXPECT_EQ(doc.writeToFileCallCount, 1);
+}
+
+TEST(Document, RecoverReadsTheCopyAsTheOriginalFileAndMarksItModified) {
+    TestOwner owner;
+    auto& doc = *owner.make<FakeDocument>();
+    int flips = 0;
+    doc.onModifiedChanged += [&flips](Document&) {
+        ++flips;
+        return SyncReturn::Handled;
+    };
+
+    EXPECT_TRUE(doc.recover("C:/autosave/mine.txt", "C:/docs/mine.txt"));
+
+    EXPECT_EQ(doc.content, "loaded:C:/autosave/mine.txt");
+    EXPECT_EQ(doc.filePath(), "C:/docs/mine.txt");
+    EXPECT_TRUE(doc.isModified());
+    EXPECT_EQ(flips, 1);
+
+    EXPECT_TRUE(doc.recover("C:/autosave/Untitled-1.txt", std::string()));
+    EXPECT_FALSE(doc.hasFilePath()) << "an untitled document stays untitled";
+    EXPECT_TRUE(doc.isModified());
+}
+
+TEST(Document, RecoverFailureLeavesPathAndModifiedUnchanged) {
+    TestOwner owner;
+    auto& doc = *owner.make<FakeDocument>();
+    ASSERT_TRUE(doc.load("C:/docs/other.txt"));
+    doc.nextLoadShouldFail = true;
+
+    EXPECT_FALSE(doc.recover("C:/autosave/mine.txt", "C:/docs/mine.txt"));
+
+    EXPECT_EQ(doc.filePath(), "C:/docs/other.txt");
+    EXPECT_FALSE(doc.isModified());
+}
+
 TEST(Document, OnModifiedChangedOnlyFiresWhenFlagActuallyFlips) {
     TestOwner owner;
     auto& doc = *owner.make<FakeDocument>();

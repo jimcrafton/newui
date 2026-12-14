@@ -317,6 +317,15 @@ namespace newui {
         // to save to.
         bool save(const std::string& path = std::string());
 
+        // Writes the content to path via writeToFile() without making it this Document's file: filePath() and
+        // isModified() stay as they are and no backup is taken (an autosave, an export of the same format).
+        bool saveCopy(const std::string& path);
+
+        // Reads a copy written by saveCopy() back as the file it was a copy of: readFromFile(copyPath), then on
+        // success (only) adopts asPath as filePath() (may be empty: untitled) and marks the Document modified,
+        // since what was read is not what is in asPath. On failure nothing changes, as with load().
+        bool recover(const std::string& copyPath, const std::string& asPath);
+
         // Back to a fresh, untitled, unmodified document (no filePath()) - e.g. a "New" that reuses
         // this same Document. Fires onModifiedChanged() if it was modified. Deliberately keeps
         // which paths were already backed up (see below), so New followed by reopening and saving

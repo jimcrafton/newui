@@ -567,9 +567,11 @@ std::string runOnLoop(RunLoop& loop, const std::string& line) {
     auto promise = std::make_shared<std::promise<std::string>>();
     std::future<std::string> future = promise->get_future();
     Request request(line);
-    if (request.valid && request.text("cmd") == "popupMenu") {
+    if (request.valid && (request.text("cmd") == "popupMenu" || request.text("cmd") == "hello")) {
         // A native menu runs its own modal loop on the UI thread, which never picks up posted work, so this one
-        // is answered right here (a sent message to the menu window is still dispatched by that loop).
+        // is answered right here (a sent message to the menu window is still dispatched by that loop). "hello"
+        // reads nothing of the app, so it is answered here too: an app that asks a question at start (a native
+        // message box, whose loop runs no idle work either) can still be connected to while the question is up.
         return Automation::handle(line);
     }
     // Idle tasks, not post(): a modal loop (a Dialog's) runs idle work but drops posted thread messages, so a

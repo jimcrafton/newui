@@ -802,4 +802,6 @@ TEST(TranslateVirtualKey, EditingKeysAreTranslated)
     EXPECT_EQ(newui::translateVirtualKey(VK_INSERT, 0), static_cast<std::uint32_t>(newui::vkInsert));
     EXPECT_EQ(newui::translateVirtualKey(VK_DELETE, 0), static_cast<std::uint32_t>(newui::vkDelete));
     EXPECT_EQ(newui::translateVirtualKey(VK_F2, 0), static_cast<std::uint32_t>(newui::vkF2));
+    EXPECT_EQ(newui::translateVirtualKey(VK_OEM_4, 0), static_cast<std::uint32_t>(newui::vkOpenBracket)) << "Ctrl+[ types no [";
+    EXPECT_EQ(newui::translateVirtualKey(VK_OEM_6, 0), static_cast<std::uint32_t>(newui::vkCloseBracket));
 }

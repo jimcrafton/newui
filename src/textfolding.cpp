@@ -77,7 +77,8 @@ namespace newui {
     TextFoldingController::GutterColumns TextFoldingController::gutterColumns() const {
         const std::size_t digits = digitCount(textLineCount_) < 2 ? 2 : digitCount(textLineCount_);
         GutterColumns columns;
-        columns.numbersRight = control().getClientBounds().left() + kGutterPad
+        columns.markLeft = control().getClientBounds().left();
+        columns.numbersRight = control().getClientBounds().left() + (markColumnVisible_ ? kMarkColumnWidth : 0.0f) + kGutterPad
             + static_cast<float>(digits) * resolvedFont().measureText("0").width;
         columns.markerLeft = columns.numbersRight + kNumbersGap;
         return columns;

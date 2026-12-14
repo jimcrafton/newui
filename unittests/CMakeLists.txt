@@ -39,6 +39,7 @@ add_executable(newui_tests
     test_viewpath.cpp
     test_namemanager.cpp
     test_filewatcher.cpp
+    test_filelock.cpp
     test_utils.cpp
     test_reflection.cpp
     test_reflectionio.cpp

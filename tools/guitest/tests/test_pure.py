@@ -49,6 +49,10 @@ class KeyCombinations(unittest.TestCase):
     def test_a_modifier_can_be_the_pressed_key(self):
         self.assertEqual(([], VK["shift"]), parse_key_combination("shift"))
 
+    def test_bracket_keys(self):
+        self.assertEqual(([VK["ctrl"]], 0xDD), parse_key_combination("ctrl+]"))
+        self.assertEqual(([VK["ctrl"], VK["shift"]], 0xDB), parse_key_combination("ctrl+shift+["))
+
     def test_an_integer_is_a_virtual_key_code(self):
         self.assertEqual(([], 0x1B), parse_key_combination(0x1B))
 
