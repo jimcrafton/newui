@@ -18,7 +18,7 @@ newui began as an experiment, and it now runs a full vector editor, a spreadshee
 ### sketch: a vector illustration app
 
 <p align="center">
-  <img src="docs/screenshots/sketch-main.png" alt="sketch main window" width="880">
+  <img src="docs/screenshots/sketch_sc1.png" alt="sketch main window" width="880">
 </p>
 
 `demos/sketch` is a desktop vector editor that uses SVG as its native file format. It has:
@@ -31,24 +31,9 @@ newui began as an experiment, and it now runs a full vector editor, a spreadshee
 - **SVG read and write, raster export through Blend2D, and PDF export with CMYK operators**
 - **Undo and redo for every edit**, clipboard support in several formats, and command-line export (`sketch.exe file.svg --export ...`)
 
-<table>
-  <tr>
-    <td><img src="docs/screenshots/sketch-panels.png" alt="Layers, style and transform panels"></td>
-    <td><img src="docs/screenshots/sketch-text.png" alt="Text on a path and warped text"></td>
-  </tr>
-  <tr>
-    <td align="center"><sub>Layers, style and transform panels</sub></td>
-    <td align="center"><sub>Text on a path and warped text</sub></td>
-  </tr>
-  <tr>
-    <td><img src="docs/screenshots/sketch-gradient.png" alt="Gradient editing"></td>
-    <td><img src="docs/screenshots/sketch-newdoc.png" alt="New Document dialog with presets"></td>
-  </tr>
-  <tr>
-    <td align="center"><sub>Gradient editing and swatches</sub></td>
-    <td align="center"><sub>New Document dialog (presets and unit conversion)</sub></td>
-  </tr>
-</table>
+<p align="center">
+  <img src="docs/screenshots/sketch_sc2.png" alt="sketch screenshot 2" width="880">
+</p>
 
 **newui features it uses:** `.newui` layouts loaded through `Bundle`, reflected custom views (`CanvasView`, `GradientBar`, `SwatchGrid`, `PagePreview`), `Document`/`DocumentController`, `UndoStack`, `Action` and `CommandTable`, `Toolbar`, `ClipboardManager`, `Dialog`, `ListView`, and the GUI automation layer, which its Python tests use.
 
