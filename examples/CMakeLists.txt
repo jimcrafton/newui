@@ -106,6 +106,12 @@ add_executable(overlay1
 
 target_link_libraries(overlay1 PRIVATE newui)
 
+add_executable(raised1
+    raised1.cpp
+)
+
+target_link_libraries(raised1 PRIVATE newui)
+
 add_executable(imagefill1
     imagefill1.cpp
 )

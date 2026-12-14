@@ -456,7 +456,7 @@ namespace {
     // uninterested descendant" reasoning.
     View* findDropTargetView(RootView& rootView, const Point& clientPt, IDataObject* dataObject) {
         Point localPt;
-        SubView* hit = rootView.hitTestChildren(clientPt, localPt);
+        SubView* hit = rootView.hitTest(clientPt, localPt);
         View* start = (hit != nullptr) ? static_cast<View*>(hit) : static_cast<View*>(&rootView);
         for (View* v = start; v != nullptr; v = v->parent()) {
             if (viewAcceptsOffered(v, dataObject)) {

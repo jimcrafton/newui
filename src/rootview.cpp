@@ -423,6 +423,15 @@ namespace newui {
 		hasVisibleRegion_ = true;
 		paintChildren(ctx);
 
+		// The raised views, over the whole tree and clipped by none of their ancestors - only by the region.
+		for (SubView* raised : raisedViews_) {
+			if (!showsRaised(*raised)) {
+				continue;
+			}
+			const Rect bounds = Rect(raised->localToRoot(Point(0.0f, 0.0f)), raised->bounds().size()).snappedOutwardToPixels();
+			paintSubView(ctx, *raised, bounds, &region);
+		}
+
 		// Last, on top of every child - see Overlay's own class comment (overlay.h). Inside the same clip.
 		if (overlay_ && overlay_->visible()) {
 			overlay_->paint(ctx, Rect(0.0f, 0.0f, bounds_.size().width, bounds_.size().height));
@@ -503,6 +512,69 @@ namespace newui {
 			differing, minX, minY, maxX, maxY);
 		std::fputs(message, stderr);
 		::OutputDebugStringA(message);
+	}
+
+	void RootView::registerRaised(SubView* view) {
+		if (std::find(raisedViews_.begin(), raisedViews_.end(), view) != raisedViews_.end()) {
+			return;
+		}
+		// Under the raised views already inside it, so whatever is raised inside a raised view stays on top of it.
+		auto at = std::find_if(raisedViews_.begin(), raisedViews_.end(), [view](SubView* other) {
+			return isWithinSubtree(other, view);
+		});
+		raisedViews_.insert(at, view);
+	}
+
+	void RootView::unregisterRaised(SubView* view) {
+		raisedViews_.erase(std::remove(raisedViews_.begin(), raisedViews_.end(), view), raisedViews_.end());
+	}
+
+	bool RootView::showsRaised(const SubView& view) const {
+		const View* cur = &view;
+		while (cur != nullptr && cur != this) {
+			if (!cur->isVisible()) {
+				return false;
+			}
+			cur = cur->parent();
+		}
+		return cur == this;
+	}
+
+	void RootView::redrawRaisedWithin(const View& ancestor) {
+		for (SubView* raised : raisedViews_) {
+			if (raised == &ancestor) {
+				continue;
+			}
+			for (const View* cur = raised->parent(); cur != nullptr; cur = cur->parent()) {
+				if (cur == &ancestor) {
+					raised->redraw();
+					break;
+				}
+			}
+		}
+	}
+
+	SubView* RootView::hitTest(const Point& pt, Point& outLocalPt) const {
+		for (auto it = raisedViews_.rbegin(); it != raisedViews_.rend(); ++it) {
+			SubView* raised = *it;
+			if (!showsRaised(*raised)) {
+				continue;
+			}
+			const Point local = raised->rootToLocal(pt);
+			if (!Rect(Point(0.0f, 0.0f), raised->bounds().size()).contains(local)) {
+				continue;
+			}
+			Point deeper;
+			if (SubView* hit = raised->hitTestChildren(local, deeper)) {
+				outLocalPt = deeper;
+				return hit;
+			}
+			if (raised->hitsAt(local)) {
+				outLocalPt = local;
+				return raised;
+			}
+		}
+		return hitTestChildren(pt, outLocalPt);
 	}
 
 	void RootView::setOverlay(std::unique_ptr<Overlay> overlay) {
@@ -731,6 +803,13 @@ namespace newui {
 			return;
 		}
 
+		// A raised view going away leaves pixels outside its parent, which the parent's redraw does not cover.
+		for (SubView* raised : raisedViews_) {
+			if (isWithinSubtree(raised, removedSubtreeRoot)) {
+				raised->redraw();
+			}
+		}
+
 		if (activeDragView_ != nullptr && isWithinSubtree(activeDragView_, removedSubtreeRoot)) {
 			activeDragView_ = nullptr;
 		}
@@ -790,7 +869,7 @@ namespace newui {
 		}
 
 		Point localPt;
-		SubView* hit = hitTestChildren(pt, localPt);
+		SubView* hit = hitTest(pt, localPt);
 		return hit != nullptr ? static_cast<View*>(hit) : static_cast<View*>(this);
 	}
 
@@ -830,7 +909,7 @@ namespace newui {
 	// focusedSubView_ where capture/focus semantics apply (see
 	// hoveredSubView()/capturedSubView()/focusedSubView() in rootview.h).
 	SubView* RootView::resolveInteractiveHit(const Point& pt, Point& outLocalPt) const {
-		SubView* hit = hitTestChildren(pt, outLocalPt);
+		SubView* hit = hitTest(pt, outLocalPt);
 		//return (hit != nullptr && !hit->isDesignTime()) ? hit : nullptr;
 		return hit;//(hit != nullptr) ? hit : nullptr;
 	}

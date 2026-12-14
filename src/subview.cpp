@@ -1,4 +1,5 @@
 #include "newui/subview.h"
+#include "newui/rootview.h"
 
 namespace newui {
 
@@ -20,9 +21,16 @@ void SubView::setBounds(const Rect& bounds) {
     // a moved/resized view was only ever shown in its new place (and its old place only cleaned up) when
     // something *else* happened to repaint; RepaintMode::Full masked that by redrawing everything each time,
     // RepaintMode::Dirty would leave it stale (see RootView::repaintVerifyMismatches()).
+    // The raised views inside are drawn outside this view, where its own redraw does not reach.
     redraw();
+    if (rootView_ != nullptr) {
+        rootView_->redrawRaisedWithin(*this);
+    }
     bounds_ = bounds;
     redraw();
+    if (rootView_ != nullptr) {
+        rootView_->redrawRaisedWithin(*this);
+    }
     onSizeChanged(*this, bounds_.size());
     updateLayout();
 }
@@ -51,6 +59,9 @@ void SubView::setVisible(bool visible) {
     // control's own internal state (which page is active) was already
     // correct the whole time, only the pixels were stale.
     redraw();
+    if (rootView_ != nullptr) {
+        rootView_->redrawRaisedWithin(*this);
+    }
 }
 
 void SubView::addChild(SubView* child) {
