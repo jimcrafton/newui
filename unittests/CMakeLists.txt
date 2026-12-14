@@ -1,7 +1,8 @@
 find_package(Threads REQUIRED)
 
-# Off Windows only the tests whose code is already in the shared core are built (TODO(macport): add files here as
-# their sources move out of the Windows-only list in the top-level CMakeLists.txt).
+# Off Windows only the tests whose code is already in the shared core are built (TODO(macport, linuxport): add files
+# here as their sources move out of the Windows-only list in the top-level CMakeLists.txt). The list below is shared by
+# the Mac, iOS and Linux; each adds its own platform tests after it.
 if(NOT WIN32)
     add_executable(newui_tests
         test_version.cpp
@@ -18,9 +19,8 @@ if(NOT WIN32)
         test_layout.cpp
         test_segmentedcontrol.cpp
         test_splitter.cpp
-        test_runloop_apple.cpp
-        test_bundle_apple.cpp
-        reflection_environment_apple.cpp
+        test_runloop_common.cpp
+        reflection_environment_common.cpp
         test_property.cpp
         test_shapes.cpp
         test_reflectionio.cpp
@@ -34,7 +34,13 @@ if(NOT WIN32)
         test_textfolding.cpp
         test_stylegallery.cpp
     )
-    if(NOT CMAKE_SYSTEM_NAME STREQUAL "iOS")
+    if(APPLE)
+        target_sources(newui_tests PRIVATE test_bundle_apple.cpp)
+    endif()
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        target_sources(newui_tests PRIVATE test_bundle_linux.cpp test_filewatcher.cpp)
+    endif()
+    if(CMAKE_SYSTEM_NAME STREQUAL "Darwin")
         target_sources(newui_tests PRIVATE test_clipboard_macos.mm test_menus_macos.mm test_popup_macos.mm test_toolwindows_macos.mm test_dialogs_macos.mm test_cursor_macos.mm test_textinput_macos.mm test_dragdrop_macos.mm test_hotkeys_macos.mm test_appearance_macos.mm test_scroll_macos.mm)
         target_sources(newui_tests PRIVATE test_automation.cpp test_automation_macos.mm)
         set_source_files_properties(test_automation_macos.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")

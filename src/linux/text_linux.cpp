@@ -38,6 +38,18 @@ namespace newui::text {
         bool isHighSurrogate(char16_t c) { return c >= 0xD800 && c <= 0xDBFF; }
         bool isLowSurrogate(char16_t c) { return c >= 0xDC00 && c <= 0xDFFF; }
         bool isBreakingSpace(char16_t c) { return c == u' ' || c == u'\t'; }
+
+        // How far a synthesized oblique leans: x moves by this much per unit of height above the baseline (about 11
+        // degrees), for an italic asked of a family with no italic face - DirectWrite and Core Text do the same.
+        constexpr double kObliqueSlant = 0.2;
+
+        // A resolved font: the face, and whether it's drawn slanted because italic was asked for and there's none.
+        struct Face {
+            const BLFont* font = nullptr;
+            bool oblique = false;
+            bool operator==(const Face& o) const { return font == o.font && oblique == o.oblique; }
+            bool operator!=(const Face& o) const { return !(*this == o); }
+        };
     }
 
     namespace detail {
@@ -66,6 +78,7 @@ namespace newui::text {
         // One shaped run of a line: glyphs of one font, positioned relative to their cluster's column.
         struct GlyphRun {
             const BLFont* font = nullptr;
+            bool oblique = false;
             std::vector<std::uint32_t> glyphs;
             std::vector<std::size_t> columns;   // the layout column each glyph's cluster starts at
             std::vector<BLPoint> offsets;       // from that column's x: earlier glyphs of the cluster plus placement
@@ -137,6 +150,15 @@ namespace newui::text {
         float contentWidth = 0.0f;
         float contentHeight = 0.0f;
         std::size_t lastBuilt = 0;
+
+        // The face for k: an italic with no italic face to draw it is the upright face slanted.
+        Face faceFor(const FontKey& k) {
+            Face face{ fontFor(k), false };
+            if (k.italic && face.font != nullptr) {
+                face.oblique = face.font == fontFor(FontKey{ k.name, k.size, k.bold, false });
+            }
+            return face;
+        }
 
         // The BLFont for k: the named face, else the UI font in the same style, else the plain UI font.
         const BLFont* fontFor(const FontKey& k) {
@@ -237,7 +259,8 @@ namespace newui::text {
             return true;
         }
 
-        const BLFont* baseFont = impl.fontFor(baseKey);
+        const Face baseFace = impl.faceFor(baseKey);
+        const BLFont* baseFont = baseFace.font;
         if (baseFont == nullptr) {
             return false;   // not one font on the system Blend2D can read
         }
@@ -279,7 +302,7 @@ namespace newui::text {
             const std::size_t n = line.text.size();
 
             // The font of each column: the base font, or the run that sets it.
-            std::vector<const BLFont*> fontOf(n, baseFont);
+            std::vector<Face> fontOf(n, baseFace);
             if (n > 0) {
                 if (font.underlined() || font.strikeThrough()) {
                     line.decorations.push_back(decorationFor(baseFont, 0, n, font.underlined(), font.strikeThrough()));
@@ -297,9 +320,10 @@ namespace newui::text {
                         const std::size_t la = segment.layoutStart + (a - segment.textStart);
                         const FontKey key{ run->fontName.empty() ? font.name() : run->fontName,
                             run->fontSize > 0.0f ? run->fontSize : font.size(), font.bold() || run->bold, font.italic() || run->italic };
-                        const BLFont* runFont = impl.fontFor(key);
-                        if (runFont == nullptr) { runFont = baseFont; }
-                        std::fill(fontOf.begin() + static_cast<std::ptrdiff_t>(la), fontOf.begin() + static_cast<std::ptrdiff_t>(la + (b - a)), runFont);
+                        Face runFace = impl.faceFor(key);
+                        if (runFace.font == nullptr) { runFace = baseFace; }
+                        const BLFont* runFont = runFace.font;
+                        std::fill(fontOf.begin() + static_cast<std::ptrdiff_t>(la), fontOf.begin() + static_cast<std::ptrdiff_t>(la + (b - a)), runFace);
                         if (run->underline || run->strikethrough) {
                             line.decorations.push_back(decorationFor(runFont, la, la + (b - a), run->underline, run->strikethrough));
                         }
@@ -312,9 +336,10 @@ namespace newui::text {
             std::vector<bool> stop(n + 1, true);   // whether a caret can stand before this column
             float ascent = baseMetrics.ascent, descent = baseMetrics.descent, gap = baseMetrics.line_gap;
             for (std::size_t from = 0; from < n;) {
-                const BLFont* f = fontOf[from];
+                const Face face = fontOf[from];
+                const BLFont* f = face.font;
                 std::size_t to = from + 1;
-                while (to < n && fontOf[to] == f) { ++to; }
+                while (to < n && fontOf[to] == face) { ++to; }
                 ascent = std::max(ascent, f->metrics().ascent);
                 descent = std::max(descent, f->metrics().descent);
                 gap = std::max(gap, f->metrics().line_gap);
@@ -323,6 +348,7 @@ namespace newui::text {
                 gb.set_utf16_text(reinterpret_cast<const std::uint16_t*>(line.text.data() + from), to - from);
                 Impl::GlyphRun run;
                 run.font = f;
+                run.oblique = face.oblique;
                 if (f->shape(gb) == BL_SUCCESS && gb.placement_data() != nullptr) {
                     const double sx = f->matrix().m00, sy = f->matrix().m11;
                     const BLGlyphInfo* info = gb.info_data();
@@ -794,7 +820,15 @@ namespace newui::text {
                         glyphRun.glyph_advance = static_cast<std::int8_t>(sizeof(std::uint32_t));
                         glyphRun.placement_advance = static_cast<std::int8_t>(sizeof(BLPoint));
                         glyphRun.placement_type = BL_GLYPH_PLACEMENT_TYPE_USER_UNITS;
-                        ctx.fill_glyph_run(BLPoint(0.0, baseline), *run.font, glyphRun, color);
+                        if (run.oblique) {
+                            ctx.save();
+                            ctx.translate(0.0, baseline);
+                            ctx.apply_transform(BLMatrix2D(1.0, 0.0, -kObliqueSlant, 1.0, 0.0, 0.0));
+                            ctx.fill_glyph_run(BLPoint(0.0, 0.0), *run.font, glyphRun, color);
+                            ctx.restore();
+                        } else {
+                            ctx.fill_glyph_run(BLPoint(0.0, baseline), *run.font, glyphRun, color);
+                        }
                     }
                     for (const auto& d : line.decorations) {
                         const std::size_t a = std::max(d.from, col), b = std::min(d.to, next);

@@ -43,7 +43,7 @@ namespace {
 
 }
 
-TEST(RunLoopApple, StartsReportsRunningAndEndsOnQuit) {
+TEST(RunLoopCommon, StartsReportsRunningAndEndsOnQuit) {
     LoopGuard guard;
     EXPECT_TRUE(guard.loop.isRunning());
 
@@ -52,7 +52,7 @@ TEST(RunLoopApple, StartsReportsRunningAndEndsOnQuit) {
     EXPECT_FALSE(guard.loopThread.thread.joinable());
 }
 
-TEST(RunLoopApple, PostRunsOnTheLoopThreadNotTheCaller) {
+TEST(RunLoopCommon, PostRunsOnTheLoopThreadNotTheCaller) {
     LoopGuard guard;
     std::promise<size_t> ranOn;
     guard.loop.post([&] { ranOn.set_value(RunLoop::current().threadId()); });
@@ -62,7 +62,7 @@ TEST(RunLoopApple, PostRunsOnTheLoopThreadNotTheCaller) {
     EXPECT_EQ(future.get(), guard.loop.threadId());
 }
 
-TEST(RunLoopApple, PostedTasksRunInTheOrderPosted) {
+TEST(RunLoopCommon, PostedTasksRunInTheOrderPosted) {
     LoopGuard guard;
     std::vector<int> order;
     std::atomic<int> count{0};
@@ -75,13 +75,13 @@ TEST(RunLoopApple, PostedTasksRunInTheOrderPosted) {
     }
 }
 
-TEST(RunLoopApple, PostAndWaitReturnsTheTasksValue) {
+TEST(RunLoopCommon, PostAndWaitReturnsTheTasksValue) {
     LoopGuard guard;
     int result = guard.loop.postAndWait([] { return 42; });
     EXPECT_EQ(result, 42);
 }
 
-TEST(RunLoopApple, PostIdleKeepsRunningUntilItReportsDone) {
+TEST(RunLoopCommon, PostIdleKeepsRunningUntilItReportsDone) {
     LoopGuard guard;
     std::atomic<int> calls{0};
     guard.loop.postIdle([&] { return ++calls >= 5; });
@@ -90,7 +90,7 @@ TEST(RunLoopApple, PostIdleKeepsRunningUntilItReportsDone) {
     EXPECT_EQ(calls, 5);  // done means it isn't run again
 }
 
-TEST(RunLoopApple, IdleTasksInterleaveRoundRobin) {
+TEST(RunLoopCommon, IdleTasksInterleaveRoundRobin) {
     LoopGuard guard;
     std::vector<char> order;
     std::atomic<int> total{0};
@@ -104,7 +104,7 @@ TEST(RunLoopApple, IdleTasksInterleaveRoundRobin) {
     EXPECT_EQ(std::string(order.begin(), order.end()), "ababab");
 }
 
-TEST(RunLoopApple, PostDelayedFiresRepeatedlyUntilDone) {
+TEST(RunLoopCommon, PostDelayedFiresRepeatedlyUntilDone) {
     LoopGuard guard;
     std::atomic<int> fired{0};
     std::atomic<RunLoop::TimerHandle> handle{RunLoop::kInvalidTimerHandle};
@@ -118,7 +118,7 @@ TEST(RunLoopApple, PostDelayedFiresRepeatedlyUntilDone) {
     EXPECT_EQ(fired, 3);
 }
 
-TEST(RunLoopApple, CancelDelayedStopsTheTimer) {
+TEST(RunLoopCommon, CancelDelayedStopsTheTimer) {
     LoopGuard guard;
     std::atomic<int> fired{0};
     guard.loop.postAndWait([&] {
@@ -132,12 +132,12 @@ TEST(RunLoopApple, CancelDelayedStopsTheTimer) {
     EXPECT_EQ(fired, 0);
 }
 
-TEST(RunLoopApple, PostDelayedFromAnotherThreadThrows) {
+TEST(RunLoopCommon, PostDelayedFromAnotherThreadThrows) {
     LoopGuard guard;
     EXPECT_THROW(guard.loop.postDelayed(5ms, [] { return true; }), std::runtime_error);
 }
 
-TEST(RunLoopApple, OnStartAndOnEndFire) {
+TEST(RunLoopCommon, OnStartAndOnEndFire) {
     std::atomic<int> started{0};
     std::atomic<int> ended{0};
     {
@@ -158,7 +158,7 @@ TEST(RunLoopApple, OnStartAndOnEndFire) {
     EXPECT_EQ(ended, 1);
 }
 
-TEST(RunLoopApple, OnEndingCanVetoQuit) {
+TEST(RunLoopCommon, OnEndingCanVetoQuit) {
     std::atomic<int> endingCalls{0};
     std::promise<RunLoop*> created;
     std::thread t([&] {
@@ -179,13 +179,13 @@ TEST(RunLoopApple, OnEndingCanVetoQuit) {
     EXPECT_EQ(endingCalls, 2);
 }
 
-TEST(RunLoopApple, RunLoopFromThreadFindsTheLoopByThreadId) {
+TEST(RunLoopCommon, RunLoopFromThreadFindsTheLoopByThreadId) {
     LoopGuard guard;
     EXPECT_EQ(RunLoop::runLoopFromThread(guard.loop.threadId()), &guard.loop);
     EXPECT_EQ(RunLoop::runLoopFromThread(0), nullptr);
 }
 
-TEST(RunLoopApple, RunModalPumpsUntilDone) {
+TEST(RunLoopCommon, RunModalPumpsUntilDone) {
     LoopGuard guard;
     std::atomic<int> idleRuns{0};
     bool returned = guard.loop.postAndWait([&] {

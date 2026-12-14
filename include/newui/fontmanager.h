@@ -107,7 +107,8 @@ namespace newui {
         static std::size_t addFontDirectory(const std::string& directory);
 
         // A monospaced font for source code: the first available of Cascadia Mono (Visual
-        // Studio's default), Consolas, Lucida Console and Courier New.
+        // Studio's default), Consolas, Lucida Console, Menlo, Monaco, the common Linux ones
+        // (DejaVu Sans Mono, Liberation Mono, Noto Sans Mono, Ubuntu Mono) and Courier New.
         static Font monospaceFont(float size = 14.0f);
 
         // The application's text size setting, a factor on the system's message font (1 by default, clamped to 0.5..3).

@@ -138,12 +138,10 @@ namespace newui {
         paintAs<FluentToolbarButtonStyle>(*this, ctx, size, highlighted, clientBounds);
     }
 
+    // As on Windows (whose themed edit doesn't override it): lists and tables share this style and lay out to its edge;
+    // text controls add their own padding.
     Rect ThemedEditStyle::computeClientBounds(const Size& size) const {
-        if (listLike) {
-            return Rect(0.0f, 0.0f, size.width, size.height).deflate(3.0f, 1.0f, 3.0f, 1.0f);
-        }
-        FluentEditStyle fluent;
-        return fluent.computeClientBounds(size);
+        return ViewStyle::computeClientBounds(size);
     }
 
     void ThemedEditStyle::paint(BLContext& ctx, const Size& size, bool highlighted, Rect& clientBounds) const {

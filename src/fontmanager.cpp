@@ -281,7 +281,8 @@ void FontManager::refreshSystemUiFont() {
 }
 
 Font FontManager::monospaceFont(float size) {
-    static const char* const kPreferred[] = { "Cascadia Mono", "Consolas", "Lucida Console", "Menlo", "Monaco", "Courier New" };
+    static const char* const kPreferred[] = { "Cascadia Mono", "Consolas", "Lucida Console", "Menlo", "Monaco",
+        "DejaVu Sans Mono", "Liberation Mono", "Noto Sans Mono", "Ubuntu Mono", "Courier New" };
     for (const char* name : kPreferred) {
         if (isAvailable(name)) {
             return Font(name, size);

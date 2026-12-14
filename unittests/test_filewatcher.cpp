@@ -1,6 +1,14 @@
 #include "newui/filewatcher.h"
-#include "newui/win32/winheaders.h"
+#include "newui/platform.h"
 #include "newui/runloop.h"
+
+#if NEWUI_PLATFORM_WIN32
+#include <process.h>
+#define NEWUI_TEST_PID() ::_getpid()
+#else
+#include <unistd.h>
+#define NEWUI_TEST_PID() ::getpid()
+#endif
 
 #include <gtest/gtest.h>
 
@@ -21,7 +29,7 @@ namespace {
     protected:
         void SetUp() override
         {
-            dir_ = fs::temp_directory_path() / ("newui_filewatcher_" + std::to_string(::GetCurrentProcessId()) + "_" +
+            dir_ = fs::temp_directory_path() / ("newui_filewatcher_" + std::to_string(NEWUI_TEST_PID()) + "_" +
                                                ::testing::UnitTest::GetInstance()->current_test_info()->name());
             fs::remove_all(dir_);
             fs::create_directories(dir_);
@@ -283,6 +291,8 @@ TEST_F(FileWatcherTest, OneWatcherFollowsFilesInSeveralFolders)
     EXPECT_TRUE(waitFor(FileWatcher::Action::Modified, "/b/three.txt"));
 }
 
+#if NEWUI_PLATFORM_WIN32
+// Windows file names are case-insensitive, so watchFile() is too.
 TEST_F(FileWatcherTest, WatchFileMatchesPathsCaseInsensitively)
 {
     write(dir_ / "Mixed.TXT", "one");
@@ -291,6 +301,21 @@ TEST_F(FileWatcherTest, WatchFileMatchesPathsCaseInsensitively)
 
     EXPECT_TRUE(waitFor(FileWatcher::Action::Modified, "/Mixed.TXT"));
 }
+#else
+// Elsewhere "mixed.txt" and "Mixed.TXT" are two different files: a change to one isn't the other's.
+TEST_F(FileWatcherTest, WatchFileMatchesPathsCaseSensitively)
+{
+    write(dir_ / "Mixed.TXT", "one");
+    write(dir_ / "mixed.txt", "one");
+    ASSERT_NE(watcher_->watchFile(root_ + "/mixed.txt", quick()), FileWatcher::kInvalidWatch);
+    write(dir_ / "Mixed.TXT", "changed");
+    write(dir_ / "mixed.txt", "changed");
+
+    ASSERT_TRUE(waitFor(FileWatcher::Action::Modified, "/mixed.txt"));
+    std::lock_guard<std::mutex> lock(mutex_);
+    EXPECT_EQ(find(FileWatcher::Action::Modified, "/Mixed.TXT"), nullptr);
+}
+#endif
 
 TEST_F(FileWatcherTest, UnwatchingOneFileKeepsTheOthers)
 {

@@ -10,7 +10,29 @@ and what's open. Claude doesn't commit; changes stay in the working tree.
 
 ## Status
 
-### Phase 0, step 4 (src/linux): done, not yet built on Windows
+### Phase 0, step 5 (newui_tests headless on Linux): done, not yet built on Windows or the Mac
+
+* Result: GCC and Clang, no `DISPLAY`/`WAYLAND_DISPLAY`: 813 tests, 809 pass, 4 skip, 0 fail; `ctest` the same.
+  `FileWatcherTest.*`, `RunLoopCommon.*` and `LinuxBundle*` passed 10 repeats in a row. Skips: no 'Trebuchet MS Bold'
+  face, no "<name> Regular" font, ClearType (Windows only), the style gallery (`NEWUI_GALLERY_DIR` unset).
+* `unittests/CMakeLists.txt`: the off-Windows list is shared by the Mac, iOS and Linux; `test_bundle_apple.cpp` moved
+  under `if(APPLE)`; the `.mm` tests now under `CMAKE_SYSTEM_NAME STREQUAL "Darwin"` (was `NOT iOS`, which Linux also
+  matched); Linux adds `test_bundle_linux.cpp` and `test_filewatcher.cpp`.
+* Renamed (`git mv`): `test_runloop_apple.cpp` → `test_runloop_common.cpp` (suite `RunLoopApple` → `RunLoopCommon`),
+  `reflection_environment_apple.cpp` → `reflection_environment_common.cpp`: neither uses Apple API.
+* New `unittests/test_bundle_linux.cpp`: executable dir from `/proc/self/exe`, Resources beside it, Info.json metadata.
+* `unittests/test_filewatcher.cpp`: `GetCurrentProcessId`/`winheaders.h` → `_getpid`/`getpid`; the case-insensitive
+  `watchFile` test is Windows-only, with a case-sensitive counterpart elsewhere.
+* Fixes the tests found:
+  * `FontManager::monospaceFont()` (shared): DejaVu Sans Mono, Liberation Mono, Noto Sans Mono and Ubuntu Mono join the
+    list before the Courier New fallback (with none of the Windows/Mac fonts installed every code control had no font).
+  * `text_linux.cpp`: italic asked of a family with no italic face (DejaVu Sans here) is drawn as a synthesized oblique
+    (glyphs slanted about the baseline), as DirectWrite and Core Text do.
+  * `themedstyles_fluent.cpp`: `ThemedEditStyle::computeClientBounds` is the plain bounds, as on Windows (lists and
+    tables share the style and lay out to its edge; borrowing the Fluent text-field padding moved table hit-testing).
+* Phase 0 exit criteria (plan 8): met on Linux; the Windows and Mac builds and test runs are pending.
+
+### Phase 0, step 4 (src/linux): done, built on Windows, committed
 
 * `src/linux/` (all headless; the Wayland fd joins the run loop in Phase 1):
   * `runloop_linux.cpp`: `poll()` on an eventfd (tasks, quit) with the nearest timer as the timeout; timers are
@@ -183,8 +205,10 @@ hunk); summary:
 
 ## Files changed (need Windows and Mac builds)
 
-Step 4: Windows: `CMakeLists.txt`, `src/filewatcher.cpp`, new `src/filewatcher_platform.h`,
-new `src/win32/filewatcher_win32.cpp`. Mac: only `CMakeLists.txt` changed for it (a reconfigure; no Mac sources).
+Step 5: Windows: `include/newui/fontmanager.h`, `src/fontmanager.cpp`, `unittests/test_filewatcher.cpp` (run
+`newui_tests`, the FileWatcher tests in particular). Mac: `unittests/CMakeLists.txt` (renamed files, the `Darwin`
+condition), `include/newui/fontmanager.h`, `src/fontmanager.cpp`; run `newui_tests` (`RunLoopCommon.*` is the old
+`RunLoopApple.*`).
 
 ### Windows build fixes after the merge
 * `examples/example1.cpp`: dropped `_CRTDBG_MAP_ALLOC` (its `free` macro broke `Component::free()`).
