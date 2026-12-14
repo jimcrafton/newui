@@ -150,9 +150,9 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     set(NEWUI_REFLECTGEN_PLATFORM_EXCLUDES
         ${CMAKE_CURRENT_SOURCE_DIR}/include/newui/win32)
 else()
-    # include/newui/generic/themedstyles.h declares the same Themed*Style names as the Windows header.
+    # include/newui/common/themedstyles.h declares the same Themed*Style names as the Windows header.
     set(NEWUI_REFLECTGEN_PLATFORM_EXCLUDES
-        ${CMAKE_CURRENT_SOURCE_DIR}/include/newui/generic)
+        ${CMAKE_CURRENT_SOURCE_DIR}/include/newui/common)
 endif()
 
 # Default OFF - scan-all is the real default (see reflection.md and this

@@ -222,7 +222,7 @@ if(WIN32)
         "src/win32/popupframe_win32.cpp"
         "src/win32/uicolormanager_win32.cpp"
         "src/win32/controls_win32.cpp"
-        "src/generic/controls_fluent.cpp"
+        "src/common/controls_fluent.cpp"
         "src/win32/text_win32.cpp"
         "src/text.cpp"
         "src/popuptool.cpp"
@@ -236,34 +236,34 @@ if(WIN32)
         "src/win32/themedata_win32.cpp")
 endif()
 
-# Off Windows: src/generic holds the pure-C++ halves that need no platform API, and the inert stand-ins for platforms
+# Off Windows: src/common holds the pure-C++ halves that need no platform API, and the inert stand-ins for platforms
 # that have no native windows yet (iOS, and Linux until its Wayland half).
-set(newui_generic_sources
-    "src/generic/controllers_generic.cpp"
-    "src/generic/themedata_generic.cpp"
-    "src/generic/environment_generic.cpp"
-    "src/generic/graphics_generic.cpp"
-    "src/generic/popuptool_platform.h" "src/generic/popuptool_generic.cpp")
+set(newui_common_sources
+    "src/common/controllers_common.cpp"
+    "src/common/themedata_common.cpp"
+    "src/common/environment_common.cpp"
+    "src/common/graphics_common.cpp"
+    "src/common/popuptool_platform.h" "src/common/popuptool_common.cpp")
 set(newui_windowless_sources
-    "src/generic/view_stub.cpp"
-    "src/generic/displaymetrics_stub.cpp"
-    "src/generic/rootview_stub.cpp"
-    "src/generic/frame_stub.cpp"
-    "src/generic/application_stub.cpp"
-    "src/generic/presentsurface_memory.cpp"
-    "src/generic/clipboardmgr_inprocess.cpp"
-    "src/generic/menus_stub.cpp"
-    "src/generic/popupframe_stub.cpp"
-    "src/generic/controls_stub.cpp"
-    "src/generic/popuptool_stub.cpp"
-    "src/generic/dialogs_stub.cpp"
-    "src/generic/cursor_stub.cpp"
-    "src/generic/uiinputmanager_stub.cpp"
-    "src/generic/toolframe_stub.cpp")
+    "src/common/view_stub.cpp"
+    "src/common/displaymetrics_stub.cpp"
+    "src/common/rootview_stub.cpp"
+    "src/common/frame_stub.cpp"
+    "src/common/application_stub.cpp"
+    "src/common/presentsurface_memory.cpp"
+    "src/common/clipboardmgr_inprocess.cpp"
+    "src/common/menus_stub.cpp"
+    "src/common/popupframe_stub.cpp"
+    "src/common/controls_stub.cpp"
+    "src/common/popuptool_stub.cpp"
+    "src/common/dialogs_stub.cpp"
+    "src/common/cursor_stub.cpp"
+    "src/common/uiinputmanager_stub.cpp"
+    "src/common/toolframe_stub.cpp")
 
 if(APPLE)
     target_sources(newui PRIVATE
-        ${newui_generic_sources}
+        ${newui_common_sources}
         "src/apple/fontmanager_apple.cpp"
         "src/apple/uicolormanager_apple.cpp"
         "src/bundle_frames.cpp"
@@ -308,12 +308,12 @@ if(APPLE)
 endif()
 
 # Linux (docs/linux-wayland-port-plan.md). Phase 0 is headless: src/linux has no display-server code and needs no
-# Wayland libraries: windows are the src/generic stand-ins until Phase 1. src/linux arrives in step 4 of Phase 0.
+# Wayland libraries: windows are the src/common stand-ins until Phase 1. src/linux arrives in step 4 of Phase 0.
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     target_sources(newui PRIVATE
-        ${newui_generic_sources}
+        ${newui_common_sources}
         ${newui_windowless_sources}
-        "src/generic/controls_fluent.cpp"
+        "src/common/controls_fluent.cpp"
         "src/popuptool.cpp")
     find_package(Threads REQUIRED)
     target_link_libraries(newui PUBLIC Threads::Threads)

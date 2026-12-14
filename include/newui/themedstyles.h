@@ -5,5 +5,5 @@
 #if defined(_WIN32)
 #include "newui/win32/themedstyles.h"
 #else
-#include "newui/generic/themedstyles.h"
+#include "newui/common/themedstyles.h"
 #endif

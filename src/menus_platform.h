@@ -1,6 +1,6 @@
 #pragma once
 // The few places where shared menus.cpp touches the native menu system. Implemented in src/win32/menus_win32.cpp and
-// src/generic/menus_stub.cpp (and src/macos). Internal: not installed with the public headers.
+// src/common/menus_stub.cpp (and src/macos). Internal: not installed with the public headers.
 #include <cstdint>
 #include <memory>
 

@@ -10,11 +10,11 @@ and what's open. Claude doesn't commit; changes stay in the working tree.
 
 ## Status
 
-### Phase 0, step 3 (src/generic, generic themedstyles.h): done, not yet built on Windows or the Mac
+### Phase 0, step 3 (src/common, common themedstyles.h): done, not yet built on Windows or the Mac
 
-* `git mv` from `src/apple/` to `src/generic/` (history kept):
-  * Pure C++, built on macOS, iOS and Linux (CMake `newui_generic_sources`): `controllers_generic`,
-    `themedata_generic`, `environment_generic`, `graphics_generic`, `popuptool_generic` + `popuptool_platform.h`.
+* `git mv` from `src/apple/` to `src/common/` (history kept):
+  * Pure C++, built on macOS, iOS and Linux (CMake `newui_common_sources`): `controllers_common`,
+    `themedata_common`, `environment_common`, `graphics_common`, `popuptool_common` + `popuptool_platform.h`.
   * Inert stand-ins for a platform with no native windows, built on iOS and (until Phase 1) Linux
     (`newui_windowless_sources`): `view_stub`, `cursor_stub`, `displaymetrics_stub`, `uiinputmanager_stub`,
     `controls_stub` (was `controls_ios_stub`), `popuptool_stub` (was `popuptool_ios_stub`), `application_stub`,
@@ -22,19 +22,19 @@ and what's open. Claude doesn't commit; changes stay in the working tree.
     `presentsurface_memory`, `clipboardmgr_inprocess`.
   * Still in `src/apple/` (Apple API or the macOS look): `bundle`, `fontmanager`, `runloop`, `text`, `specialfolders`,
     `uicolormanager`, `themedstyles`, `controls` (drawing hooks), `mainloop.h`.
-* `src/generic/controls_fluent.cpp`: the Fluent drawing hooks (`buttonLabelColor`, `groupCaptionHasBackdrop`,
+* `src/common/controls_fluent.cpp`: the Fluent drawing hooks (`buttonLabelColor`, `groupCaptionHasBackdrop`,
   `paintExpandGlyph`, `paintDropDownArrow`, `styleAsListEdit`, `textEditKey`), moved out of
   `src/win32/controls_win32.cpp`; built on Windows and Linux.
-* `include/newui/apple/themedstyles.h` → `include/newui/generic/themedstyles.h`; `themedstyles.h` dispatches to it off
-  Windows. `cmake/ReflectGen.cmake`: Windows now excludes `include/newui/generic`; Linux excludes only `win32` (scans the
-  generic header, like the Mac).
-* `src/macos/popuptool_macos.mm`, `rootview_macos.mm`: include `../generic/popuptool_platform.h`. Comments in the
+* `include/newui/apple/themedstyles.h` → `include/newui/common/themedstyles.h`; `themedstyles.h` dispatches to it off
+  Windows. `cmake/ReflectGen.cmake`: Windows now excludes `include/newui/common`; Linux excludes only `win32` (scans the
+  common header, like the Mac).
+* `src/macos/popuptool_macos.mm`, `rootview_macos.mm`: include `../common/popuptool_platform.h`. Comments in the
   `*_platform.h` headers and the moved files name the new paths.
 * `macport` `6c610ab` (not merged yet) edits `frame_apple.cpp`/`rootview_apple.cpp`: a trial merge carries the edits
   over to `frame_stub.cpp`/`rootview_stub.cpp` without conflicts. To keep it that way the comment above
   `Frame::handleMessage` in `frame_stub.cpp` still says "on Apple"; reword it after that merge.
-* Verified: GCC and Clang build `libnewui.a` on Linux with the generic files. Windows check of `controls_win32.cpp`,
-  `controls_fluent.cpp`, `controls.cpp`, `fluentstyles.cpp`: clean. macOS-shim syntax check of every `src/generic`
+* Verified: GCC and Clang build `libnewui.a` on Linux with the common files. Windows check of `controls_win32.cpp`,
+  `controls_fluent.cpp`, `controls.cpp`, `fluentstyles.cpp`: clean. macOS-shim syntax check of every `src/common`
   file, `controls_apple.cpp`, `themedstyles_apple.cpp`: clean. The `.mm` files were not compiled.
 * Needed before Linux links (step 4/5): Themed* paint() for Linux (plan 4.1.4: `src/linux/themedstyles_fluent.cpp`),
   `uicolormanager` for Linux, `bundle_frames.cpp`/`text.cpp` with their Linux halves.

@@ -64,7 +64,7 @@ So Phase 0 (a headless Linux build) is mostly CMake work and stubs. The Win32 ex
 ## 4. Layout and build
 
 ```
-src/generic/     pure-C++ stand-ins shared by iOS and Linux (moved from src/apple/, see 4.1)
+src/common/      pure-C++ stand-ins shared by iOS and Linux (moved from src/apple/, see 4.1)
 src/linux/          Linux without the display server: run loop, fonts, text engine, bundle, paths,
                     file watcher, D-Bus/portals. Builds without Wayland libraries (the Phase 0 headless build).
 src/linux/wayland/  the Wayland backend: window, present, input, popups, clipboard, Vulkan
@@ -76,12 +76,12 @@ src/linux/wayland/  the Wayland backend: window, present, input, popups, clipboa
 
 1. `platform.h`: add `NEWUI_PLATFORM_LINUX` (`__linux__`), keep the `#error` for anything else.
 2. json5: add `#include <cmath>` to `json5_output.hpp` (vendored; note the patch in the CMake comment).
-3. Move the pure-C++ files that iOS and Linux both use out of `src/apple/` into `src/generic/` and rename them
+3. Move the pure-C++ files that iOS and Linux both use out of `src/apple/` into `src/common/` and rename them
    (`view_stub`, `cursor_stub`, `displaymetrics_stub`, `controllers_apple`, `themedata_apple`, `environment_apple`,
    `popuptool_apple` + `popuptool_platform.h`, `controls_apple` drawing hooks where they are not macOS-look specific,
    the in-process `clipboardmgr_apple`). Linux then never builds a file named `*_apple`.
 4. `include/newui/themedstyles.h` dispatches `_WIN32` → win32 header, else → `apple/themedstyles.h`. Move the
-   non-Windows declarations to `include/newui/generic/themedstyles.h` (they're already platform-neutral: same public
+   non-Windows declarations to `include/newui/common/themedstyles.h` (they're already platform-neutral: same public
    members as the Windows header, no uxtheme). Implementation per platform: `src/apple/themedstyles_apple.cpp`
    (macOS look), `src/linux/themedstyles_fluent.cpp` (Themed* drawn through the Fluent paint code).
    `cmake/ReflectGen.cmake` excludes the right header set per platform, as it does now for Apple.
@@ -440,7 +440,7 @@ the fork's Windows backend; Linux follows. The subsurface route (1) doesn't need
 
 | Phase | Deliverable | Exit criteria |
 |-------|-------------|---------------|
-| 0 | Headless Linux build: 4.1 shared changes, CMake branch, reflectgen on Linux, `src/generic` stubs, Linux RunLoop, fontconfig FontManager, first-cut text engine (Blend2D shaping), XDG paths, bundle, inotify | `libnewui.a` builds with GCC and Clang; `newui_tests` passes headless; Windows and Mac still build and pass |
+| 0 | Headless Linux build: 4.1 shared changes, CMake branch, reflectgen on Linux, `src/common` stubs, Linux RunLoop, fontconfig FontManager, first-cut text engine (Blend2D shaping), XDG paths, bundle, inotify | `libnewui.a` builds with GCC and Clang; `newui_tests` passes headless; Windows and Mac still build and pass |
 | 1 | First Wayland window: connection/registry/seat, toplevel, shm present with frame pacing, CSD (move, resize, caption buttons, maximize), integer + fractional scale, pointer, keyboard + xkb + repeat, cursors, close/quit | `example1`, `layout1`, `animation1` run on GNOME; live resize smooth; typing works with a non-US layout and dead keys; 100% and 200% scale |
 | 2a | Popups (`DropDownList`, `PopupTool`, `CalloutTool`, tooltips), `MenuPopup` context menus, `ToolFrame`, dialogs + modality, message boxes, portal file chooser, clipboard (+ primary), hotkeys, portal appearance (dark/accent) | `mvc1`, `controls1`, `themes1`, `dialogs1`, `command1` behave as on Windows |
 | 2b | HarfBuzz + SheenBidi + libunibreak text engine, font fallback, text-input-v3 (IME), drag and drop, newui file dialog fallback, automation socket + in-app injection | the text tests pass; Arabic/Hebrew and CJK hand test; an IME (ibus) works; `dragdrop1` works with Files |

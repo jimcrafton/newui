@@ -1,7 +1,7 @@
 #pragma once
 // The places where shared controls.cpp touches the native window system. Implemented in src/win32/controls_win32.cpp,
-// src/macos/controls_macos.mm and src/generic/controls_stub.cpp (the native-window hooks), and in
-// src/generic/controls_fluent.cpp (Windows, Linux) and src/apple/controls_apple.cpp (the drawing hooks). Internal: not
+// src/macos/controls_macos.mm and src/common/controls_stub.cpp (the native-window hooks), and in
+// src/common/controls_fluent.cpp (Windows, Linux) and src/apple/controls_apple.cpp (the drawing hooks). Internal: not
 // installed with the public headers.
 #include "newui/platform.h"
 #include "newui/themedstyles.h"

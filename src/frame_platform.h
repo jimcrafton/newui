@@ -1,6 +1,6 @@
 #pragma once
 // The few places where shared frame.cpp touches the native window system. Implemented in src/win32/frame_win32.cpp and
-// src/generic/frame_stub.cpp (and src/macos). Internal: not installed with the public headers.
+// src/common/frame_stub.cpp (and src/macos). Internal: not installed with the public headers.
 #include <string>
 
 #include "newui/geometry.h"

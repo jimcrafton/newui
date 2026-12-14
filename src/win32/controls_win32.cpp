@@ -1,5 +1,5 @@
 // The Windows half of controls.cpp's native-window touchpoints (see src/controls_platform.h). The drawing hooks are shared
-// with Linux: src/generic/controls_fluent.cpp.
+// with Linux: src/common/controls_fluent.cpp.
 #include "../controls_platform.h"
 #include "newui/rootview.h"
 #include "newui/frame.h"
