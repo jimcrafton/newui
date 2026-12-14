@@ -1,6 +1,9 @@
+// FileWatcher's shared half: coalescing, debouncing, delivery, and watchFile()'s bookkeeping. The OS notifications come
+// through filewatcher_platform.h.
 #include "newui/filewatcher.h"
 #include "newui/runloop.h"
 #include "newui/utils.h"
+#include "filewatcher_platform.h"
 
 #include <future>
 #include <map>
@@ -13,7 +16,6 @@ namespace {
     // The most latency debouncing may add before a batch goes out regardless: a steady stream of
     // events must not postpone delivery forever.
     constexpr int kMaxDelayFactor = 10;
-    constexpr DWORD kBufferWords = 16384;   // 64 KB of FILE_NOTIFY_INFORMATION
 
 }
 
@@ -29,11 +31,10 @@ struct FileWatcher::Watch {
     WatchId id = kInvalidWatch;
     std::string root;
     Options options;
-    HANDLE directory = INVALID_HANDLE_VALUE;
-    HANDLE stopEvent = nullptr;
+    detail::FileWatchSourcePtr source;
     std::thread thread;
 
-    // watchFile() watches: only these files (lower-cased) are reported, each with the number of
+    // watchFile() watches: only these files (by detail::fileKey()) are reported, each with the number of
     // watchFile() calls holding it. Read by the worker, so guarded.
     bool filesOnly = false;
     std::mutex filesMutex;
@@ -42,17 +43,15 @@ struct FileWatcher::Watch {
     bool tracks(const std::string& path)
     {
         std::lock_guard<std::mutex> lock(filesMutex);
-        return files.count(toLowerCase(path)) != 0;
+        return files.count(detail::fileKey(path)) != 0;
     }
 
     ~Watch()
     {
         if (thread.joinable()) {
-            ::SetEvent(stopEvent);
+            detail::stopFileWatch(*source);
             thread.join();
         }
-        if (stopEvent != nullptr) ::CloseHandle(stopEvent);
-        if (directory != INVALID_HANDLE_VALUE) ::CloseHandle(directory);
     }
 };
 
@@ -104,29 +103,28 @@ namespace {
 
     using PathFilter = std::function<bool(const std::string&)>;
 
-    void parse(const BYTE* buffer, std::string& pendingOld, const std::string& root,
+    void parse(const std::vector<detail::RawFileEvent>& events, std::string& pendingOld,
                const PathFilter& accepts, Pending& pending)
     {
         using Action = FileWatcher::Action;
-        const BYTE* cursor = buffer;
-        for (;;) {
-            const auto* info = reinterpret_cast<const FILE_NOTIFY_INFORMATION*>(cursor);
-            const std::wstring name(info->FileName, info->FileNameLength / sizeof(WCHAR));
-            const std::string path = normalizePath(root + "/" + wideToUtf8(name));
-            switch (info->Action) {
-            case FILE_ACTION_ADDED:
+        using Kind = detail::RawFileEvent::Kind;
+        for (const detail::RawFileEvent& event : events) {
+            const std::string& path = event.path;
+            switch (event.kind) {
+            case Kind::Added:
                 if (accepts(path)) pending.add(Action::Added, path);
                 break;
-            case FILE_ACTION_REMOVED:
+            case Kind::Removed:
                 if (accepts(path)) pending.add(Action::Removed, path);
                 break;
-            case FILE_ACTION_MODIFIED:
+            case Kind::Modified:
                 if (accepts(path)) pending.add(Action::Modified, path);
                 break;
-            case FILE_ACTION_RENAMED_OLD_NAME:
+            case Kind::RenamedFrom:
+                if (!pendingOld.empty() && accepts(pendingOld)) pending.add(Action::Removed, pendingOld);   // moved away
                 pendingOld = path;
                 break;
-            case FILE_ACTION_RENAMED_NEW_NAME: {
+            case Kind::RenamedTo: {
                 // a rename can move a file into or out of what is accepted
                 const bool newAccepted = accepts(path);
                 const bool oldAccepted = !pendingOld.empty() && accepts(pendingOld);
@@ -136,11 +134,7 @@ namespace {
                 pendingOld.clear();
                 break;
             }
-            default:
-                break;
             }
-            if (info->NextEntryOffset == 0) break;
-            cursor += info->NextEntryOffset;
         }
     }
 
@@ -182,12 +176,8 @@ FileWatcher::Watch* FileWatcher::startWatch(const std::string& folder, const Opt
     created->root = normalizePath(folder);
     created->options = options;
     created->filesOnly = filesOnly;
-    created->directory = ::CreateFileW(utf8ToWide(folder).c_str(), FILE_LIST_DIRECTORY,
-                                       FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
-                                       OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OVERLAPPED, nullptr);
-    if (created->directory == INVALID_HANDLE_VALUE) return nullptr;
-    created->stopEvent = ::CreateEventW(nullptr, TRUE, FALSE, nullptr);
-    if (created->stopEvent == nullptr) return nullptr;
+    created->source = detail::openFileWatch(created->root, options.recursive);
+    if (!created->source) return nullptr;
 
     Watch* raw = created.get();
     std::shared_ptr<State> state = state_;
@@ -198,17 +188,7 @@ FileWatcher::Watch* FileWatcher::startWatch(const std::string& folder, const Opt
     std::promise<void> listeningPromise;
     std::future<void> listening = listeningPromise.get_future();
     raw->thread = std::thread([raw, state, loop, self, listeningPromise = std::move(listeningPromise)]() mutable {
-        std::vector<DWORD> buffer(kBufferWords);
-        OVERLAPPED overlapped{};
-        overlapped.hEvent = ::CreateEventW(nullptr, TRUE, FALSE, nullptr);
-        constexpr DWORD filter = FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_DIR_NAME |
-                                 FILE_NOTIFY_CHANGE_SIZE | FILE_NOTIFY_CHANGE_LAST_WRITE | FILE_NOTIFY_CHANGE_CREATION;
-        auto issue = [&]() {
-            ::ResetEvent(overlapped.hEvent);
-            return ::ReadDirectoryChangesW(raw->directory, buffer.data(), kBufferWords * sizeof(DWORD),
-                                           raw->options.recursive ? TRUE : FALSE, filter, nullptr, &overlapped, nullptr) != FALSE;
-        };
-
+        detail::FileWatchSource& source = *raw->source;
         using Clock = std::chrono::steady_clock;
         const std::chrono::milliseconds debounce = raw->options.debounce;
         const PathFilter accepts = [raw](const std::string& path) {
@@ -221,6 +201,11 @@ FileWatcher::Watch* FileWatcher::startWatch(const std::string& folder, const Opt
         bool pendingOverflow = false;
 
         auto flush = [&]() {
+            // A rename whose other half never came moved the file out of the watched folder.
+            if (!pendingOld.empty()) {
+                if (accepts(pendingOld)) pending.add(Action::Removed, pendingOld);
+                pendingOld.clear();
+            }
             FileWatcher::Changes batch = pending.take();
             if (pendingOverflow) batch.push_back(FileWatcher::Change{ Action::Overflow, raw->root, std::string() });
             pendingOverflow = false;
@@ -233,41 +218,39 @@ FileWatcher::Watch* FileWatcher::startWatch(const std::string& folder, const Opt
             loop->post(fireOnChangedTask(state, self));
         };
 
-        bool reading = issue();
+        const bool started = detail::startFileWatch(source);
         listeningPromise.set_value();
-        const HANDLE handles[2] = { raw->stopEvent, overlapped.hEvent };
-        while (reading) {
-            DWORD timeout = INFINITE;
-            if (!pending.empty() || pendingOverflow) {
+        std::vector<detail::RawFileEvent> events;
+        bool running = started;
+        while (running) {
+            std::chrono::milliseconds timeout(-1);
+            if (!pending.empty() || pendingOverflow || !pendingOld.empty()) {
                 const std::chrono::milliseconds waited =
                     std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - firstPending);
                 const std::chrono::milliseconds left = debounce * kMaxDelayFactor - waited;
                 const std::chrono::milliseconds wait = left < debounce ? left : debounce;
-                timeout = wait.count() > 0 ? static_cast<DWORD>(wait.count()) : 0;
+                timeout = wait.count() > 0 ? wait : std::chrono::milliseconds(0);
             }
-            const DWORD result = ::WaitForMultipleObjects(2, handles, FALSE, timeout);
-            if (result == WAIT_OBJECT_0) break;   // stop requested
-            if (result == WAIT_TIMEOUT) {
+            events.clear();
+            switch (detail::waitForFileEvents(source, timeout, events)) {
+            case detail::FileWatchWait::Stopped:
+            case detail::FileWatchWait::Failed:
+                running = false;
+                break;
+            case detail::FileWatchWait::Timeout:
                 flush();
-                continue;
+                break;
+            case detail::FileWatchWait::Overflow:
+                if (pending.empty() && !pendingOverflow && pendingOld.empty()) firstPending = Clock::now();
+                pendingOverflow = true;
+                break;
+            case detail::FileWatchWait::Events:
+                if (pending.empty() && !pendingOverflow && pendingOld.empty()) firstPending = Clock::now();
+                parse(events, pendingOld, accepts, pending);
+                break;
             }
-            if (result != WAIT_OBJECT_0 + 1) break;
-
-            DWORD bytes = 0;
-            if (!::GetOverlappedResult(raw->directory, &overlapped, &bytes, FALSE)) break;
-            if (pending.empty() && !pendingOverflow) firstPending = Clock::now();
-            if (bytes == 0) {
-                pendingOverflow = true;   // the buffer overflowed and the events were dropped
-            } else {
-                parse(reinterpret_cast<const BYTE*>(buffer.data()), pendingOld, raw->root, accepts, pending);
-            }
-            reading = issue();
         }
-
-        ::CancelIoEx(raw->directory, &overlapped);
-        DWORD unused = 0;
-        ::GetOverlappedResult(raw->directory, &overlapped, &unused, TRUE);
-        ::CloseHandle(overlapped.hEvent);
+        if (started) detail::finishFileWatch(source);
     });
     listening.wait();   // events before the first read is posted would be lost
 
@@ -294,11 +277,11 @@ FileWatcher::WatchId FileWatcher::watchFile(const std::string& file, const Optio
     const std::size_t slash = path.find_last_of('/');
     if (slash == std::string::npos || slash + 1 >= path.size()) return kInvalidWatch;
     const std::string folder = slash == 0 ? "/" : path.substr(0, slash);
-    const std::string key = toLowerCase(path);
+    const std::string key = detail::fileKey(path);
 
     Watch* target = nullptr;
     for (const auto& existing : watches_) {
-        if (existing->filesOnly && toLowerCase(existing->root) == toLowerCase(folder)) target = existing.get();
+        if (existing->filesOnly && detail::fileKey(existing->root) == detail::fileKey(folder)) target = existing.get();
     }
     if (target == nullptr) {
         Options folderOptions = options;

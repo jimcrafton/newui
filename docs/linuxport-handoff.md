@@ -10,7 +10,50 @@ and what's open. Claude doesn't commit; changes stay in the working tree.
 
 ## Status
 
-### Phase 0, step 3 (src/common, common themedstyles.h): done, not yet built on Windows or the Mac
+### Phase 0, step 4 (src/linux): done, not yet built on Windows
+
+* `src/linux/` (all headless; the Wayland fd joins the run loop in Phase 1):
+  * `runloop_linux.cpp`: `poll()` on an eventfd (tasks, quit) with the nearest timer as the timeout; timers are
+    periodic on `steady_clock`, minimum 1ms. `run()` follows the Apple loop (1ms idle slices while idle tasks are queued;
+    `onEnding` can veto a quit); `runModal` is a nested pump; `runTillNotified` a 100ms wait plus one pump.
+  * `fontmanager_linux.cpp`: fontconfig. `listFonts()`: TrueType/CFF faces, English family and style names, a regular
+    face named by its family, aliases "Family Bold" / "Italic" / "Bold Italic" for `Font::blFont()`. Variable-font named
+    instances are skipped. `getSystemFont()`: fontconfig's `sans-serif` match, 12px (Windows' 9pt).
+  * `text_linux.cpp`: `TextLayoutEngine`/`TextRenderer` on Blend2D's own shaper (plan 7.8, first cut). The line,
+    fold and incremental re-layout model is the Mac engine's; each line is shaped once per font run, each UTF-16 column
+    gets the advance of the glyph clusters that start there, word wrap at spaces/tabs (a too-long word breaks where it
+    stops fitting), caret stops at cluster starts and never inside a surrogate pair. Drawn straight into the Blend2D
+    context (no intermediate bitmap). Left for Phase 2b: bidi, font fallback, grapheme clusters, UAX 14 line breaking.
+  * `bundle_linux.cpp`: executable from `/proc/self/exe`; resources in `<exe dir>/Resources`.
+  * `specialfolders_linux.cpp`: XDG: `user-dirs.dirs` for Desktop/Documents/Downloads, `XDG_DATA_HOME` (localAppData),
+    `XDG_CONFIG_HOME` (roamingAppData), `/etc/xdg` (programData), `/usr` (programFiles), `TMPDIR` or `/tmp`.
+  * `uicolormanager_linux.cpp`: the Fluent light palette (dark mode is wired but `systemIsDarkMode()` is false until the
+    portal in Phase 2a). Theme data wins, as elsewhere.
+  * `filewatcher_linux.cpp`: inotify. Recursive watches are added as folders appear (their existing contents
+    reported as Added); renames are paired by cookie (an unpaired half becomes Removed/Added); a renamed folder's
+    watched paths are rewritten; `IN_Q_OVERFLOW` → Overflow; the root itself going away ends the watch. Paths are
+    case-sensitive.
+  * `themedstyles_fluent.cpp`: the Themed* parts with a Fluent twin paint through it (copying their state into the
+    Fluent class: it adds none); the rest (toolbar drop-downs/separators, spin buttons, list/tree rows, headers,
+    tooltips, ticks, menu bar) are drawn here in the Fluent idiom (WindowText state layer, 4px radii, accent).
+* The file watcher's platform split (shared code changed): `src/filewatcher_platform.h` (new hooks: open, start, wait
+  for raw events, stop, finish, `fileKey`); `src/win32/filewatcher_win32.cpp` (the `ReadDirectoryChangesW` code moved
+  out of `src/filewatcher.cpp`, unchanged in behaviour); `src/filewatcher.cpp` keeps the debouncing, rename pairing and
+  delivery, now over `RawFileEvent`s. `watchFile()` compares paths through `fileKey()` (lower-cased on Windows only).
+* `CMakeLists.txt`: Windows list adds `filewatcher_win32.cpp`/`filewatcher_platform.h`; Linux adds `text.cpp`,
+  `bundle_frames.cpp`, `filewatcher.cpp` and the `src/linux` files, and links fontconfig (`pkg-config`, PRIVATE).
+* Verified: GCC 13 and Clang 18 build `libnewui.a`; a whole-archive link of it (`--whole-archive`, blend2d,
+  fontconfig) has no undefined symbols; the new files are clean under `-Wall -Wextra` with both compilers. Windows check
+  of `filewatcher.cpp` and `filewatcher_win32.cpp`: clean. A throwaway smoke program (not in the repo): 24 fonts
+  listed, UI font DejaVu Sans, bold resolves; a wrapped layout with a tab, CRLF and an emoji lays out, hit-tests and
+  draws; XDG folders right; periodic timers fire and stop; the watcher reported add, rename pair, new folder plus its
+  file, a file in a subfolder, and delete.
+* Not verified: anything on Windows by MSVC (the watcher split needs a Windows build and `newui_tests`' file watcher
+  tests there); the Mac doesn't build the file watcher, so nothing changes for it.
+* `unittests/test_filewatcher.cpp` is Windows-only as written (`winheaders.h`, `GetCurrentProcessId`, a
+  case-insensitive `watchFile` test): step 5 adapts it.
+
+### Phase 0, step 3 (src/common, common themedstyles.h): done, built on Windows and the Mac, committed
 
 * `git mv` from `src/apple/` to `src/common/` (history kept):
   * Pure C++, built on macOS, iOS and Linux (CMake `newui_common_sources`): `controllers_common`,
@@ -36,8 +79,6 @@ and what's open. Claude doesn't commit; changes stay in the working tree.
 * Verified: GCC and Clang build `libnewui.a` on Linux with the common files. Windows check of `controls_win32.cpp`,
   `controls_fluent.cpp`, `controls.cpp`, `fluentstyles.cpp`: clean. macOS-shim syntax check of every `src/common`
   file, `controls_apple.cpp`, `themedstyles_apple.cpp`: clean. The `.mm` files were not compiled.
-* Needed before Linux links (step 4/5): Themed* paint() for Linux (plan 4.1.4: `src/linux/themedstyles_fluent.cpp`),
-  `uicolormanager` for Linux, `bundle_frames.cpp`/`text.cpp` with their Linux halves.
 
 ### Phase 0, step 2 (reflectgen on Linux): done
 
@@ -51,7 +92,7 @@ and what's open. Claude doesn't commit; changes stay in the working tree.
 * The broken shared `tools/reflectgen/.venv` stays deleted; Windows recreates it on its next configure. The user
   confirmed (2026-12-13) building this checkout on Windows was temporary.
 
-### Phase 0, step 1 (platform.h, Linux CMake branch, json5): done, not yet built on Windows or the Mac
+### Phase 0, step 1 (platform.h, Linux CMake branch, json5): done, built on Windows and the Mac, committed
 
 * `include/newui/platform.h`: `NEWUI_PLATFORM_LINUX` (`__linux__`), 0 on the other platforms; `#error` for anything else.
 * json5: `#include <cstring>` (`json5.hpp`), `<cstdlib>`/`<cstring>` (`json5_input.hpp`), `<cmath>`
@@ -142,7 +183,8 @@ hunk); summary:
 
 ## Files changed (need Windows and Mac builds)
 
-None yet.
+Step 4: Windows: `CMakeLists.txt`, `src/filewatcher.cpp`, new `src/filewatcher_platform.h`,
+new `src/win32/filewatcher_win32.cpp`. Mac: only `CMakeLists.txt` changed for it (a reconfigure; no Mac sources).
 
 ### Windows build fixes after the merge
 * `examples/example1.cpp`: dropped `_CRTDBG_MAP_ALLOC` (its `free` macro broke `Component::free()`).

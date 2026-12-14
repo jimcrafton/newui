@@ -213,7 +213,7 @@ if(WIN32)
         "src/win32/themedstyles.cpp"
         "src/bundle_frames.cpp"
         "src/win32/bundle_win32.cpp"
-        "src/filewatcher.cpp"
+        "src/filewatcher_platform.h" "src/filewatcher.cpp" "src/win32/filewatcher_win32.cpp"
         "src/win32/cursor_win32.cpp"
         "src/win32/uiinputmanager_win32.cpp"
         "src/win32/graphics_win32.cpp"
@@ -308,15 +308,28 @@ if(APPLE)
 endif()
 
 # Linux (docs/linux-wayland-port-plan.md). Phase 0 is headless: src/linux has no display-server code and needs no
-# Wayland libraries: windows are the src/common stand-ins until Phase 1. src/linux arrives in step 4 of Phase 0.
+# Wayland libraries: windows are the src/common stand-ins until Phase 1.
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     target_sources(newui PRIVATE
         ${newui_common_sources}
         ${newui_windowless_sources}
         "src/common/controls_fluent.cpp"
-        "src/popuptool.cpp")
+        "src/popuptool.cpp"
+        "src/text.cpp"
+        "src/bundle_frames.cpp"
+        "src/filewatcher_platform.h" "src/filewatcher.cpp"
+        "src/linux/runloop_linux.cpp"
+        "src/linux/fontmanager_linux.cpp"
+        "src/linux/text_linux.cpp"
+        "src/linux/bundle_linux.cpp"
+        "src/linux/specialfolders_linux.cpp"
+        "src/linux/uicolormanager_linux.cpp"
+        "src/linux/filewatcher_linux.cpp"
+        "src/linux/themedstyles_fluent.cpp")
     find_package(Threads REQUIRED)
-    target_link_libraries(newui PUBLIC Threads::Threads)
+    find_package(PkgConfig REQUIRED)
+    pkg_check_modules(FONTCONFIG REQUIRED IMPORTED_TARGET fontconfig)
+    target_link_libraries(newui PUBLIC Threads::Threads PRIVATE PkgConfig::FONTCONFIG)
     # svgandme's maths.h brace-initializes floats from sin()/cos(). With libc++ (the Mac) those calls pick the float
     # overloads; with libstdc++ they are the C double functions, and Clang makes the narrowing an error (GCC warns).
     set_source_files_properties(src/svgimage.cpp PROPERTIES
