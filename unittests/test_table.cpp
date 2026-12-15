@@ -6,6 +6,7 @@
 
 #include <memory>
 #include <string>
+#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -396,4 +397,61 @@ TEST(TableView, ContentSizeIncludesTheHeadersAndEveryRow) {
     EXPECT_FLOAT_EQ(size.width, c.rowHeaderWidth() + c.columnWidth(0) * 4.0f);
     view->destroy();
     delete view;
+}
+
+namespace {
+
+// One row: the first cell holds `first`, the rest are empty.
+class OneLongCellModel : public TableModel {
+public:
+    explicit OneLongCellModel(std::string first) : first_(std::move(first)) {}
+    std::size_t rowCount() const override { return 1; }
+    std::size_t columnCount() const override { return 2; }
+    // The long text goes in the header too: the empty case has a short title.
+    std::string columnTitle(std::size_t column) const override {
+        return column == 0 ? (first_.empty() ? "A" : "A very long column title indeed") : "B";
+    }
+    std::any value(const std::any& key = std::any()) override {
+        const auto* cell = std::any_cast<std::pair<std::size_t, std::size_t>>(&key);
+        return cell != nullptr && cell->second == 0 ? std::any(first_) : std::any(std::string());
+    }
+
+private:
+    std::string first_;
+};
+
+// The table painted with the first cell's text; then the pixels of column 1 (header and cell), as painted.
+std::vector<std::uint32_t> secondColumnPixels(const std::string& first) {
+    auto* view = new TableView();
+    view->setBounds(Rect(0, 0, 300, 80));
+    view->setModel(new OneLongCellModel(first));
+    view->controller().setRowHeaderWidth(0.0f);
+    view->controller().setColumnWidth(0, 60.0f);
+    view->controller().setColumnWidth(1, 120.0f);
+    BLImage image(300, 80, BL_FORMAT_PRGB32);
+    BLContext ctx(image);
+    ctx.clear_all();
+    view->paint(ctx);
+    ctx.end();
+    const Rect cell = view->cellBounds(0, 1);
+    std::vector<std::uint32_t> pixels;
+    BLImageData data;
+    image.get_data(&data);
+    for (int y = 1; y < static_cast<int>(cell.bottom()) - 1; ++y) {
+        for (int x = static_cast<int>(cell.left()) + 2; x < static_cast<int>(cell.right()) - 2; ++x) {
+            pixels.push_back(static_cast<const std::uint32_t*>(data.pixel_data)[y * (data.stride / 4) + x]);
+        }
+    }
+    view->destroy();
+    delete view;
+    return pixels;
+}
+
+}
+
+TEST(TableView, ALongCellOrTitleDoesNotPaintIntoTheNextColumn) {
+    const std::vector<std::uint32_t> empty = secondColumnPixels("");
+    const std::vector<std::uint32_t> overflowing = secondColumnPixels(std::string(80, 'W'));
+    ASSERT_FALSE(empty.empty());
+    EXPECT_EQ(empty, overflowing) << "the first column's text shows up in the second column";
 }

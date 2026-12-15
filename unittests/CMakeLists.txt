@@ -69,6 +69,8 @@ add_executable(newui_tests
     test_rootviewproxy.cpp
     test_frameproxy.cpp
     test_splitter.cpp
+    test_docklayout.cpp
+    test_docking.cpp
     test_segmentedcontrol.cpp
     test_svgimage.cpp
 )

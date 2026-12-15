@@ -3081,6 +3081,10 @@ namespace newui {
         // @reflect ignore=true
         std::size_t activeColumn() const;
 
+        // Where a cell is, in this view's coordinates (scrolled, so it may lie outside the visible area).
+        // @reflect ignore=true
+        Rect cellBounds(std::size_t row, std::size_t column) const;
+
         // The normalized selected block, or nullopt when nothing is selected.
         std::optional<CellRange> selectedRange() const;
         bool isCellSelected(std::size_t row, std::size_t column) const;

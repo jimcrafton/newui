@@ -38,6 +38,7 @@
 //   {"cmd":"describe","name":"v"}                -> type, properties:{name:value,..} (every reflected property with a plain value)
 //   {"cmd":"get","name":"v","property":"text"}  -> value (one reflected property)
 //   {"cmd":"tree","name":"tree","limit":50}      -> count (visible rows), rows:[{depth,text,expanded,hasChildren,x,y,w,h}] (a TreeView)
+//   {"cmd":"table","name":"problems","limit":50}  -> rowCount, columnCount, activeRow (-1: none), rows:[{text,cells,x,y,w,h}] (a TableView)
 //   {"cmd":"segment","name":"modes","index":1}   -> count, selected, label, x/y/w/h of that segment (a SegmentedControl)
 //   {"cmd":"screenshot","name":"root","path":"C:\\x.bmp"}  -> {"ok":true,"path":".."}  (name = a RootView)
 //   {"cmd":"idle"}                                -> replies once the loop has nothing pending
@@ -372,6 +373,42 @@ std::string treeReply(const Request& request) {
     return reply(request, true, "\"count\":" + std::to_string(count) + ",\"rows\":[" + rows + "]");
 }
 
+// A TableView's rows: each row's cell texts (the model's string values; "" otherwise), joined by tabs in `text`, and the
+// row's screen rect across the visible columns.
+std::string tableReply(const Request& request) {
+    View* view = findNamed(request.text("name"));
+    auto* table = dynamic_cast<TableView*>(view);
+    if (table == nullptr) {
+        return failure(request, "'" + request.text("name") + "' is not a TableView");
+    }
+    TableModel* model = table->model();
+    const size_t rowCount = model != nullptr ? model->rowCount() : 0;
+    const size_t columnCount = model != nullptr ? model->columnCount() : 0;
+    const size_t limit = request.hasNumber("limit") ? static_cast<size_t>(request.number("limit")) : 50;
+    const Rect client = table->getClientBounds();
+    std::string rows;
+    for (size_t r = 0; r < rowCount && r < limit; ++r) {
+        std::string cells;
+        std::string text;
+        for (size_t c = 0; c < columnCount; ++c) {
+            std::any value = model->valueAt(r, c);
+            const std::string* shown = std::any_cast<std::string>(&value);
+            const std::string cell = shown != nullptr ? *shown : std::string();
+            cells += (c == 0 ? "" : ",") + quote(cell);
+            text += (c == 0 ? "" : "\t") + cell;
+        }
+        const Rect cell = table->cellBounds(r, 0);
+        const float left = (std::max)(cell.left(), client.left());
+        Rect rowBox = table->localToScreen(Rect(left, cell.top(), client.right() - left, cell.height()));
+        rows += (rows.empty() ? "" : ",") + std::string("{\"text\":") + quote(text) + ",\"cells\":[" + cells + "]" +
+            ",\"x\":" + number(rowBox.left()) + ",\"y\":" + number(rowBox.top()) +
+            ",\"w\":" + number(rowBox.width()) + ",\"h\":" + number(rowBox.height()) + "}";
+    }
+    const long long active = table->hasActiveCell() ? static_cast<long long>(table->activeRow()) : -1;
+    return reply(request, true, "\"rowCount\":" + std::to_string(rowCount) + ",\"columnCount\":" + std::to_string(columnCount) +
+        ",\"activeRow\":" + std::to_string(active) + ",\"rows\":[" + rows + "]");
+}
+
 // A MenuBar's top-level menus, left to right: the text and screen rect of each button.
 std::string menuBarReply(const Request& request) {
     View* view = findNamed(request.text("name"));
@@ -623,6 +660,9 @@ std::string Automation::handle(const std::string& requestJson) {
     }
     if (cmd == "tree") {
         return treeReply(request);
+    }
+    if (cmd == "table") {
+        return tableReply(request);
     }
     if (cmd == "segment") {
         return segmentReply(request);

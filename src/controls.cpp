@@ -5960,6 +5960,13 @@ namespace newui {
         onRequestScrollIntoView(*this, cellRect);
     }
 
+    Rect TableView::cellBounds(std::size_t row, std::size_t column) const {
+        Rect client = getClientBounds();
+        float x = client.left() + gutterWidth() + controller_->columnOffset(column) - scrollOffset_.x;
+        float y = client.top() + headerHeight() + controller_->rowOffset(row) - scrollOffset_.y;
+        return Rect(x, y, controller_->columnWidth(column), controller_->resolvedRowHeight());
+    }
+
     TableView::Hit TableView::hitTest(const Point& pt) const {
         Hit hit;
         Rect clientBounds = getClientBounds();
@@ -6085,7 +6092,11 @@ namespace newui {
                     item->setHighlighted(false);
                     item->setEnabled(isEnabled());
 
+                    // Each cell clips its own text: a long value must not run into the cells beside it.
+                    ctx.save();
+                    ctx.clip_to_rect(BLRect(x, y, width, rowHeight));
                     item->paint(ctx, Rect(x, y, width, rowHeight), r, c, *controller_);
+                    ctx.restore();
                     controller_->releaseItem(item);
                     x += width;
                 }
@@ -6156,7 +6167,10 @@ namespace newui {
                     ctx.fill_rect(BLRect(x, 0.0, width, header));
                     ctx.set_fill_alpha(1.0);
                 }
+                ctx.save();
+                ctx.clip_to_rect(BLRect(x, 0.0, width, header));
                 paintTableText(ctx, Rect(x, 0.0f, width, header), title, textColor, true);
+                ctx.restore();
                 x += width;
             }
             ctx.restore();

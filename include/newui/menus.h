@@ -8,6 +8,7 @@
 
 #include <blend2d/blend2d.h>
 
+#include <functional>
 #include <memory>
 #include <string>
 #include <unordered_map>
@@ -457,5 +458,21 @@ namespace newui {
     private:
         MenuItem* root_ = nullptr;
     };
+
+    class Frame;
+
+    // One line of a menu built on the fly (popupMenu()).
+    // @reflect ignore=true
+    struct PopupMenuEntry {
+        std::string text;
+        bool checked = false;
+        bool separator = false;
+        std::function<void()> run;
+        std::string shortcut;   // shown right-aligned; display only
+    };
+
+    // Shows the entries as a native popup owned by the frame at a screen point; blocks until a line ran or the menu was dismissed.
+    // Does nothing for a frame without a window.
+    void popupMenu(Frame& frame, const std::vector<PopupMenuEntry>& entries, const Point& screen);
 
 }

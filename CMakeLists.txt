@@ -180,6 +180,11 @@ add_library(newui STATIC
     "include/newui/segmentedcontrol.h" "src/segmentedcontrol.cpp"
     "include/newui/svgimage.h" "src/svgimage.cpp"
     "include/newui/uiinputmanager.h" "src/uiinputmanager.cpp"
+    "include/newui/docklayout.h" "src/docklayout.cpp"
+    "include/newui/panel.h" "src/panel.cpp"
+    "include/newui/paneldock.h" "src/paneldock.cpp"
+    "include/newui/panelframe.h" "src/panelframe.cpp"
+    "include/newui/dockcontroller.h" "src/dockcontroller.cpp"
     ${REFLECTION_GENERATED_CPP})
 
 add_dependencies(newui newui_version)
