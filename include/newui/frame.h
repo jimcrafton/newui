@@ -54,7 +54,7 @@ private:
 // freed). A Frame that nothing owns behaves as any other object, on the stack or deleted.
 //
 
-namespace detail { struct MacAccess; }
+namespace detail { struct MacAccess; struct WaylandAccess; }
 
 
 // @reflect proxy=FrameProxy
@@ -275,8 +275,9 @@ public:
 	bool windowGoing_ = false;
 	RunLoop* freeLoop_ = nullptr;
 
-	// The macOS window delegate (src/macos) plays the part of WndProc.
+	// The macOS window delegate (src/macos) and the Wayland toplevel (src/linux/wayland) play the part of WndProc.
 	friend struct detail::MacAccess;
+	friend struct detail::WaylandAccess;
 
 };
 

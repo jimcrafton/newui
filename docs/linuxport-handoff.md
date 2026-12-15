@@ -10,6 +10,66 @@ and what's open. Claude doesn't commit; changes stay in the working tree.
 
 ## Status
 
+### Phase 1, step 1 (first Wayland window: toplevel, present, decorations, pointer): done, not yet built on Windows or the Mac
+
+* Hand test on WSLg so far, not GNOME: WSLg's Weston offers `wl_compositor` v4, `xdg_wm_base` v1, `wl_seat` v7,
+  `wp_viewporter`; no `xdg-decoration`, fractional scale or cursor-shape (so newui draws its frame there too).
+* `src/linux/wayland/` (CMake `NEWUI_WAYLAND`, default ON; OFF = the old headless build with the src/common stand-ins
+  and no Wayland libraries):
+  * `wayland.h`: internals. Handles: a Frame's `NativeWindowHandle` is a `WaylandWindow*`, a RootView's a `WaylandView*`
+    (both start with a `WaylandHandle` kind tag; `windowOf()` maps either to the window). `WaylandAccess` is the friend
+    door into Frame, RootView and Application (as `MacAccess` on the Mac).
+  * `connection_wayland.cpp`: `WaylandConnection::get()` connects on first use and becomes the run loop's
+    `DisplaySource` on that thread; binds compositor (v4), shm, xdg_wm_base (v5, ping/pong), the first seat (v8),
+    viewporter, fractional-scale and xdg-decoration (the last three bound, not used yet). Pointer events are gathered per
+    `wl_pointer.frame` (immediately before seat v5). Wheel: `axis_value120`/`axis_discrete` (notches × 120, sign flipped
+    to newui's), touchpad: precise pixels (40 logical units per notch for wheel-only listeners, as on the Mac). Cursors
+    from the XCursor theme (`XCURSOR_THEME`/`XCURSOR_SIZE`, libwayland-cursor), freedesktop names then X11 ones.
+    A lost connection prints once and quits the run loop.
+  * `window_wayland.cpp`: `WaylandWindow` = `wl_surface` + `xdg_surface` + `xdg_toplevel` (+ server-side decoration
+    request where offered). `create()` commits without a buffer and round-trips until the first configure;
+    `start()` (after `frameCreated()`) applies it. Each configure is acked, applied (states, size, decorations;
+    `Frame::sizeChange` + `updateViewBounds`) and committed at once. Self-drawn decorations: 32-unit title bar with the
+    title (UI font, 12 units) and Windows 11-style caption buttons (46 × 32; close hover red), 1-unit border, an 8-unit
+    transparent resize margin outside it (`set_window_geometry` excludes it); none of them when maximized/fullscreen/
+    tiled (margin) or with server-side decorations. Hit-testing: edges and 16-unit corners → `xdg_toplevel.resize`;
+    caption → `move`, double-click → maximize toggle, right-click → `show_window_menu`; buttons act on release over the
+    same button. Client area: mouse down/up/move/enter/leave/scroll to the RootView, implicit grab while a button is
+    held, double-click synthesised (Windows' down/up/dblclick/up, 500ms, 4-pixel slop).
+    Present: the view renders into its own image; `present()` marks the changed client pixels stale in every buffer;
+    a commit takes a free ARGB8888 memfd buffer (at most 4), redraws decorations only if they changed since that
+    buffer had them, copies the client pixels it is behind on, `damage_buffer`s what changed since the last commit.
+    Pacing: while a `wl_surface.frame` callback is out, commits wait for it (a configure commits at once).
+    Close: `xdg_toplevel.close` and the close button post `requestClose()` (`onClosing` veto, `onClosed`), then
+    `destroy()` does what Win32's WM_DESTROY does (views go, `quitsWith` → quit, an owned frame frees itself next turn).
+  * `frame_wayland.cpp`: `startPlatform` connects (and says so on stderr if it can't), `Frame::initialize`,
+    `windowRect` (geometry at 0,0: no positions on Wayland), title, client size, `destroyNativeWindow`,
+    `requestNativeClose`. The app id is `Application::getName()`.
+  * `rootview_wayland.cpp`: `RootView::initialize` for a frame's root view only (hosted views and PopupTool windows:
+    Phase 2a, return false), `View::localToScreen`/`screenToLocal` (geometry coordinates, plan 7.11),
+    `DisplayMetrics::forWindow` (scale), the PresentSurface, `applyCursor`.
+* `src/linux/displaysource.h` + `runloop_linux.cpp`: the display fd joins the poll set of the thread that connected
+  (prepare_read / flush, POLLOUT when the flush is short / read_events or cancel_read / dispatch_pending), events
+  before posted tasks.
+* `3rdparty/wayland-protocols/`: `xdg-shell`, `viewporter`, `fractional-scale-v1`, `xdg-decoration-unstable-v1` XML
+  from wayland-protocols 1.45; `wayland-scanner` generates code at build time (required; no pre-generated fallback yet).
+  C is enabled on Linux for the generated code.
+* Shared changes: `frame.h`, `rootview.h`, `application.h` gain `friend struct detail::WaylandAccess`;
+  `destroyNativeWindow`/`requestNativeClose` stubs moved from `src/common/dialogs_stub.cpp` to `frame_stub.cpp`
+  (iOS and the headless build); `platform.h` comment.
+* Examples on Linux: `example1`, `layout1`, `animation1` (`animation1` is console-only).
+* Verified: GCC and Clang build; new files clean under `-Wall -Wextra` with both; `example1` and `layout1` draw
+  correctly on WSLg (checked from a dump of the committed buffer: title bar, buttons, border, client content, the
+  example1 colour animation); `newui_tests` 809 pass / 4 skip with `WAYLAND_DISPLAY` set, headless, and in a
+  `NEWUI_WAYLAND=OFF` build (no test opens a window on Linux yet). Windows syntax check (MSVC headers) of `frame.cpp`,
+  `application.cpp`, `rootview.cpp` and macOS-shim check of `frame.cpp`, `application.cpp`, `frame_stub.cpp`,
+  `dialogs_stub.cpp`: clean.
+* Not verified: any pointer interaction (Claude can't drive the WSLg pointer): move, resize, caption buttons,
+  double-click, hover, cursors, scrolling; GNOME at all.
+* Left for later Phase 1 steps: keyboard (xkbcommon, compose, repeat; focus follows the activated state until then),
+  integer and fractional scale (scale is fixed at 1), cursor-shape-v1, animated cursors, shadows/rounded corners,
+  `wm_capabilities`, back/forward buttons, a pre-generated protocol fallback.
+
 ### Phase 0, step 5 (newui_tests headless on Linux): done, not yet built on Windows or the Mac
 
 * Result: GCC and Clang, no `DISPLAY`/`WAYLAND_DISPLAY`: 813 tests, 809 pass, 4 skip, 0 fail; `ctest` the same.
@@ -204,6 +264,10 @@ hunk); summary:
   `test_backpointers`, `test_windowclose`, ...), which the Mac build will reject.
 
 ## Files changed (need Windows and Mac builds)
+
+Phase 1 step 1: `include/newui/frame.h`, `include/newui/rootview.h`, `include/newui/application.h` (a friend
+declaration each), `include/newui/platform.h` (comment), `CMakeLists.txt` (Linux block only). Any Windows and Mac build
+of the library covers them.
 
 Step 5: Windows: `include/newui/fontmanager.h`, `src/fontmanager.cpp`, `unittests/test_filewatcher.cpp` (run
 `newui_tests`, the FileWatcher tests in particular). Mac: `unittests/CMakeLists.txt` (renamed files, the `Darwin`

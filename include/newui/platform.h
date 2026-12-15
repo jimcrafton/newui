@@ -47,7 +47,7 @@ namespace newui {
     //   Windows: HWND        (see newui/win32/nativehandles.h)
     //   macOS:   NSWindow* / NSView*  (bridge with (__bridge void*))
     //   iOS:     UIWindow* / UIView*
-    //   Linux:   none yet (Phase 1 picks what the Wayland backend in src/linux/wayland hands out)
+    //   Linux:   the Wayland backend's own window/view objects (src/linux/wayland/wayland.h); null in a headless build
     // One type covers both windows and views; the compiler will not catch mixing them up.
     using NativeWindowHandle = void*;
 

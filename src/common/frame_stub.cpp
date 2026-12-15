@@ -2,6 +2,7 @@
 // initialize() fails and the hooks have nothing to talk to.
 #include "newui/frame.h"
 #include "../frame_platform.h"
+#include "../dialogs_platform.h"
 
 namespace newui {
 
@@ -9,6 +10,10 @@ namespace newui {
 
         void setNativeTitle(NativeWindowHandle, const std::string&) {}
         bool nativeClientSize(NativeWindowHandle, Size&) { return false; }
+
+        // dialogs_platform.h: for every kind of frame, not only dialogs.
+        void destroyNativeWindow(NativeWindowHandle) {}
+        void requestNativeClose(NativeWindowHandle) {}
 
     }
 

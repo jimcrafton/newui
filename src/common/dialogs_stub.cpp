@@ -24,11 +24,7 @@ namespace newui {
         return Frame::handleMessage(message, wParam, lParam, outLRESULT);
     }
 
-    namespace detail {
-
-        void destroyNativeWindow(NativeWindowHandle) {}
-        void requestNativeClose(NativeWindowHandle) {}
-
-    }
+    // detail::destroyNativeWindow()/requestNativeClose() (dialogs_platform.h) act on any frame's window: they are with
+    // the frame, in frame_stub.cpp (Wayland: src/linux/wayland/frame_wayland.cpp).
 
 }

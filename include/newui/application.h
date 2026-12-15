@@ -19,6 +19,7 @@
 namespace newui {
 
     class Frame; // Forward declaration of Frame class
+    namespace detail { struct WaylandAccess; }
 
 class Application {
 public:
@@ -190,6 +191,8 @@ private:
     static std::atomic<bool> instantiated_;
 
     friend class Frame;
+    // The Wayland window (src/linux/wayland) does what Frame's WndProc does when its window goes.
+    friend struct detail::WaylandAccess;
 
     // True when losing frame's window ends the application: it is the main frame, or none is set.
     bool quitsWith(const Frame& frame) const {

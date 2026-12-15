@@ -5,9 +5,11 @@
 // are a table on the loop's own thread: poll()'s timeout is the time until the next one is due, so no timerfd is
 // needed. Between waits one idle task runs (the same round-robin idleProcessing() the other platforms use), and while
 // idle work is pending the wait is only a short slice.
-// TODO(linuxport): Phase 1 adds the Wayland display fd to the poll set on the main thread (prepare_read / flush / poll
-// / read_events or cancel_read / dispatch_pending), and the D-Bus fd once there is a portal connection.
+// The loop on the thread that connected to the display also waits on the display's fd (displaysource.h: the Wayland
+// backend's prepare_read / flush / poll / read_events or cancel_read / dispatch_pending).
+// TODO(linuxport): the D-Bus fd once there is a portal connection (Phase 2a).
 #include "newui/runloop.h"
+#include "displaysource.h"
 
 #include <poll.h>
 #include <sys/eventfd.h>
@@ -55,6 +57,19 @@ namespace newui {
         LinuxPlatform& state(const std::shared_ptr<void>& platform) { return *static_cast<LinuxPlatform*>(platform.get()); }
 
         constexpr std::chrono::milliseconds kIdleSlice(1);   // how long to wait before giving pending idle work another turn
+
+        // The display connection and the thread whose loop serves it (displaysource.h).
+        detail::DisplaySource* displaySource = nullptr;
+        size_t displayThread = 0;
+
+    }
+
+    namespace detail {
+
+        void setDisplaySource(DisplaySource* source) {
+            displaySource = source;
+            displayThread = source != nullptr ? static_cast<size_t>(::gettid()) : 0;
+        }
 
     }
 
@@ -111,8 +126,25 @@ namespace newui {
                 timeout = timeout < 0 ? timerTimeout : std::min(timeout, timerTimeout);
             }
 
-            pollfd fds[1] = { { p.wakeFd, POLLIN, 0 } };
-            const int ready = ::poll(fds, 1, timeout);
+            pollfd fds[2] = { { p.wakeFd, POLLIN, 0 }, { -1, 0, 0 } };
+            nfds_t count = 1;
+            detail::DisplaySource* display = displaySource != nullptr && displayThread == static_cast<size_t>(::gettid())
+                ? displaySource : nullptr;
+            if (display != nullptr) {
+                bool wantWrite = false;
+                const int fd = display->prepare(wantWrite);
+                if (fd >= 0) {
+                    fds[1] = { fd, short(POLLIN | (wantWrite ? POLLOUT : 0)), 0 };
+                    count = 2;
+                } else {
+                    display = nullptr;
+                }
+            }
+            const int ready = ::poll(fds, count, timeout);
+            if (display != nullptr) {
+                // Events first: input and configures that arrived with the tasks are older than what the tasks do.
+                display->finish(ready > 0 && (fds[1].revents & (POLLIN | POLLERR | POLLHUP)) != 0);
+            }
             if (ready > 0 && (fds[0].revents & POLLIN) != 0) {
                 std::uint64_t count = 0;
                 [[maybe_unused]] const ssize_t got = ::read(p.wakeFd, &count, sizeof(count));

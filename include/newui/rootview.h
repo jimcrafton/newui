@@ -18,7 +18,7 @@
 
 namespace newui {
     class Frame;
-    namespace detail { struct MacAccess; }
+    namespace detail { struct MacAccess; struct WaylandAccess; }
 
 	class SubView;
 
@@ -712,8 +712,10 @@ namespace newui {
 
         void viewCreated();
 
-        // The macOS window/view classes (src/macos) feed native events into the protected entry points above.
+        // The macOS window/view classes (src/macos) and the Wayland backend (src/linux/wayland) feed native events into
+        // the protected entry points above.
         friend struct detail::MacAccess;
+        friend struct detail::WaylandAccess;
     };
 
 }

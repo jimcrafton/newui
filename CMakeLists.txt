@@ -307,12 +307,60 @@ if(APPLE)
     endif()
 endif()
 
-# Linux (docs/linux-wayland-port-plan.md). Phase 0 is headless: src/linux has no display-server code and needs no
-# Wayland libraries: windows are the src/common stand-ins until Phase 1.
+# Linux (docs/linux-wayland-port-plan.md). src/linux has no display-server code; src/linux/wayland is the Wayland
+# backend. With NEWUI_WAYLAND off the build needs no Wayland libraries and windows are the src/common stand-ins (a
+# headless build: Frame::initialize() fails).
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    option(NEWUI_WAYLAND "Build the Wayland backend (off: no windows, no Wayland libraries needed)" ON)
+    enable_language(C)   # wayland-scanner's private-code
+    find_package(Threads REQUIRED)
+    find_package(PkgConfig REQUIRED)
+
+    if(NEWUI_WAYLAND)
+        pkg_check_modules(WAYLAND REQUIRED IMPORTED_TARGET wayland-client wayland-cursor)
+        find_program(WAYLAND_SCANNER wayland-scanner REQUIRED)
+
+        # Client header and marshalling code for each vendored protocol (3rdparty/wayland-protocols/README.md).
+        set(newui_wayland_protocols xdg-shell viewporter fractional-scale-v1 xdg-decoration-unstable-v1)
+        set(newui_wayland_generated_dir "${CMAKE_CURRENT_BINARY_DIR}/wayland-protocols")
+        file(MAKE_DIRECTORY "${newui_wayland_generated_dir}")
+        set(newui_wayland_generated)
+        foreach(protocol ${newui_wayland_protocols})
+            set(xml "${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/wayland-protocols/${protocol}.xml")
+            set(header "${newui_wayland_generated_dir}/${protocol}-client-protocol.h")
+            set(code "${newui_wayland_generated_dir}/${protocol}-protocol.c")
+            add_custom_command(OUTPUT "${header}" "${code}"
+                COMMAND "${WAYLAND_SCANNER}" client-header "${xml}" "${header}"
+                COMMAND "${WAYLAND_SCANNER}" private-code "${xml}" "${code}"
+                DEPENDS "${xml}"
+                COMMENT "wayland-scanner: ${protocol}")
+            list(APPEND newui_wayland_generated "${header}" "${code}")
+        endforeach()
+
+        target_sources(newui PRIVATE
+            ${newui_wayland_generated}
+            "src/linux/wayland/wayland.h"
+            "src/linux/wayland/connection_wayland.cpp"
+            "src/linux/wayland/window_wayland.cpp"
+            "src/linux/wayland/frame_wayland.cpp"
+            "src/linux/wayland/rootview_wayland.cpp"
+            "src/common/menus_stub.cpp"
+            "src/common/popupframe_stub.cpp"
+            "src/common/controls_stub.cpp"
+            "src/common/popuptool_stub.cpp"
+            "src/common/dialogs_stub.cpp"
+            "src/common/clipboardmgr_inprocess.cpp"
+            "src/common/cursor_stub.cpp"
+            "src/common/uiinputmanager_stub.cpp"
+            "src/common/toolframe_stub.cpp")
+        target_include_directories(newui PRIVATE "${newui_wayland_generated_dir}")
+        target_link_libraries(newui PRIVATE PkgConfig::WAYLAND)
+    else()
+        target_sources(newui PRIVATE ${newui_windowless_sources})
+    endif()
+
     target_sources(newui PRIVATE
         ${newui_common_sources}
-        ${newui_windowless_sources}
         "src/common/controls_fluent.cpp"
         "src/popuptool.cpp"
         "src/text.cpp"
@@ -325,9 +373,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         "src/linux/specialfolders_linux.cpp"
         "src/linux/uicolormanager_linux.cpp"
         "src/linux/filewatcher_linux.cpp"
-        "src/linux/themedstyles_fluent.cpp")
-    find_package(Threads REQUIRED)
-    find_package(PkgConfig REQUIRED)
+        "src/linux/themedstyles_fluent.cpp"
+        "src/linux/displaysource.h")
     pkg_check_modules(FONTCONFIG REQUIRED IMPORTED_TARGET fontconfig)
     target_link_libraries(newui PUBLIC Threads::Threads PRIVATE PkgConfig::FONTCONFIG)
     # svgandme's maths.h brace-initializes floats from sin()/cos(). With libc++ (the Mac) those calls pick the float
@@ -465,6 +512,14 @@ if(APPLE AND NOT CMAKE_SYSTEM_NAME STREQUAL "iOS")
 
     # The demos that run on macOS so far.
     add_subdirectory(demos/manyrows)
+endif()
+
+# The examples that run on Linux (Wayland) so far: plan section 8, Phase 1.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NEWUI_WAYLAND)
+    foreach(example example1 layout1 animation1)
+        add_executable(${example} examples/${example}.cpp)
+        target_link_libraries(${example} PRIVATE newui)
+    endforeach()
 endif()
 
 # GoogleTest - Testing Framework
