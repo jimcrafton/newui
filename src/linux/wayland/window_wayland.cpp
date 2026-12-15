@@ -1,0 +1,932 @@
+// A Frame's Wayland window (docs/linux-wayland-port-plan.md 7.1-7.5): an xdg_toplevel, the decorations newui draws on
+// compositors that leave them to the client (GNOME: title bar, caption buttons, border, a transparent resize margin),
+// shared-memory buffers paced by frame callbacks, and pointer input split between the decorations and the RootView.
+//
+// The view renders into its own image (PresentSurface). present() records which client pixels changed; a commit
+// brings a free buffer up to date (decorations if they changed since that buffer last had them, the client pixels it
+// is behind on) and attaches it. While a frame callback is outstanding, commits wait for it, so a burst of repaints
+// becomes one frame per refresh; a configure is answered at once.
+#include "wayland.h"
+#include "newui/application.h"
+#include "newui/fontmanager.h"
+#include "newui/runloop.h"
+#include "newui/uicolormanager.h"
+#include "../../controls_platform.h"
+
+#include "xdg-shell-client-protocol.h"
+#include "xdg-decoration-unstable-v1-client-protocol.h"
+
+#include <linux/input-event-codes.h>
+#include <sys/mman.h>
+#include <unistd.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+
+namespace newui {
+
+    namespace detail {
+
+        namespace {
+
+            // Decoration metrics, logical units. The caption buttons follow Windows 11 (46 × 32).
+            constexpr int kTitleBar = 32;
+            constexpr int kBorder = 1;
+            constexpr int kResizeMargin = 8;     // outside the border: transparent, but grabs for resizing
+            constexpr int kResizeCorner = 16;    // how far along an edge a corner grab reaches
+            constexpr int kCaptionButton = 46;
+            constexpr int kMinWidth = 3 * kCaptionButton + 60;
+            constexpr int kMinHeight = kTitleBar + 2 * kBorder + 20;
+            constexpr int kDefaultWidth = 800, kDefaultHeight = 600;
+            constexpr std::size_t kMaxBuffers = 4;
+
+            std::vector<WaylandWindow*>& allWindows() {
+                static std::vector<WaylandWindow*> windows;
+                return windows;
+            }
+
+            std::uint32_t buttonMask(std::uint32_t button) {
+                switch (button) {
+                    case BTN_LEFT: return mbmLeftButton;
+                    case BTN_RIGHT: return mbmRightButton;
+                    case BTN_MIDDLE: return mbmMiddleButton;
+                    default: return mbmUndefined;
+                }
+            }
+
+            const char* const* resizeCursor(std::uint32_t edges) {
+                static const char* const n[] = { "n-resize", "top_side", nullptr };
+                static const char* const s[] = { "s-resize", "bottom_side", nullptr };
+                static const char* const w[] = { "w-resize", "left_side", nullptr };
+                static const char* const e[] = { "e-resize", "right_side", nullptr };
+                static const char* const nw[] = { "nw-resize", "top_left_corner", nullptr };
+                static const char* const ne[] = { "ne-resize", "top_right_corner", nullptr };
+                static const char* const sw[] = { "sw-resize", "bottom_left_corner", nullptr };
+                static const char* const se[] = { "se-resize", "bottom_right_corner", nullptr };
+                switch (edges) {
+                    case XDG_TOPLEVEL_RESIZE_EDGE_TOP: return n;
+                    case XDG_TOPLEVEL_RESIZE_EDGE_BOTTOM: return s;
+                    case XDG_TOPLEVEL_RESIZE_EDGE_LEFT: return w;
+                    case XDG_TOPLEVEL_RESIZE_EDGE_RIGHT: return e;
+                    case XDG_TOPLEVEL_RESIZE_EDGE_TOP_LEFT: return nw;
+                    case XDG_TOPLEVEL_RESIZE_EDGE_TOP_RIGHT: return ne;
+                    case XDG_TOPLEVEL_RESIZE_EDGE_BOTTOM_LEFT: return sw;
+                    default: return se;
+                }
+            }
+
+            const char* const* arrowCursor() {
+                static const char* const arrow[] = { "default", "left_ptr", nullptr };
+                return arrow;
+            }
+
+            BLRgba32 rgba(const Color& color) { return color.toBLRgba32(); }
+
+        }
+
+        bool WaylandAccess::quitsWith(const Frame& f) { return Application::instance().quitsWith(f); }
+
+        WaylandWindow* windowOf(NativeWindowHandle handle) {
+            if (handle == nullptr) {
+                return nullptr;
+            }
+            auto* h = static_cast<WaylandHandle*>(handle);
+            return h->kind == WaylandHandle::Kind::Window ? static_cast<WaylandWindow*>(h)
+                                                          : static_cast<WaylandView*>(h)->window;
+        }
+
+        struct WaylandWindow::Events {
+            static void surfaceConfigure(void* data, xdg_surface*, std::uint32_t serial) {
+                static_cast<WaylandWindow*>(data)->configureSurface(serial);
+            }
+
+            static void toplevelConfigure(void* data, xdg_toplevel*, std::int32_t width, std::int32_t height, wl_array* states) {
+                static_cast<WaylandWindow*>(data)->configureToplevel(width, height, states);
+            }
+
+            static void toplevelClose(void* data, xdg_toplevel*) {
+                static_cast<WaylandWindow*>(data)->requestClose();
+            }
+
+            static void toplevelBounds(void*, xdg_toplevel*, std::int32_t, std::int32_t) {}
+            static void toplevelCapabilities(void*, xdg_toplevel*, wl_array*) {}
+
+            static void decorationConfigure(void* data, zxdg_toplevel_decoration_v1*, std::uint32_t mode) {
+                auto* w = static_cast<WaylandWindow*>(data);
+                w->pendingServerDecorations_ = mode == ZXDG_TOPLEVEL_DECORATION_V1_MODE_SERVER_SIDE;
+            }
+
+            static void frameDone(void* data, wl_callback*, std::uint32_t) {
+                static_cast<WaylandWindow*>(data)->frameDone();
+            }
+
+            static void bufferRelease(void* data, wl_buffer* buffer) {
+                static_cast<WaylandWindow*>(data)->bufferReleased(buffer);
+            }
+
+            static const xdg_surface_listener* surface() {
+                static const xdg_surface_listener l = [] {
+                    xdg_surface_listener result{};
+                    result.configure = &surfaceConfigure;
+                    return result;
+                }();
+                return &l;
+            }
+
+            static const xdg_toplevel_listener* toplevel() {
+                static const xdg_toplevel_listener l = [] {
+                    xdg_toplevel_listener result{};
+                    result.configure = &toplevelConfigure;
+                    result.close = &toplevelClose;
+                    result.configure_bounds = &toplevelBounds;
+                    result.wm_capabilities = &toplevelCapabilities;
+                    return result;
+                }();
+                return &l;
+            }
+
+            static const zxdg_toplevel_decoration_v1_listener* decoration() {
+                static const zxdg_toplevel_decoration_v1_listener l = { &decorationConfigure };
+                return &l;
+            }
+
+            static const wl_callback_listener* frame() {
+                static const wl_callback_listener l = { &frameDone };
+                return &l;
+            }
+
+            static const wl_buffer_listener* buffer() {
+                static const wl_buffer_listener l = { &bufferRelease };
+                return &l;
+            }
+        };
+
+        WaylandWindow::WaylandWindow(Frame& frame) : WaylandHandle(Kind::Window), frame_(frame) {
+            allWindows().push_back(this);
+        }
+
+        WaylandWindow::~WaylandWindow() {
+            RunLoop::current().cancelPosts(this);
+            auto& windows = allWindows();
+            windows.erase(std::remove(windows.begin(), windows.end(), this), windows.end());
+            if (WaylandConnection* connection = WaylandConnection::get()) {
+                connection->forgetWindow(this);
+            }
+            if (view_ != nullptr) {
+                view_->window = nullptr;
+            }
+            if (frameCallback_ != nullptr) {
+                wl_callback_destroy(frameCallback_);
+            }
+            for (auto& buffer : buffers_) {
+                wl_buffer_destroy(buffer->buffer);
+                munmap(buffer->data, buffer->bytes);
+            }
+            if (decoration_ != nullptr) {
+                zxdg_toplevel_decoration_v1_destroy(decoration_);
+            }
+            if (toplevel_ != nullptr) {
+                xdg_toplevel_destroy(toplevel_);
+            }
+            if (xdgSurface_ != nullptr) {
+                xdg_surface_destroy(xdgSurface_);
+            }
+            if (surface_ != nullptr) {
+                wl_surface_destroy(surface_);
+            }
+        }
+
+        WaylandWindow* WaylandWindow::fromSurface(wl_surface* surface) {
+            for (WaylandWindow* window : allWindows()) {
+                if (window->surface_ == surface) {
+                    return window;
+                }
+            }
+            return nullptr;
+        }
+
+        bool WaylandWindow::create(const std::string& title, const std::string& appId, const Size& size) {
+            WaylandConnection* connection = WaylandConnection::get();
+            if (connection == nullptr) {
+                return false;
+            }
+
+            width_ = size.width >= 1.0f ? int(std::lround(size.width / float(scale_))) : kDefaultWidth;
+            height_ = size.height >= 1.0f ? int(std::lround(size.height / float(scale_))) : kDefaultHeight;
+            width_ = std::max(width_, kMinWidth);
+            height_ = std::max(height_, kMinHeight);
+            title_ = title;
+
+            surface_ = wl_compositor_create_surface(connection->compositor);
+            xdgSurface_ = xdg_wm_base_get_xdg_surface(connection->wmBase, surface_);
+            xdg_surface_add_listener(xdgSurface_, Events::surface(), this);
+            toplevel_ = xdg_surface_get_toplevel(xdgSurface_);
+            xdg_toplevel_add_listener(toplevel_, Events::toplevel(), this);
+            xdg_toplevel_set_title(toplevel_, title.c_str());
+            if (!appId.empty()) {
+                xdg_toplevel_set_app_id(toplevel_, appId.c_str());
+            }
+            xdg_toplevel_set_min_size(toplevel_, kMinWidth, kMinHeight);
+
+            if (connection->decorationManager != nullptr) {
+                decoration_ = zxdg_decoration_manager_v1_get_toplevel_decoration(connection->decorationManager, toplevel_);
+                zxdg_toplevel_decoration_v1_add_listener(decoration_, Events::decoration(), this);
+                zxdg_toplevel_decoration_v1_set_mode(decoration_, ZXDG_TOPLEVEL_DECORATION_V1_MODE_SERVER_SIDE);
+            }
+
+            // The first commit carries no buffer; drawing waits for the configure it brings.
+            wl_surface_commit(surface_);
+            for (int tries = 0; !configured_ && tries < 8; ++tries) {
+                if (wl_display_roundtrip(connection->display) < 0) {
+                    return false;
+                }
+            }
+            return configured_;
+        }
+
+        void WaylandWindow::start() {
+            started_ = true;
+            applyConfigure();
+        }
+
+        void WaylandWindow::setTitle(const std::string& title) {
+            if (title == title_) {
+                return;
+            }
+            title_ = title;
+            if (toplevel_ != nullptr) {
+                xdg_toplevel_set_title(toplevel_, title.c_str());
+            }
+            decorationsChanged();
+        }
+
+        int WaylandWindow::margin() const {
+            return serverDecorations_ || maximized_ || fullscreen_ || tiled_ ? 0 : kResizeMargin;
+        }
+
+        int WaylandWindow::border() const {
+            return serverDecorations_ || maximized_ || fullscreen_ ? 0 : kBorder;
+        }
+
+        int WaylandWindow::titleBar() const {
+            return serverDecorations_ || fullscreen_ ? 0 : kTitleBar;
+        }
+
+        Size WaylandWindow::geometrySize() const {
+            return Size(float(width_ * scale_), float(height_ * scale_));
+        }
+
+        Size WaylandWindow::clientSize() const {
+            const int w = std::max(0, width_ - 2 * border());
+            const int h = std::max(0, height_ - 2 * border() - titleBar());
+            return Size(float(w * scale_), float(h * scale_));
+        }
+
+        Point WaylandWindow::clientOrigin() const {
+            return Point(float(border() * scale_), float((border() + titleBar()) * scale_));
+        }
+
+        PixelRect WaylandWindow::clientBufferRect() const {
+            const Size client = clientSize();
+            return PixelRect{ (margin() + border()) * scale_, (margin() + border() + titleBar()) * scale_,
+                              int(client.width), int(client.height) };
+        }
+
+        void WaylandWindow::attachView(WaylandView* view) {
+            view_ = view;
+            view->window = this;
+        }
+
+        void WaylandWindow::detachView(WaylandView* view) {
+            if (view_ != view) {
+                return;
+            }
+            view_->window = nullptr;
+            view_ = nullptr;
+            image_ = nullptr;
+            grab_ = Grab::None;
+            if (hover_ == Area::Client) {
+                hover_ = Area::None;
+            }
+        }
+
+        void WaylandWindow::configureToplevel(std::int32_t width, std::int32_t height, wl_array* states) {
+            pendingWidth_ = width;
+            pendingHeight_ = height;
+            pendingMaximized_ = pendingFullscreen_ = pendingActivated_ = pendingTiled_ = pendingResizing_ = false;
+            const auto* state = static_cast<const std::uint32_t*>(states->data);
+            const std::size_t count = states->size / sizeof(std::uint32_t);
+            for (std::size_t i = 0; i < count; ++i) {
+                switch (state[i]) {
+                    case XDG_TOPLEVEL_STATE_MAXIMIZED: pendingMaximized_ = true; break;
+                    case XDG_TOPLEVEL_STATE_FULLSCREEN: pendingFullscreen_ = true; break;
+                    case XDG_TOPLEVEL_STATE_RESIZING: pendingResizing_ = true; break;
+                    case XDG_TOPLEVEL_STATE_ACTIVATED: pendingActivated_ = true; break;
+                    case XDG_TOPLEVEL_STATE_TILED_LEFT:
+                    case XDG_TOPLEVEL_STATE_TILED_RIGHT:
+                    case XDG_TOPLEVEL_STATE_TILED_TOP:
+                    case XDG_TOPLEVEL_STATE_TILED_BOTTOM: pendingTiled_ = true; break;
+                    default: break;
+                }
+            }
+        }
+
+        void WaylandWindow::configureSurface(std::uint32_t serial) {
+            xdg_surface_ack_configure(xdgSurface_, serial);
+            configured_ = true;
+            if (started_) {
+                applyConfigure();
+            }
+        }
+
+        // Takes on the configure last acknowledged: states, decorations, size; resizes the frame (and through it the view,
+        // which repaints), then commits a buffer of the new size straight away.
+        void WaylandWindow::applyConfigure() {
+            const bool decorChanged = pendingMaximized_ != maximized_ || pendingFullscreen_ != fullscreen_ ||
+                                      pendingActivated_ != activated_ || pendingTiled_ != tiled_ ||
+                                      pendingServerDecorations_ != serverDecorations_;
+            const bool activationChanged = pendingActivated_ != activated_;
+            maximized_ = pendingMaximized_;
+            fullscreen_ = pendingFullscreen_;
+            activated_ = pendingActivated_;
+            tiled_ = pendingTiled_;
+            resizing_ = pendingResizing_;
+            serverDecorations_ = pendingServerDecorations_;
+            // Zero: the client picks (keep what it has).
+            if (pendingWidth_ > 0 && pendingHeight_ > 0) {
+                width_ = std::max(pendingWidth_, kMinWidth);
+                height_ = std::max(pendingHeight_, kMinHeight);
+            }
+
+            inConfigure_ = true;
+            if (decorChanged) {
+                decorationsChanged();
+            }
+            xdg_surface_set_window_geometry(xdgSurface_, margin(), margin(), width_, height_);
+            WaylandAccess::sizeChange(frame_, geometrySize());
+            // Always: the client area changes with the decorations even when the window size doesn't.
+            WaylandAccess::updateViewBounds(frame_);
+            inConfigure_ = false;
+
+            // TODO(linuxport): keyboard focus from wl_keyboard enter/leave (the keyboard step); until then the activated
+            // state stands in for it.
+            if (activationChanged && view_ != nullptr && view_->owner != nullptr) {
+                if (activated_) {
+                    WaylandAccess::gotFocus(*view_->owner);
+                } else {
+                    WaylandAccess::lostFocus(*view_->owner);
+                }
+            }
+
+            scheduleCommit(true);
+        }
+
+        void WaylandWindow::present(const BLImage& image, const Rect& dirty) {
+            image_ = &image;
+            const PixelRect client = clientBufferRect();
+            const int left = int(std::floor(dirty.left())), top = int(std::floor(dirty.top()));
+            const int right = int(std::ceil(dirty.left() + dirty.width()));
+            const int bottom = int(std::ceil(dirty.top() + dirty.height()));
+            const PixelRect changed = PixelRect{ client.x + left, client.y + top, right - left, bottom - top }.intersected(client);
+            if (!changed.empty()) {
+                for (auto& buffer : buffers_) {
+                    buffer->staleClient = buffer->staleClient.united(changed);
+                }
+                pendingDamage_ = pendingDamage_.united(changed);
+            }
+            scheduleCommit();
+        }
+
+        void WaylandWindow::decorationsChanged() {
+            ++decorVersion_;
+            scheduleCommit();
+        }
+
+        void WaylandWindow::scheduleCommit(bool now) {
+            if (!started_ || inConfigure_ || (frameCallback_ != nullptr && !now)) {
+                needsCommit_ = true;
+                return;
+            }
+            commit();
+        }
+
+        WaylandWindow::Buffer* WaylandWindow::freeBuffer(int width, int height) {
+            // Free buffers of another size are no use any more; busy ones go when they are released.
+            buffers_.erase(std::remove_if(buffers_.begin(), buffers_.end(), [&](const std::unique_ptr<Buffer>& b) {
+                if (b->busy || (b->width == width && b->height == height)) {
+                    return false;
+                }
+                wl_buffer_destroy(b->buffer);
+                munmap(b->data, b->bytes);
+                return true;
+            }), buffers_.end());
+            for (auto& buffer : buffers_) {
+                if (!buffer->busy && buffer->width == width && buffer->height == height) {
+                    return buffer.get();
+                }
+            }
+            if (buffers_.size() >= kMaxBuffers) {
+                return nullptr;
+            }
+
+            WaylandConnection* connection = WaylandConnection::get();
+            const int stride = width * 4;
+            const std::size_t bytes = std::size_t(stride) * std::size_t(height);
+            const int fd = memfd_create("newui-buffer", MFD_CLOEXEC);
+            if (fd < 0) {
+                return nullptr;
+            }
+            if (ftruncate(fd, off_t(bytes)) < 0) {
+                close(fd);
+                return nullptr;
+            }
+            void* data = mmap(nullptr, bytes, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+            if (data == MAP_FAILED) {
+                close(fd);
+                return nullptr;
+            }
+            wl_shm_pool* pool = wl_shm_create_pool(connection->shm, fd, std::int32_t(bytes));
+            // ARGB8888 is premultiplied BGRA in memory: Blend2D's PRGB32. The margin is transparent.
+            wl_buffer* wlBuffer = wl_shm_pool_create_buffer(pool, 0, width, height, stride, WL_SHM_FORMAT_ARGB8888);
+            wl_shm_pool_destroy(pool);
+            close(fd);
+
+            auto buffer = std::make_unique<Buffer>();
+            buffer->buffer = wlBuffer;
+            buffer->data = data;
+            buffer->bytes = bytes;
+            buffer->width = width;
+            buffer->height = height;
+            buffer->image.create_from_data(width, height, BL_FORMAT_PRGB32, data, stride, BL_DATA_ACCESS_RW, nullptr, nullptr);
+            wl_buffer_add_listener(wlBuffer, Events::buffer(), this);
+            buffers_.push_back(std::move(buffer));
+            return buffers_.back().get();
+        }
+
+        void WaylandWindow::commit() {
+            needsCommit_ = false;
+            if (surface_ == nullptr) {
+                return;
+            }
+            const int bufferWidth = (width_ + 2 * margin()) * scale_;
+            const int bufferHeight = (height_ + 2 * margin()) * scale_;
+            Buffer* buffer = freeBuffer(bufferWidth, bufferHeight);
+            if (buffer == nullptr) {
+                needsCommit_ = true;   // every buffer is with the compositor: the next release commits
+                return;
+            }
+            if (buffer->decorVersion != decorVersion_) {
+                drawDecorations(*buffer);
+            }
+            if (!buffer->staleClient.empty()) {
+                copyClient(*buffer, buffer->staleClient);
+                buffer->staleClient = PixelRect{};
+            }
+
+            WaylandConnection* connection = WaylandConnection::get();
+            wl_surface_attach(surface_, buffer->buffer, 0, 0);
+            if (!pendingDamage_.empty()) {
+                if (connection->compositorVersion >= WL_SURFACE_DAMAGE_BUFFER_SINCE_VERSION) {
+                    wl_surface_damage_buffer(surface_, pendingDamage_.x, pendingDamage_.y, pendingDamage_.w, pendingDamage_.h);
+                } else {
+                    wl_surface_damage(surface_, 0, 0, bufferWidth / scale_, bufferHeight / scale_);
+                }
+            }
+            pendingDamage_ = PixelRect{};
+            if (frameCallback_ == nullptr) {
+                frameCallback_ = wl_surface_frame(surface_);
+                wl_callback_add_listener(frameCallback_, Events::frame(), this);
+            }
+            buffer->busy = true;
+            wl_surface_commit(surface_);
+        }
+
+        void WaylandWindow::frameDone() {
+            wl_callback_destroy(frameCallback_);
+            frameCallback_ = nullptr;
+            if (needsCommit_) {
+                commit();
+            }
+        }
+
+        void WaylandWindow::bufferReleased(wl_buffer* released) {
+            for (auto it = buffers_.begin(); it != buffers_.end(); ++it) {
+                if ((*it)->buffer == released) {
+                    (*it)->busy = false;
+                    break;
+                }
+            }
+            if (needsCommit_ && frameCallback_ == nullptr) {
+                commit();
+            }
+        }
+
+        void WaylandWindow::copyClient(Buffer& buffer, const PixelRect& region) {
+            const PixelRect client = clientBufferRect();
+            const PixelRect area = region.intersected(client);
+            if (area.empty()) {
+                return;
+            }
+            BLContext ctx(buffer.image);
+            ctx.clip_to_rect(BLRectI(area.x, area.y, area.w, area.h));
+            ctx.set_comp_op(BL_COMP_OP_SRC_COPY);
+            // Behind the view's pixels (a transparent view, or one still the old size while the window resizes).
+            ctx.fill_rect(BLRectI(area.x, area.y, area.w, area.h), rgba(UIColorManager::colorFor(UIColorRole::WindowBackground)));
+            if (image_ != nullptr && !image_->is_empty()) {
+                ctx.set_comp_op(BL_COMP_OP_SRC_OVER);
+                ctx.blit_image(BLPointI(client.x, client.y), *image_);
+            }
+            ctx.end();
+        }
+
+        void WaylandWindow::drawDecorations(Buffer& buffer) {
+            BLContext ctx(buffer.image);
+            ctx.clear_all();   // the margin stays transparent
+
+            const double s = double(scale_);
+            const double m = margin() * s;
+            const double b = border() * s;
+            const double t = titleBar() * s;
+            const double w = width_ * s;
+            const bool dark = UIColorManager::isDarkMode();
+
+            if (b > 0) {
+                const BLRgba32 edge = dark ? BLRgba32(0xFF404040) : (activated_ ? BLRgba32(0xFFA0A0A0) : BLRgba32(0xFFC8C8C8));
+                ctx.fill_rect(BLRect(m, m, w, height_ * s), edge);
+            }
+            if (t > 0) {
+                const BLRect bar(m + b, m + b, w - 2 * b, t);
+                const BLRgba32 barColor = dark ? (activated_ ? BLRgba32(0xFF202020) : BLRgba32(0xFF2B2B2B))
+                                               : (activated_ ? BLRgba32(0xFFF3F3F3) : BLRgba32(0xFFFAFAFA));
+                ctx.fill_rect(bar, barColor);
+
+                // Caption buttons, right to left: close, maximize/restore, minimize.
+                const double bw = kCaptionButton * s;
+                const BLRgba32 glyph = dark ? (activated_ ? BLRgba32(0xFFFFFFFF) : BLRgba32(0xFF8A8A8A))
+                                            : (activated_ ? BLRgba32(0xFF1A1A1A) : BLRgba32(0xFF8A8A8A));
+                const Area buttons[3] = { Area::Close, Area::Maximize, Area::Minimize };
+                for (int i = 0; i < 3; ++i) {
+                    const Area area = buttons[i];
+                    const BLRect cell(bar.x + bar.w - bw * (i + 1), bar.y, bw, t);
+                    const bool hot = hover_ == area && (pressed_ == Area::None || pressed_ == area);
+                    const bool down = pressed_ == area && hover_ == area;
+                    BLRgba32 ink = glyph;
+                    if (hot || down) {
+                        if (area == Area::Close) {
+                            ctx.fill_rect(cell, down ? BLRgba32(0xFFC83C30) : BLRgba32(0xFFC42B1C));
+                            ink = BLRgba32(0xFFFFFFFF);
+                        } else {
+                            const std::uint32_t alpha = down ? 0x0A : 0x0F;
+                            ctx.fill_rect(cell, dark ? BLRgba32((alpha << 24) | 0xFFFFFF) : BLRgba32(alpha << 24));
+                        }
+                    }
+                    // 10 × 10 glyphs, centred, on the pixel grid.
+                    const double g = std::round(10 * s);
+                    const double x0 = std::round(cell.x + (cell.w - g) / 2) + 0.5 * s;
+                    const double y0 = std::round(cell.y + (cell.h - g) / 2) + 0.5 * s;
+                    ctx.set_stroke_width(s);
+                    ctx.set_stroke_style(ink);
+                    if (area == Area::Close) {
+                        ctx.stroke_line(x0, y0, x0 + g - s, y0 + g - s);
+                        ctx.stroke_line(x0 + g - s, y0, x0, y0 + g - s);
+                    } else if (area == Area::Maximize) {
+                        if (maximized_) {
+                            const double d = 2 * s;
+                            ctx.stroke_rect(BLRect(x0, y0 + d, g - d - s, g - d - s));
+                            ctx.stroke_line(x0 + d, y0 + d, x0 + d, y0);
+                            ctx.stroke_line(x0 + d, y0, x0 + g - s, y0);
+                            ctx.stroke_line(x0 + g - s, y0, x0 + g - s, y0 + g - d - s);
+                            ctx.stroke_line(x0 + g - s, y0 + g - d - s, x0 + g - d - s, y0 + g - d - s);
+                        } else {
+                            ctx.stroke_rect(BLRect(x0, y0, g - s, g - s));
+                        }
+                    } else {
+                        const double y = std::round(cell.y + cell.h / 2) + 0.5 * s;
+                        ctx.stroke_line(x0, y, x0 + g - s, y);
+                    }
+                }
+
+                // The title, left-aligned as on Windows 11, cut off before the buttons.
+                if (!title_.empty()) {
+                    const BLFont* base = FontManager::uiFont().blFont();
+                    if (base != nullptr) {
+                        BLFont font;
+                        font.create_from_face(base->face(), float(12.0 * s));
+                        const BLFontMetrics& metrics = font.metrics();
+                        const double baseline = std::round(bar.y + (t + metrics.ascent - metrics.descent) / 2);
+                        ctx.save();
+                        ctx.clip_to_rect(BLRect(bar.x, bar.y, std::max(0.0, bar.w - 3 * bw - 8 * s), t));
+                        ctx.fill_utf8_text(BLPoint(bar.x + 12 * s, baseline), font, title_.c_str(), title_.size(),
+                                           dark ? (activated_ ? BLRgba32(0xFFFFFFFF) : BLRgba32(0xFF8A8A8A))
+                                                : (activated_ ? BLRgba32(0xFF1A1A1A) : BLRgba32(0xFF8A8A8A)));
+                        ctx.restore();
+                    }
+                }
+            }
+            ctx.end();
+
+            buffer.decorVersion = decorVersion_;
+            buffer.staleClient = clientBufferRect();
+            pendingDamage_ = PixelRect{ 0, 0, buffer.width, buffer.height };
+        }
+
+        // Surface-local logical coordinates → what is there.
+        WaylandWindow::Area WaylandWindow::hitTest(double x, double y, std::uint32_t& edges) const {
+            edges = 0;
+            const double gx = x - margin(), gy = y - margin();
+            if (!serverDecorations_ && !maximized_ && !fullscreen_ && !tiled_) {
+                bool left = gx < kBorder, right = gx >= width_ - kBorder;
+                bool top = gy < kBorder, bottom = gy >= height_ - kBorder;
+                if (left || right) {
+                    top = top || gy < kResizeCorner;
+                    bottom = bottom || gy >= height_ - kResizeCorner;
+                }
+                if (top || bottom) {
+                    left = left || gx < kResizeCorner;
+                    right = right || gx >= width_ - kResizeCorner;
+                }
+                if (left || right || top || bottom) {
+                    if (top) edges |= XDG_TOPLEVEL_RESIZE_EDGE_TOP;
+                    if (bottom) edges |= XDG_TOPLEVEL_RESIZE_EDGE_BOTTOM;
+                    if (left) edges |= XDG_TOPLEVEL_RESIZE_EDGE_LEFT;
+                    if (right) edges |= XDG_TOPLEVEL_RESIZE_EDGE_RIGHT;
+                    return Area::Resize;
+                }
+            }
+            if (gx < 0 || gy < 0 || gx >= width_ || gy >= height_) {
+                return Area::None;
+            }
+            if (gy < border() + titleBar()) {
+                const double fromRight = (width_ - border()) - gx;
+                if (fromRight < kCaptionButton) return Area::Close;
+                if (fromRight < 2 * kCaptionButton) return Area::Maximize;
+                if (fromRight < 3 * kCaptionButton) return Area::Minimize;
+                return Area::Caption;
+            }
+            return Area::Client;
+        }
+
+        Point WaylandWindow::clientPoint(double x, double y) const {
+            return Point(float((x - margin() - border()) * scale_), float((y - margin() - border() - titleBar()) * scale_));
+        }
+
+        void WaylandWindow::setHover(Area area, double x, double y) {
+            RootView* root = view_ != nullptr ? view_->owner : nullptr;
+            if (area != hover_) {
+                const Area was = hover_;
+                hover_ = area;
+                if (was == Area::Client && root != nullptr) {
+                    WaylandAccess::mouseLeft(*root, clientPoint(x, y), buttonsDown_, 0);
+                }
+                const auto isButton = [](Area a) { return a == Area::Minimize || a == Area::Maximize || a == Area::Close; };
+                if (isButton(was) || isButton(area)) {
+                    decorationsChanged();
+                }
+                if (area == Area::Client && root != nullptr) {
+                    WaylandAccess::mouseEntered(*root, clientPoint(x, y));
+                }
+            }
+            WaylandConnection* connection = WaylandConnection::get();
+            std::uint32_t edges = 0;
+            if (area == Area::Resize && hitTest(x, y, edges) == Area::Resize) {
+                connection->setNamedCursor(resizeCursor(edges));
+            } else if (area == Area::Client && root != nullptr) {
+                connection->setPointerCursor(WaylandAccess::cursorTargetAt(*root, clientPoint(x, y))->cursor().kind());
+            } else {
+                connection->setNamedCursor(arrowCursor());
+            }
+        }
+
+        void WaylandWindow::pointerEnter(double x, double y) {
+            pointerX_ = x;
+            pointerY_ = y;
+            // Whatever was held when the pointer left (a move or resize the compositor took over) is over.
+            buttonsDown_ = 0;
+            grab_ = Grab::None;
+            pressed_ = Area::None;
+            hover_ = Area::None;
+            std::uint32_t edges = 0;
+            setHover(hitTest(x, y, edges), x, y);
+        }
+
+        void WaylandWindow::pointerLeave() {
+            if (hover_ == Area::Client && view_ != nullptr && view_->owner != nullptr) {
+                WaylandAccess::mouseLeft(*view_->owner, clientPoint(pointerX_, pointerY_), buttonsDown_, 0);
+            }
+            const bool buttonHover = hover_ == Area::Minimize || hover_ == Area::Maximize || hover_ == Area::Close;
+            hover_ = Area::None;
+            pressed_ = Area::None;
+            grab_ = Grab::None;
+            buttonsDown_ = 0;
+            if (buttonHover) {
+                decorationsChanged();
+            }
+        }
+
+        void WaylandWindow::pointerMotion(double x, double y, std::uint32_t) {
+            pointerX_ = x;
+            pointerY_ = y;
+            RootView* root = view_ != nullptr ? view_->owner : nullptr;
+            if (grab_ == Grab::Client) {
+                // Implicit grab: the view keeps getting the moves, wherever the pointer is.
+                if (root != nullptr) {
+                    WaylandAccess::mouseMove(*root, clientPoint(x, y), buttonsDown_, 0);
+                }
+                return;
+            }
+            std::uint32_t edges = 0;
+            const Area area = hitTest(x, y, edges);
+            setHover(area, x, y);
+            if (area == Area::Client && root != nullptr && grab_ == Grab::None) {
+                WaylandAccess::mouseMove(*root, clientPoint(x, y), buttonsDown_, 0);
+            }
+        }
+
+        void WaylandWindow::pointerButton(std::uint32_t button, bool pressed, std::uint32_t serial, std::uint32_t time) {
+            WaylandConnection* connection = WaylandConnection::get();
+            const std::uint32_t mask = buttonMask(button);
+            if (mask == mbmUndefined) {
+                return;   // TODO(linuxport): back/forward buttons
+            }
+            RootView* root = view_ != nullptr ? view_->owner : nullptr;
+
+            if (pressed) {
+                const bool first = buttonsDown_ == 0;
+                buttonsDown_ |= mask;
+                if (!first) {
+                    if (grab_ == Grab::Client && root != nullptr) {
+                        WaylandAccess::mouseDown(*root, clientPoint(pointerX_, pointerY_), mask, 0);
+                    }
+                    return;
+                }
+                std::uint32_t edges = 0;
+                const Area area = hitTest(pointerX_, pointerY_, edges);
+                switch (area) {
+                    case Area::Resize:
+                        if (mask == mbmLeftButton) {
+                            buttonsDown_ = 0;
+                            xdg_toplevel_resize(toplevel_, connection->seat, serial, edges);
+                        }
+                        return;
+                    case Area::Caption:
+                        if (mask == mbmLeftButton) {
+                            if (lastCaptionClick_ != 0 && time - lastCaptionClick_ <= doubleClickMilliseconds()) {
+                                lastCaptionClick_ = 0;
+                                toggleMaximized();
+                            } else {
+                                lastCaptionClick_ = time != 0 ? time : 1;
+                                buttonsDown_ = 0;
+                                xdg_toplevel_move(toplevel_, connection->seat, serial);
+                            }
+                        } else if (mask == mbmRightButton) {
+                            xdg_toplevel_show_window_menu(toplevel_, connection->seat, serial, std::int32_t(pointerX_ - margin()),
+                                                          std::int32_t(pointerY_ - margin()));
+                        }
+                        return;
+                    case Area::Minimize:
+                    case Area::Maximize:
+                    case Area::Close:
+                        if (mask == mbmLeftButton) {
+                            grab_ = Grab::Button;
+                            pressed_ = area;
+                            decorationsChanged();
+                        } else {
+                            grab_ = Grab::Other;
+                        }
+                        return;
+                    case Area::Client: {
+                        grab_ = Grab::Client;
+                        if (root == nullptr) {
+                            return;
+                        }
+                        const Point pt = clientPoint(pointerX_, pointerY_);
+                        // Down, up, double-click, up: the order Windows reports a double-click in, which the shared
+                        // code expects.
+                        const float slop = 4.0f * float(scale_);
+                        const bool isDouble = !lastWasDouble_ && mask == lastClickButton_ &&
+                            time - lastClickTime_ <= doubleClickMilliseconds() &&
+                            std::abs(pt.x - lastClickPos_.x) <= slop && std::abs(pt.y - lastClickPos_.y) <= slop;
+                        lastClickTime_ = time;
+                        lastClickButton_ = mask;
+                        lastClickPos_ = pt;
+                        lastWasDouble_ = isDouble;
+                        if (isDouble) {
+                            WaylandAccess::mouseDblClick(*root, pt, mask, 0);
+                        } else {
+                            WaylandAccess::mouseDown(*root, pt, mask, 0);
+                        }
+                        return;
+                    }
+                    default:
+                        grab_ = Grab::Other;
+                        return;
+                }
+            }
+
+            buttonsDown_ &= ~mask;
+            switch (grab_) {
+                case Grab::Client:
+                    if (root != nullptr) {
+                        WaylandAccess::mouseUp(*root, clientPoint(pointerX_, pointerY_), mask, 0);
+                    }
+                    break;
+                case Grab::Button:
+                    if (mask == mbmLeftButton) {
+                        std::uint32_t edges = 0;
+                        const Area area = hitTest(pointerX_, pointerY_, edges);
+                        const Area clicked = pressed_;
+                        pressed_ = Area::None;
+                        grab_ = Grab::None;
+                        decorationsChanged();
+                        if (area == clicked) {
+                            if (clicked == Area::Close) {
+                                requestClose();
+                            } else if (clicked == Area::Maximize) {
+                                toggleMaximized();
+                            } else if (clicked == Area::Minimize) {
+                                xdg_toplevel_set_minimized(toplevel_);
+                            }
+                        }
+                    }
+                    break;
+                default:
+                    break;
+            }
+            if (buttonsDown_ == 0 && grab_ != Grab::None) {
+                grab_ = Grab::None;
+                std::uint32_t edges = 0;
+                setHover(hitTest(pointerX_, pointerY_, edges), pointerX_, pointerY_);
+            }
+        }
+
+        void WaylandWindow::pointerScroll(const Point& amount, bool precise) {
+            if (hover_ != Area::Client && grab_ != Grab::Client) {
+                return;
+            }
+            if (view_ == nullptr || view_->owner == nullptr) {
+                return;
+            }
+            // Precise amounts come in logical units; newui's are device pixels. 40 logical units make a notch for
+            // listeners that only understand notches, as on the Mac.
+            const float s = float(scale_);
+            const Point scaled = precise ? Point(amount.x * s, amount.y * s) : amount;
+            WaylandAccess::mouseScroll(*view_->owner, clientPoint(pointerX_, pointerY_), scaled, precise, 40.0f * s);
+        }
+
+        void WaylandWindow::toggleMaximized() {
+            if (maximized_) {
+                xdg_toplevel_unset_maximized(toplevel_);
+            } else {
+                xdg_toplevel_set_maximized(toplevel_);
+            }
+        }
+
+        void WaylandWindow::requestClose() {
+            if (closing_) {
+                return;
+            }
+            closing_ = true;
+            // Not from inside the event that asked: closing can free this window and its frame.
+            RunLoop::current().post(this, [this]() {
+                closing_ = false;
+                Frame& frame = frame_;
+                bool canClose = true;
+                {
+                    FrameDispatchScope dispatching(&frame);
+                    frame.onClosing(frame, canClose);
+                    if (!canClose) {
+                        return;
+                    }
+                    frame.onClosed(frame);
+                }
+                if (frame.frameHandle() == this) {
+                    destroy();
+                }
+            });
+        }
+
+        // As Win32's WM_DESTROY: the frame's views go, the application ends if this was its window, an owned frame
+        // frees itself on the next turn; then the native window.
+        void WaylandWindow::destroy() {
+            Frame& frame = frame_;
+            WaylandAccess::setWindowGoing(frame);
+            {
+                FrameDispatchScope dispatching(&frame);
+                WaylandAccess::destroy(frame);
+            }
+            const bool quit = WaylandAccess::quitsWith(frame);
+            if (frame.owner() != nullptr && !WaylandAccess::isBeingFreed(frame) && WaylandAccess::freesWithWindow(frame)) {
+                WaylandAccess::freeAfterWindowGone(frame);
+            }
+            WaylandAccess::setFrameHandle(frame, nullptr);
+            delete this;
+            if (quit) {
+                RunLoop::current().quit();
+            }
+        }
+
+    }
+
+}

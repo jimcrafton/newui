@@ -1,0 +1,158 @@
+// The Wayland halves of RootView, View's screen conversions, DisplayMetrics and PresentSurface. A frame's RootView
+// draws the window's client area: its view handle is a WaylandView, and its PresentSurface hands what changed to the
+// window (window_wayland.cpp), which copies it into the next buffer it commits.
+#include "wayland.h"
+#include "newui/displayunit.h"
+#include "newui/subview.h"
+#include "newui/view.h"
+#include "../../rootview_platform.h"
+
+#include <cstring>
+
+namespace newui {
+
+    namespace detail {
+
+        void applyNativeBounds(NativeWindowHandle, const Rect&) {}
+
+        void applyCursor(const Cursor& cursor) {
+            if (WaylandConnection* connection = WaylandConnection::get()) {
+                connection->setPointerCursor(cursor.kind());
+            }
+        }
+
+        // TODO(linuxport): Phase 2b (wl_data_device).
+        void startNativeDrag(NativeWindowHandle, std::vector<VirtualFile>&, const std::u16string&, bool, const Point&,
+                             std::function<void(DropEffect)> done) {
+            done(DropEffect::None);
+        }
+
+        void debugOutput(const char*) {}
+
+    }
+
+    RootView* RootView::fromWindow(NativeWindowHandle handle) {
+        auto* h = static_cast<detail::WaylandHandle*>(handle);
+        return h != nullptr && h->kind == detail::WaylandHandle::Kind::View ? static_cast<detail::WaylandView*>(h)->owner
+                                                                            : nullptr;
+    }
+
+    // penMessage() takes Windows pointer messages. TODO(linuxport): tablet-v2 (Phase 3).
+    bool RootView::penMessage(NativeMessage, const PenState&) { return false; }
+
+    bool RootView::initialize() {
+        // TODO(linuxport): a hosted RootView (a subsurface) and a PopupTool's own window (an xdg_popup), Phase 2a.
+        if (parentFrame_ == nullptr || name_.empty()) {
+            return false;
+        }
+        detail::WaylandWindow* window = detail::windowOf(parentFrame_->frameHandle());
+        if (window == nullptr) {
+            return false;
+        }
+
+        auto* view = new detail::WaylandView();
+        view->owner = this;
+        window->attachView(view);
+        viewHandle_ = view;
+        surface_->setWindow(view);
+
+        viewCreated();
+
+        // The frame sizes this view from the window's first configure (WaylandWindow::start()).
+        resizeImageBuffer((int)bounds_.size().width, (int)bounds_.size().height);
+
+        postCreate();
+
+        return View::initialize();
+    }
+
+    void RootView::viewCreated() {
+        refreshDisplayMetrics();
+        onCreated(*this);
+    }
+
+    void RootView::releaseWindow() {
+        if (viewHandle_ == nullptr) {
+            return;
+        }
+        auto* view = static_cast<detail::WaylandView*>(viewHandle_);
+        if (view->window != nullptr) {
+            view->window->detachView(view);
+        }
+        delete view;
+        viewHandle_ = nullptr;
+        surface_->setWindow(nullptr);
+    }
+
+    // "Screen" is the toplevel's own geometry, in device pixels (plan 7.11).
+    Point View::localToScreen(const Point& localPt) const {
+        Point pt = localToRoot(localPt);
+        const RootView* root = rootView();
+        if (detail::WaylandWindow* window = root != nullptr ? detail::windowOf(root->windowHandle()) : nullptr) {
+            pt = pt + window->clientOrigin();
+        }
+        return pt;
+    }
+
+    Point View::screenToLocal(const Point& screenPt) const {
+        Point pt = screenPt;
+        const RootView* root = rootView();
+        if (detail::WaylandWindow* window = root != nullptr ? detail::windowOf(root->windowHandle()) : nullptr) {
+            pt = pt - window->clientOrigin();
+        }
+        return rootToLocal(pt);
+    }
+
+    // TODO(linuxport): the keyboard step (xkb modifier state).
+    std::uint32_t currentKeyModifiers() { return 0; }
+
+    DisplayMetrics DisplayMetrics::forWindow(NativeWindowHandle handle) {
+        detail::WaylandWindow* window = detail::windowOf(handle);
+        return forDpi(window != nullptr ? unsigned(float(kBaselineDpi) * window->scale() + 0.5f) : kBaselineDpi);
+    }
+
+    namespace {
+
+        // Blend2D renders into a plain buffer; present() tells the window which part of it changed.
+        // TODO(linuxport): render straight into the shared-memory buffers (buffer age) instead of copying.
+        class WaylandPresentSurface : public PresentSurface {
+        public:
+            PresentBackend backend() const override { return PresentBackend::Memory; }
+
+            bool resize(int width, int height, BLFormat format) override {
+                image_.reset();
+                if (width <= 0 || height <= 0 || image_.create(width, height, format) != BL_SUCCESS) {
+                    return false;
+                }
+                // create() leaves the pixels undefined; resize() promises transparent black.
+                BLImageData data;
+                image_.make_mutable(&data);
+                std::memset(data.pixel_data, 0, size_t(data.stride) * size_t(height));
+                return true;
+            }
+
+            void release() override { image_.reset(); }
+            bool isValid() const override { return !image_.is_empty(); }
+            BLImage& image() override { return image_; }
+
+            void present(const newui::Rect& dirty) override {
+                if (detail::WaylandWindow* window = detail::windowOf(this->window())) {
+                    if (isValid()) {
+                        window->present(image_, dirty);
+                    }
+                }
+            }
+
+            void paint(NativeDeviceContextHandle, const newui::Rect&) override {}
+
+        private:
+            BLImage image_;
+        };
+
+    }
+
+    std::unique_ptr<PresentSurface> createPresentSurface(PresentBackend) {
+        return std::make_unique<WaylandPresentSurface>();
+    }
+
+}
