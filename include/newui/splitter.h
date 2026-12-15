@@ -70,6 +70,12 @@ public:
     SplitterFixedPane fixedPane() const { return fixedPane_; }
     void setFixedPane(SplitterFixedPane pane);
 
+    // False: a press on the divider starts no drag and the divider shows the
+    // arrow cursor; the split moves only through setSplitPosition(). True by
+    // default.
+    bool isResizable() const { return resizable_; }
+    void setResizable(bool resizable);
+
     void setBounds(const Rect& bounds) override;
     void addChild(SubView* child) override;
     void removeChild(SubView* child) override;
@@ -96,6 +102,7 @@ private:
     float minPaneSize_ = 40.0f;
     SplitterFixedPane fixedPane_ = SplitterFixedPane::First;
     bool dragging_ = false;
+    bool resizable_ = true;
 };
 
 }

@@ -197,6 +197,45 @@ namespace newui {
 		}
 	}
 
+	void View::setRaised(bool raised)
+	{
+		if (raised == raised_) {
+			return;
+		}
+		// Where it was drawn and where it will be: as a raised view it may reach past its parent.
+		redraw();
+		raised_ = raised;
+		SubView* self = dynamic_cast<SubView*>(this);
+		if (rootView_ != nullptr && self != nullptr) {
+			if (raised_) {
+				rootView_->registerRaised(self);
+			} else {
+				rootView_->unregisterRaised(self);
+			}
+		}
+		redraw();
+	}
+
+	bool View::paintedByRoot() const
+	{
+		return raised_ && rootView_ != nullptr && rootView_ != this;
+	}
+
+	void View::setOrigin(const Point& origin)
+	{
+		if (origin == origin_) {
+			return;
+		}
+		// The raised views inside move with the scroll, outside what this view's own redraw covers.
+		if (rootView_ != nullptr) {
+			rootView_->redrawRaisedWithin(*this);
+		}
+		origin_ = origin;
+		if (rootView_ != nullptr) {
+			rootView_->redrawRaisedWithin(*this);
+		}
+	}
+
 	void View::addChild(SubView* child)
 	{
 		childViews_.push_back(child);
@@ -286,6 +325,64 @@ namespace newui {
 		style().themeChanged();
 	}
 
+	void View::setControlSize(ControlSize size) {
+		if (controlSize_ == size) {
+			return;
+		}
+		const ControlSize before = effectiveControlSize();
+		controlSize_ = size;
+		if (effectiveControlSize() != before) {
+			refreshUiFonts(true);
+		}
+	}
+
+	ControlSize View::effectiveControlSize() const {
+		for (const View* view = this; view != nullptr; view = view->parent()) {
+			if (view->controlSize_ != ControlSize::Inherit) {
+				return view->controlSize_;
+			}
+		}
+		return ControlSize::Regular;
+	}
+
+	void View::uiFontChanged() {
+		style().markDirty();
+	}
+
+	namespace {
+		// stopAtSized: a control size change reaches only the views that inherit it, not a descendant that sets its own.
+		void uiFontChangedIn(View& view, bool stopAtSized) {
+			view.uiFontChanged();
+			for (SubView* child : view.childViews()) {
+				if (!stopAtSized || child->controlSize() == ControlSize::Inherit) {
+					uiFontChangedIn(*child, stopAtSized);
+				}
+			}
+		}
+
+		void relayoutTree(View& view) {
+			view.updateLayout();
+			for (SubView* child : view.childViews()) {
+				relayoutTree(*child);
+			}
+		}
+	}
+
+	void View::refreshUiFonts() {
+		refreshUiFonts(false);
+	}
+
+	void View::refreshUiFonts(bool sizeChangeOnly) {
+		if (isDestroying()) {
+			return;
+		}
+		uiFontChangedIn(*this, sizeChangeOnly);
+		if (parent() != nullptr) {
+			parent()->updateLayout();
+		}
+		relayoutTree(*this);
+	}
+
 	void View::updateLayout() {
 		if (isDestroying()) {
 			return;
@@ -304,7 +401,15 @@ namespace newui {
 	}
 
 	void View::propagateRootView(RootView* root) {
+		SubView* raisedSelf = raised_ ? dynamic_cast<SubView*>(this) : nullptr;
+		if (raisedSelf != nullptr && rootView_ != nullptr && rootView_ != root) {
+			rootView_->unregisterRaised(raisedSelf);
+		}
 		setRootView(root);
+		// Before the children, so a raised view is registered ahead of (and so painted under) the raised views inside it.
+		if (raisedSelf != nullptr && root != nullptr) {
+			root->registerRaised(raisedSelf);
+		}
 		if (root != nullptr) {
 			if (name_.empty()) {
 				name_ = root->generateDefaultName(*this);
@@ -381,7 +486,7 @@ namespace newui {
 		ctx.save();
 		ctx.translate(-origin_.x, -origin_.y);
 		for (SubView* child : childViews_) {
-			if (!child->isVisible()) {
+			if (!child->isVisible() || child->paintedByRoot()) {
 				continue;
 			}
 
@@ -398,69 +503,71 @@ namespace newui {
 			// same root-cause class rootview.cpp's own (now-shared)
 			// snappedToPixels() already documented once, just never
 			// applied here too until this crash surfaced it.
-			Rect bounds = child->bounds().snappedOutwardToPixels();
-
-			// Skip a child whose *whole* drawn extent lies outside what can be seen. Not just its bounds:
-			// its focus ring and drop shadow are painted unclipped (phases 1 and 3 below), so the extent is
-			// its bounds plus computePrePaintBounds()'s padding - the same extent redraw() invalidates.
-			// Anything it draws lands outside the visible region, so skipping it changes no pixel. (This
-			// culls on visibility only; dirty-rect pruning is a different, riskier thing - see above.)
-			if (hasVisibleRegion_) {
-				Rect extent;
-				child->computePrePaintBounds(extent);
-				extent.setPos(extent.pos() + bounds.pos());
-				if (!extent.intersects(visibleContent)) {
-					continue;
-				}
-
-				// What this child's own children can see: the part of its bounds that's visible, in its
-				// own local space.
-				Rect shown = bounds.intersected(visibleContent);
-				shown.setPos(shown.pos() - bounds.pos());
-				child->visibleRegion_ = shown;
-				child->hasVisibleRegion_ = true;
-			}
-			else {
-				child->hasVisibleRegion_ = false;  // unknown here, so unknown below - never a stale region
-			}
-
-			// Phase 1 (pre-paint) - translated but deliberately NOT
-			// clipped, its own separate save()/restore() scope so an
-			// effect that needs to extend outside bounds (a drop shadow,
-			// ...) has real room to do so - see ViewStyle::prePaint()'s
-			// own doc comment (viewstyle.h) for the full reasoning.
-			ctx.save();
-			ctx.restore_clipping();
-			ctx.translate(bounds.left(), bounds.top());
-			child->prePaintStyle(ctx);
-			ctx.restore();
-
-			// Phase 2 (regular paint) - translated AND clipped to this
-			// child's own bounds, unchanged from before this 3-phase
-			// split - the crash-prevention/cross-sibling-paint-corruption
-			// clip below stays exactly as strict as it's always been.
-			ctx.save();
-			ctx.translate(bounds.left(), bounds.top());
-			ctx.clip_to_rect(BLRect(0, 0, bounds.size().width, bounds.size().height));
-
-			child->paintStyle(ctx);
-			child->paint(ctx);
-			child->paintChildren(ctx);
-
-			ctx.restore();
-
-			// Phase 3 (post-paint) - same unclipped shape as phase 1, on
-			// the other side of the clipped phase 2 - see ViewStyle::
-			// postPaint()'s own doc comment (viewstyle.h). This is what
-			// makes the focus ring (postPaint()'s own default effect)
-			// actually able to extend past this child's own bounds
-			// instead of being clipped away by phase 2's clip above.
-			ctx.save();
-			ctx.restore_clipping();
-			ctx.translate(bounds.left(), bounds.top());
-			child->postPaintStyle(ctx);
-			ctx.restore();
+			paintSubView(ctx, *child, child->bounds().snappedOutwardToPixels(), hasVisibleRegion_ ? &visibleContent : nullptr);
 		}
+		ctx.restore();
+	}
+
+	void View::paintSubView(BLContext& ctx, SubView& child, const Rect& bounds, const Rect* visibleContent) {
+		// Skip a child whose *whole* drawn extent lies outside what can be seen. Not just its bounds:
+		// its focus ring and drop shadow are painted unclipped (phases 1 and 3 below), so the extent is
+		// its bounds plus computePrePaintBounds()'s padding - the same extent redraw() invalidates.
+		// Anything it draws lands outside the visible region, so skipping it changes no pixel. (This
+		// culls on visibility only; dirty-rect pruning is a different, riskier thing - see paintChildren().)
+		if (visibleContent != nullptr) {
+			Rect extent;
+			child.computePrePaintBounds(extent);
+			extent.setPos(extent.pos() + bounds.pos());
+			if (!extent.intersects(*visibleContent)) {
+				return;
+			}
+
+			// What this child's own children can see: the part of its bounds that's visible, in its
+			// own local space.
+			Rect shown = bounds.intersected(*visibleContent);
+			shown.setPos(shown.pos() - bounds.pos());
+			child.visibleRegion_ = shown;
+			child.hasVisibleRegion_ = true;
+		}
+		else {
+			child.hasVisibleRegion_ = false;  // unknown here, so unknown below - never a stale region
+		}
+
+		// Phase 1 (pre-paint) - translated but deliberately NOT
+		// clipped, its own separate save()/restore() scope so an
+		// effect that needs to extend outside bounds (a drop shadow,
+		// ...) has real room to do so - see ViewStyle::prePaint()'s
+		// own doc comment (viewstyle.h) for the full reasoning.
+		ctx.save();
+		ctx.restore_clipping();
+		ctx.translate(bounds.left(), bounds.top());
+		child.prePaintStyle(ctx);
+		ctx.restore();
+
+		// Phase 2 (regular paint) - translated AND clipped to this
+		// child's own bounds, unchanged from before this 3-phase
+		// split - the crash-prevention/cross-sibling-paint-corruption
+		// clip below stays exactly as strict as it's always been.
+		ctx.save();
+		ctx.translate(bounds.left(), bounds.top());
+		ctx.clip_to_rect(BLRect(0, 0, bounds.size().width, bounds.size().height));
+
+		child.paintStyle(ctx);
+		child.paint(ctx);
+		child.paintChildren(ctx);
+
+		ctx.restore();
+
+		// Phase 3 (post-paint) - same unclipped shape as phase 1, on
+		// the other side of the clipped phase 2 - see ViewStyle::
+		// postPaint()'s own doc comment (viewstyle.h). This is what
+		// makes the focus ring (postPaint()'s own default effect)
+		// actually able to extend past this child's own bounds
+		// instead of being clipped away by phase 2's clip above.
+		ctx.save();
+		ctx.restore_clipping();
+		ctx.translate(bounds.left(), bounds.top());
+		child.postPaintStyle(ctx);
 		ctx.restore();
 	}
 
@@ -472,7 +579,7 @@ namespace newui {
 		Point contentPt = localPt + origin_;
 		for (auto it = childViews_.rbegin(); it != childViews_.rend(); ++it) {
 			SubView* child = *it;
-			if (!child->isVisible()) {
+			if (!child->isVisible() || child->paintedByRoot()) {
 				continue;
 			}
 
@@ -487,6 +594,9 @@ namespace newui {
 			if (SubView* deeper = child->hitTestChildren(childLocalPt, deeperLocalPt)) {
 				outLocalPt = deeperLocalPt;
 				return deeper;
+			}
+			if (!child->hitsAt(childLocalPt)) {
+				continue;
 			}
 
 			outLocalPt = childLocalPt;

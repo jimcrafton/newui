@@ -172,10 +172,17 @@ namespace newui {
 
 	void RootView::subscribeToThemeChanges() {
 		themeConnection_ = UIColorManager::instance().onThemeChanged.add(this, &RootView::handleThemeChanged);
+		uiFontConnection_ = FontManager::instance().onUiFontChanged.add(this, &RootView::handleUiFontChanged);
 	}
 
 	SyncReturn RootView::handleThemeChanged(UIColorManager&) {
 		refreshThemes();
+		return SyncReturn::Ignored;
+	}
+
+	SyncReturn RootView::handleUiFontChanged(FontManager&) {
+		refreshUiFonts();
+		markDirty();
 		return SyncReturn::Ignored;
 	}
 
@@ -200,6 +207,7 @@ namespace newui {
 
 	RootView::~RootView() {
 		UIColorManager::instance().onThemeChanged.remove(themeConnection_);
+		FontManager::instance().onUiFontChanged.remove(uiFontConnection_);
 		// See aliveFlag_'s own doc comment (rootview.h) - a repaint task
 		// posted via scheduleRepaint() can still be sitting in RunLoop's
 		// idle queue after this point; this is what tells it to no-op
@@ -415,6 +423,15 @@ namespace newui {
 		hasVisibleRegion_ = true;
 		paintChildren(ctx);
 
+		// The raised views, over the whole tree and clipped by none of their ancestors - only by the region.
+		for (SubView* raised : raisedViews_) {
+			if (!showsRaised(*raised)) {
+				continue;
+			}
+			const Rect bounds = Rect(raised->localToRoot(Point(0.0f, 0.0f)), raised->bounds().size()).snappedOutwardToPixels();
+			paintSubView(ctx, *raised, bounds, &region);
+		}
+
 		// Last, on top of every child - see Overlay's own class comment (overlay.h). Inside the same clip.
 		if (overlay_ && overlay_->visible()) {
 			overlay_->paint(ctx, Rect(0.0f, 0.0f, bounds_.size().width, bounds_.size().height));
@@ -495,6 +512,69 @@ namespace newui {
 			differing, minX, minY, maxX, maxY);
 		std::fputs(message, stderr);
 		::OutputDebugStringA(message);
+	}
+
+	void RootView::registerRaised(SubView* view) {
+		if (std::find(raisedViews_.begin(), raisedViews_.end(), view) != raisedViews_.end()) {
+			return;
+		}
+		// Under the raised views already inside it, so whatever is raised inside a raised view stays on top of it.
+		auto at = std::find_if(raisedViews_.begin(), raisedViews_.end(), [view](SubView* other) {
+			return isWithinSubtree(other, view);
+		});
+		raisedViews_.insert(at, view);
+	}
+
+	void RootView::unregisterRaised(SubView* view) {
+		raisedViews_.erase(std::remove(raisedViews_.begin(), raisedViews_.end(), view), raisedViews_.end());
+	}
+
+	bool RootView::showsRaised(const SubView& view) const {
+		const View* cur = &view;
+		while (cur != nullptr && cur != this) {
+			if (!cur->isVisible()) {
+				return false;
+			}
+			cur = cur->parent();
+		}
+		return cur == this;
+	}
+
+	void RootView::redrawRaisedWithin(const View& ancestor) {
+		for (SubView* raised : raisedViews_) {
+			if (raised == &ancestor) {
+				continue;
+			}
+			for (const View* cur = raised->parent(); cur != nullptr; cur = cur->parent()) {
+				if (cur == &ancestor) {
+					raised->redraw();
+					break;
+				}
+			}
+		}
+	}
+
+	SubView* RootView::hitTest(const Point& pt, Point& outLocalPt) const {
+		for (auto it = raisedViews_.rbegin(); it != raisedViews_.rend(); ++it) {
+			SubView* raised = *it;
+			if (!showsRaised(*raised)) {
+				continue;
+			}
+			const Point local = raised->rootToLocal(pt);
+			if (!Rect(Point(0.0f, 0.0f), raised->bounds().size()).contains(local)) {
+				continue;
+			}
+			Point deeper;
+			if (SubView* hit = raised->hitTestChildren(local, deeper)) {
+				outLocalPt = deeper;
+				return hit;
+			}
+			if (raised->hitsAt(local)) {
+				outLocalPt = local;
+				return raised;
+			}
+		}
+		return hitTestChildren(pt, outLocalPt);
 	}
 
 	void RootView::setOverlay(std::unique_ptr<Overlay> overlay) {
@@ -723,6 +803,13 @@ namespace newui {
 			return;
 		}
 
+		// A raised view going away leaves pixels outside its parent, which the parent's redraw does not cover.
+		for (SubView* raised : raisedViews_) {
+			if (isWithinSubtree(raised, removedSubtreeRoot)) {
+				raised->redraw();
+			}
+		}
+
 		if (activeDragView_ != nullptr && isWithinSubtree(activeDragView_, removedSubtreeRoot)) {
 			activeDragView_ = nullptr;
 		}
@@ -782,7 +869,7 @@ namespace newui {
 		}
 
 		Point localPt;
-		SubView* hit = hitTestChildren(pt, localPt);
+		SubView* hit = hitTest(pt, localPt);
 		return hit != nullptr ? static_cast<View*>(hit) : static_cast<View*>(this);
 	}
 
@@ -822,7 +909,7 @@ namespace newui {
 	// focusedSubView_ where capture/focus semantics apply (see
 	// hoveredSubView()/capturedSubView()/focusedSubView() in rootview.h).
 	SubView* RootView::resolveInteractiveHit(const Point& pt, Point& outLocalPt) const {
-		SubView* hit = hitTestChildren(pt, outLocalPt);
+		SubView* hit = hitTest(pt, outLocalPt);
 		//return (hit != nullptr && !hit->isDesignTime()) ? hit : nullptr;
 		return hit;//(hit != nullptr) ? hit : nullptr;
 	}
@@ -1647,7 +1734,16 @@ namespace newui {
 						//eventType = Control::KEYBOARD_PRESSED;
 						eventType = keKeyPress;
 						keyCharVal = (int)wParam;
-						if (isgraph(keyCharVal)) {
+						// The window class is ANSI, so a character outside ASCII arrives as a byte of the ANSI code page, not as its
+						// UTF-16 value (0x80 is the euro sign in code page 1252, not U+0080).
+						if (keyCharVal >= 0x80 && keyCharVal <= 0xFF && !::IsWindowUnicode(viewHwnd_)) {
+							const char byte = static_cast<char>(keyCharVal);
+							wchar_t wide = 0;
+							if (::MultiByteToWideChar(CP_ACP, 0, &byte, 1, &wide, 1) == 1) {
+								keyCharVal = wide;
+							}
+						}
+						if (keyCharVal < 0x80 && isgraph(keyCharVal)) {
 							keyData.VKeyCode = translateCharToVKCode(keyCharVal);
 						}
 					}

@@ -22,8 +22,8 @@ namespace newui {
 // owns for as long as anything references it.
 //
 // Not a View/SubView - has no bounds, no drawing, no place in a View
-// tree. Register it with a RunLoop (see RunLoop::registerAction()) to
-// have its hotkey matched against incoming keystrokes.
+// tree. Register it with UIInputManager::registerAction() (uiinputmanager.h)
+// to have its hotkey matched against incoming keystrokes.
 class Action {
 public:
     typedef Delegate<Action> PerformDelegate;

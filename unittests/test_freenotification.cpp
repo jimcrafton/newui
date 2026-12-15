@@ -1,7 +1,7 @@
-// Being told that a component goes (onFreeing) and Callback<R(Args...)>.
+// Being told that a component goes (onFreeing), and a query Delegate whose answer ends with the component that gave it.
 
-#include "newui/callback.h"
 #include "newui/component.h"
+#include "newui/delegate.h"
 #include "watched.h"
 #include "newui/runloop.h"
 #include "newui/subview.h"
@@ -17,7 +17,6 @@
 
 namespace {
 
-using newui::Callback;
 using newui::Component;
 
 std::vector<std::string> g_told;
@@ -203,124 +202,69 @@ TEST_F(OnFreeing, FiresBeforeBeforeDestruction) {
     EXPECT_EQ(told(), (std::vector<std::string>{"event target", "before target"}));
 }
 
-// ---- Callback ----
+// ---- A query Delegate: the answer is the last parameter, the caller fills in the fallback and calls syncCallFirst ----
 
-TEST(Callback, StartsUnsetAndReturnsTheFallback) {
-    Callback<int(int)> callback;
-    EXPECT_FALSE(callback);
-    EXPECT_EQ(callback.call(-1, 5), -1);
+namespace {
+
+struct Asker {
+    newui::Delegate<Asker, int, std::string&> describe;
+
+    std::string ask(int row, const std::string& fallback) {
+        std::string answer = fallback;
+        describe.syncCallFirst(*this, row, answer);
+        return answer;
+    }
+};
+
+// Answers through connect(), so its answer ends with it.
+class Answerer : public Component {
+public:
+    void answer(Asker& asker, const std::string& text) {
+        connect(asker.describe, [text](Asker&, int row, std::string& answer) {
+            answer = text + std::to_string(row);
+            return newui::SyncReturn::Handled;
+        });
+    }
+};
+
+}  // namespace
+
+TEST(QueryDelegate, TheFallbackStaysWhenNobodyAnswers) {
+    Asker asker;
+    EXPECT_EQ(asker.ask(3, "-"), "-");
+    std::string answer;
+    EXPECT_FALSE(asker.describe.syncCallFirst(asker, 3, answer).handled());
 }
 
-TEST(Callback, CallsTheListenerWhileItsOwnerLives) {
-    Component* owner = new Component();
-    Callback<int(int, int)> callback;
-    callback.set(*owner, [](int a, int b) { return a + b; });
-
-    ASSERT_TRUE(callback);
-    EXPECT_EQ(callback(2, 3), 5);
-    EXPECT_EQ(callback.call(-1, 4, 5), 9);
-    owner->free();
-}
-
-TEST(Callback, IsUnsetOnceItsOwnerIsFreed) {
-    Component* owner = new Component();
-    int calls = 0;
-    Callback<std::string(const std::string&)> callback;
-    callback.set(*owner, [&calls](const std::string& text) {
-        ++calls;
-        return text + "!";
-    });
-
-    owner->free();
-
-    EXPECT_FALSE(callback);
-    EXPECT_EQ(callback.call("none", "hello"), "none");
-    EXPECT_EQ(calls, 0);
-}
-
-TEST(Callback, IsUnsetAlreadyWhileItsOwnerIsBeingFreed) {
-    class Owner : public Component {
-    public:
-        Callback<int()> callback;
-        bool unset = false;
-        bool* result = nullptr;
-
-    protected:
-        void beforeDestruction() override { *result = !callback && callback.call(7) == 7; }
+TEST(QueryDelegate, TheFirstListenerThatAnswersWinsAndTheRestAreNotAsked) {
+    Asker asker;
+    std::vector<std::string> asked;
+    asker.describe += [&asked](Asker&, int, std::string&) {
+        asked.push_back("ignores");
+        return newui::SyncReturn(newui::SyncReturn::Ignored);
     };
-    bool unsetDuringFree = false;
-    Owner* owner = new Owner();
-    owner->result = &unsetDuringFree;
-    owner->callback.set(*owner, []() { return 1; });
+    asker.describe += [&asked](Asker&, int row, std::string& answer) {
+        asked.push_back("answers");
+        answer = "row " + std::to_string(row);
+        return newui::SyncReturn(newui::SyncReturn::Handled);
+    };
+    asker.describe += [&asked](Asker&, int, std::string& answer) {
+        asked.push_back("too late");
+        answer = "late";
+        return newui::SyncReturn(newui::SyncReturn::Handled);
+    };
 
-    owner->free();
-
-    EXPECT_TRUE(unsetDuringFree);
+    EXPECT_EQ(asker.ask(2, "-"), "row 2");
+    EXPECT_EQ(asked, (std::vector<std::string>{"ignores", "answers"}));
 }
 
-TEST(Callback, SettingAgainReplacesTheListenerAndTheOwner) {
-    Component* first = new Component();
-    Component* second = new Component();
-    Callback<int()> callback;
-    callback.set(*first, []() { return 1; });
-    callback.set(*second, []() { return 2; });
+TEST(QueryDelegate, TheAnswerEndsWithTheComponentThatGaveIt) {
+    Asker asker;
+    Answerer* answerer = new Answerer();
+    answerer->answer(asker, "row ");
+    EXPECT_EQ(asker.ask(4, "-"), "row 4");
 
-    first->free();
-    ASSERT_TRUE(callback) << "the first owner no longer matters";
-    EXPECT_EQ(callback(), 2);
-    second->free();
-    EXPECT_FALSE(callback);
-}
+    answerer->free();
 
-TEST(Callback, ClearAndAnEmptyFunctionLeaveItUnset) {
-    Component* owner = new Component();
-    Callback<int()> callback;
-    callback.set(*owner, []() { return 1; });
-    callback.clear();
-    EXPECT_FALSE(callback);
-    callback.set(*owner, []() { return 1; });
-    callback.set(*owner, std::function<int()>());
-    EXPECT_FALSE(callback);
-    owner->free();
-}
-
-TEST(Callback, MayClearItselfWhileRunning) {
-    Component* owner = new Component();
-    Callback<std::string()> callback;
-    const std::string kept(100, 'x');
-    callback.set(*owner, [&callback, kept]() {
-        callback.clear();
-        return kept;
-    });
-
-    EXPECT_EQ(callback(), kept);
-    EXPECT_FALSE(callback);
-    owner->free();
-}
-
-TEST(Callback, CanReturnVoidAndPassReferencesThrough) {
-    Component* owner = new Component();
-    Callback<void(int&)> callback;
-    callback.set(*owner, [](int& value) { value += 1; });
-    int value = 1;
-    callback(value);
-    EXPECT_EQ(value, 2);
-    owner->free();
-}
-
-TEST(Callback, CanTakeAMoveOnlyArgument) {
-    Component* owner = new Component();
-    Callback<int(std::unique_ptr<int>)> callback;
-    callback.set(*owner, [](std::unique_ptr<int> value) { return *value; });
-    EXPECT_EQ(callback(std::make_unique<int>(4)), 4);
-    EXPECT_EQ(callback.call(0, std::make_unique<int>(5)), 5);
-    owner->free();
-}
-
-TEST(Callback, CallingAnUnsetOneIsRefused) {
-    Callback<int()> callback;
-    EXPECT_DEBUG_DEATH(callback(), "");
-#ifdef NDEBUG
-    EXPECT_EQ(callback(), 0);
-#endif
+    EXPECT_EQ(asker.ask(4, "-"), "-");
 }

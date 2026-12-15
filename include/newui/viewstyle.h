@@ -284,8 +284,15 @@ namespace newui {
         // base ViewStyle::paint() doesn't draw text itself (this toolkit
         // has no automatic text layout/drawing yet), so this is just
         // storage for whoever paints text for this view.
+        // font() is what was set (and what a file saves); an automatic font (no name, Font::isAutomatic(), the default) means
+        // "the UI font at this view's control size". Draw and measure with resolvedFont().
         const Font& font() const { return font_; }
         void setFont(const Font& value) { font_ = value; }
+
+        // font(), or for an automatic one FontManager::resolveAutomatic() at view()'s effectiveControlSize() (Regular without a
+        // view): the UI font, its size relative to 12, keeping bold, italic, underline and strike-through.
+        //@reflect ignore=true
+        const Font& resolvedFont() const;
 
         // Sets backgroundFill to path's image (PNG/BMP/JPEG/QOI - decoded
         // via BLImage::read_from_file(), same codecs Bundle::loadImage()
@@ -482,6 +489,7 @@ namespace newui {
         float opacity_ = 1.0f;
         CompositingFlag compositingOp_ = CompSrcOver;
         Font font_;
+        mutable Font uiFont_;   // resolvedFont() of an automatic font_; updated in place so its BLFont stays cached
 		float elevation_ = 0.0f;  // for drop shadow, etc.
 
         View* view_ = nullptr;
@@ -603,9 +611,7 @@ namespace newui {
         VerticalTextAlignment verticalTextAlignment() const { return verticalTextAlignment_; }
         void setVerticalTextAlignment(VerticalTextAlignment value) { verticalTextAlignment_ = value; }
 
-        LabelStyle() {
-			setFont(FontManager::getSystemFont(SystemUIFont::Message));
-        }
+        LabelStyle() = default;
 
         void paint(BLContext& ctx, const Size& size, bool highlighted, Rect& clientBounds) const override;
 

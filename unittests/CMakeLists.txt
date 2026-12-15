@@ -10,12 +10,14 @@ add_executable(newui_tests
     test_freenotification.cpp
     test_windowclose.cpp
     test_frameownership.cpp
+    test_framewindowrect.cpp
     test_backpointers.cpp
     test_runloop.cpp
     test_color.cpp
     test_viewstyle.cpp
     test_fontmanager.cpp
     test_font.cpp
+    test_controlsize.cpp
     test_property.cpp
     test_animation.cpp
     test_curveinterpolation.cpp
@@ -26,6 +28,7 @@ add_executable(newui_tests
     test_menus.cpp
     test_tabcontrol.cpp
     test_rootview.cpp
+    test_raisedviews.cpp
     test_pen.cpp
     test_gdipresentsurface.cpp
     test_dxgipresentsurface.cpp
@@ -36,6 +39,7 @@ add_executable(newui_tests
     test_viewpath.cpp
     test_namemanager.cpp
     test_filewatcher.cpp
+    test_filelock.cpp
     test_utils.cpp
     test_reflection.cpp
     test_reflectionio.cpp
@@ -57,6 +61,7 @@ add_executable(newui_tests
     test_textfolding.cpp
     test_command.cpp
     test_actioncontext.cpp
+    test_hotkeys.cpp
     test_clipboard.cpp
     test_dragndrop.cpp
     test_undostack.cpp

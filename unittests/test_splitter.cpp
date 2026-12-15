@@ -142,6 +142,31 @@ TEST(Splitter, MouseDownOutsideTheDividerIsIgnoredAndStartsNoDrag) {
     delete splitter;
 }
 
+TEST(Splitter, ANotResizableDividerIgnoresAPressAndShowsTheArrow) {
+    auto* splitter = new newui::Splitter();
+    splitter->setBounds(newui::Rect(0, 0, 400, 200));
+    addPlainChild(splitter);
+    addPlainChild(splitter);
+    EXPECT_TRUE(splitter->isResizable());
+    EXPECT_EQ(splitter->cursorKind(), newui::CursorKind::SizeWE);
+
+    splitter->setResizable(false);
+    EXPECT_EQ(splitter->cursorKind(), newui::CursorKind::Arrow);
+    const float originalSplit = splitter->splitPosition();
+    const float dividerCenter = originalSplit + splitter->dividerThickness() * 0.5f;
+    EXPECT_EQ(splitter->onMouseDown.syncCallFirst(*splitter, newui::Point(dividerCenter, 100.0f), 1, 0), newui::SyncReturn::Ignored);
+    splitter->onMouseMove(*splitter, newui::Point(300.0f, 100.0f), 1, 0);
+    splitter->onMouseUp(*splitter, newui::Point(300.0f, 100.0f), 1, 0);
+    EXPECT_FLOAT_EQ(splitter->splitPosition(), originalSplit);
+
+    splitter->setSplitPosition(120.0f);
+    EXPECT_FLOAT_EQ(splitter->splitPosition(), 120.0f) << "the program still places the divider";
+
+    splitter->setResizable(true);
+    EXPECT_EQ(splitter->cursorKind(), newui::CursorKind::SizeWE);
+    delete splitter;
+}
+
 TEST(Splitter, ResizingAPaneCascadesIntoThatPanesOwnAttachedLayout) {
     // Proves the resize-propagation mechanism Splitter itself relies on:
     // arrangePanes() just calls setBounds() on each pane, same as any

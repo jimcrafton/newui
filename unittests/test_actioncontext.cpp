@@ -130,35 +130,35 @@ TEST(ActionMatcher, TextInputContextShadowsCanvasKeyOnlyWhereBound) {
     EXPECT_EQ(newui::ActionMatcher::find({&documentUndo, &textUndo}, kKey, newui::kmCtrl, c.tree, {c.textInput}), &textUndo);
 }
 
-TEST(ActionMatcher, ChordBindingIsNotAOneStrokeMatch) {
+TEST(ActionMatcher, KeySequenceBindingIsNotAKeyCombinationMatch) {
     Contexts c;
-    newui::Action action("chord");
+    newui::Action action("key sequence");
     constexpr std::uint32_t second = static_cast<std::uint32_t>(newui::vkF2);
     action.addBinding({c.global, newui::vkF1, newui::kmCtrl, newui::vkF2, newui::kmCtrl});
     EXPECT_EQ(newui::ActionMatcher::find({&action}, kKey, newui::kmCtrl, c.tree, {}), nullptr);
-    EXPECT_TRUE(newui::ActionMatcher::startsChord({&action}, kKey, newui::kmCtrl, c.tree, {}));
-    EXPECT_FALSE(newui::ActionMatcher::startsChord({&action}, kKey, newui::kmUndefined, c.tree, {}));
-    EXPECT_EQ(newui::ActionMatcher::findChord({&action}, kKey, newui::kmCtrl, second, newui::kmCtrl, c.tree, {}), &action);
-    EXPECT_EQ(newui::ActionMatcher::findChord({&action}, kKey, newui::kmCtrl, second, newui::kmUndefined, c.tree, {}), nullptr);
-    EXPECT_EQ(newui::ActionMatcher::findChord({&action}, kKey, newui::kmCtrl, kKey, newui::kmCtrl, c.tree, {}), nullptr);
+    EXPECT_TRUE(newui::ActionMatcher::startsSequence({&action}, kKey, newui::kmCtrl, c.tree, {}));
+    EXPECT_FALSE(newui::ActionMatcher::startsSequence({&action}, kKey, newui::kmUndefined, c.tree, {}));
+    EXPECT_EQ(newui::ActionMatcher::findSequence({&action}, kKey, newui::kmCtrl, second, newui::kmCtrl, c.tree, {}), &action);
+    EXPECT_EQ(newui::ActionMatcher::findSequence({&action}, kKey, newui::kmCtrl, second, newui::kmUndefined, c.tree, {}), nullptr);
+    EXPECT_EQ(newui::ActionMatcher::findSequence({&action}, kKey, newui::kmCtrl, kKey, newui::kmCtrl, c.tree, {}), nullptr);
 }
 
-TEST(ActionMatcher, ChordFollowsItsContext) {
+TEST(ActionMatcher, KeySequenceFollowsItsContext) {
     Contexts c;
-    newui::Action action("chord");
+    newui::Action action("key sequence");
     constexpr std::uint32_t second = static_cast<std::uint32_t>(newui::vkF2);
     action.addBinding({c.canvas, newui::vkF1, newui::kmCtrl, newui::vkF2, newui::kmUndefined});
-    EXPECT_FALSE(newui::ActionMatcher::startsChord({&action}, kKey, newui::kmCtrl, c.tree, {c.textInput}));
-    EXPECT_TRUE(newui::ActionMatcher::startsChord({&action}, kKey, newui::kmCtrl, c.tree, {c.trace}));
-    EXPECT_EQ(newui::ActionMatcher::findChord({&action}, kKey, newui::kmCtrl, second, newui::kmUndefined, c.tree, {c.textInput}), nullptr);
-    EXPECT_EQ(newui::ActionMatcher::findChord({&action}, kKey, newui::kmCtrl, second, newui::kmUndefined, c.tree, {c.trace}), &action);
+    EXPECT_FALSE(newui::ActionMatcher::startsSequence({&action}, kKey, newui::kmCtrl, c.tree, {c.textInput}));
+    EXPECT_TRUE(newui::ActionMatcher::startsSequence({&action}, kKey, newui::kmCtrl, c.tree, {c.trace}));
+    EXPECT_EQ(newui::ActionMatcher::findSequence({&action}, kKey, newui::kmCtrl, second, newui::kmUndefined, c.tree, {c.textInput}), nullptr);
+    EXPECT_EQ(newui::ActionMatcher::findSequence({&action}, kKey, newui::kmCtrl, second, newui::kmUndefined, c.tree, {c.trace}), &action);
 }
 
-TEST(ActionMatcher, OneStrokeBindingNeverMatchesAsAChord) {
+TEST(ActionMatcher, KeyCombinationBindingNeverMatchesAsAKeySequence) {
     Contexts c;
     newui::Action action("plain");
     action.addBinding({c.global, newui::vkF1, newui::kmCtrl});
-    EXPECT_FALSE(newui::ActionMatcher::startsChord({&action}, kKey, newui::kmCtrl, c.tree, {}));
+    EXPECT_FALSE(newui::ActionMatcher::startsSequence({&action}, kKey, newui::kmCtrl, c.tree, {}));
     EXPECT_EQ(newui::ActionMatcher::find({&action}, kKey, newui::kmCtrl, c.tree, {}), &action);
 }
 

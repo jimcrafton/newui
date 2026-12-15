@@ -7,12 +7,19 @@
 
 #include <blend2d/blend2d.h>
 
+#include <newui/delegate.h>
+
 namespace newui {
 
     // Defined in font.h; only used here as a return type, so a forward
     // declaration is enough and avoids a font.h <-> fontmanager.h include
     // cycle (font.h includes this header to reach FontManager::instance()).
     class Font;
+
+    // How big a control and its text are (AppKit's NSControl.ControlSize): Regular for dialogs, Small and Mini for dense tool panels.
+    // Set on any View; Inherit (the default) takes the nearest ancestor's, and a tree with none set is Regular. See
+    // View::effectiveControlSize() and FontManager::uiFont().
+    enum class ControlSize { Inherit, Regular, Small, Mini };
 
     // One system font: its display name (as registered) and the file it
     // loads from. See FontManager::listFonts().
@@ -102,6 +109,32 @@ namespace newui {
         // Studio's default), Consolas, Lucida Console and Courier New.
         static Font monospaceFont(float size = 14.0f);
 
+        // The application's text size setting, a factor on the system's message font (1 by default, clamped to 0.5..3).
+        // Changing it fires onUiFontChanged, which every RootView answers by re-measuring and repainting its views.
+        static float uiScale();
+        static void setUiScale(float scale);
+
+        // The pixel size of UI text at a control size: the system message font times uiScale() for Regular, 11/12 of it
+        // for Small and 10/12 for Mini (12 / 11 / 10 px at 100%), rounded to whole pixels and never below kMinimumUiTextSize.
+        // Inherit counts as Regular.
+        static float uiFontSize(ControlSize size);
+        static constexpr float kMinimumUiTextSize = 9.0f;
+
+        // The system message font at uiFontSize(size): what a control draws with when its style sets no font of its own.
+        static Font uiFont(ControlSize size = ControlSize::Regular, bool bold = false);
+        // uiFont(size).controlHeight(size), kept until the UI font or uiScale() changes: what a list or tree row is high when its
+        // controller sets no height (asked once per row, so it is not measured each time). Inherit counts as Regular.
+        static float uiControlHeight(ControlSize size);
+
+        // An automatic font (Font::isAutomatic()) made real at a control size: the UI font, its size the automatic font's size read
+        // against kUiReferenceSize (Regular at 100%), so an automatic 14 is 14/12 of the size's text - how a heading scales with
+        // the control size and uiScale(). Keeps bold, italic, underline and strike-through.
+        static constexpr float kUiReferenceSize = 12.0f;
+        static Font resolveAutomatic(const Font& automatic, ControlSize size);
+
+        // Reads the system message font again (Frame calls it on WM_SETTINGCHANGE) and fires onUiFontChanged if it changed.
+        static void refreshSystemUiFont();
+
         // The process-wide FontManager singleton.
         static FontManager& instance();
 
@@ -116,6 +149,11 @@ namespace newui {
         // nullptr, without caching anything, if name can't be resolved to
         // a loadable font (see createFont()).
         BLFont* getFont(const std::string& name, float size);
+
+        typedef Delegate<FontManager> UiFontChangedDelegate;
+        // Fired by setUiScale(), and by notifyUiFontChanged() when the system's UI font itself changed.
+        UiFontChangedDelegate onUiFontChanged;
+        void notifyUiFontChanged() { onUiFontChanged(*this); }
 
     private:
         FontManager() = default;

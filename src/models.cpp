@@ -190,6 +190,24 @@ namespace newui {
         return ok;
     }
 
+    bool Document::saveCopy(const std::string& path) {
+        if (path.empty()) {
+            return false;
+        }
+        return writeToFile(path);
+    }
+
+    bool Document::recover(const std::string& copyPath, const std::string& asPath) {
+        loading_ = true;
+        const bool ok = readFromFile(copyPath);
+        loading_ = false;
+        if (ok) {
+            filePath_ = asPath;
+            setModifiedFlag(true);
+        }
+        return ok;
+    }
+
     void Document::reset() {
         filePath_.clear();
         setModifiedFlag(false);

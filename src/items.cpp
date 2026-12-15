@@ -30,12 +30,13 @@ namespace newui {
         // text left-aligned, vertically centered in rect, same BLFont/
         // glyph-buffer/fill_utf8_text idiom LabelStyle::paint() already
         // uses (viewstyle.h) for a Control's own label text.
-        void paintItemText(BLContext& ctx, const Rect& rect, const std::string& text, BLRgba32 color) {
+        // In the UI font at the control size of the list, tree or table the item paints for (Controller::ownerControlSize()).
+        void paintItemText(BLContext& ctx, const Rect& rect, const std::string& text, BLRgba32 color, ControlSize size) {
             if (text.empty() || rect.size().width <= 0.0f || rect.size().height <= 0.0f) {
                 return;
             }
 
-            Font font = FontManager::getSystemFont(SystemUIFont::Message);
+            Font font = FontManager::uiFont(size);
             BLFont* blFont = font.blFont();
             if (blFont == nullptr || !blFont->is_valid()) {
                 return;
@@ -162,7 +163,7 @@ namespace newui {
 
         Model* model = controller.model();
         std::any value = model != nullptr ? model->value(index) : std::any();
-        paintItemText(ctx, textRect, valueToString(value), itemTextColor(*this));
+        paintItemText(ctx, textRect, valueToString(value), itemTextColor(*this), controller.ownerControlSize());
     }
 
     void TreeItem::paint(BLContext& ctx, const Rect& rect, const std::vector<std::size_t>& path, TreeController& controller) {
@@ -186,7 +187,7 @@ namespace newui {
             clientBounds().size().width - float(textLeft - clientBounds().left()), clientBounds().size().height);
 
         std::any value = model != nullptr ? model->value(path) : std::any();
-        paintItemText(ctx, textRect, valueToString(value), itemTextColor(*this));
+        paintItemText(ctx, textRect, valueToString(value), itemTextColor(*this), controller.ownerControlSize());
     }
 
     void TableItem::paint(BLContext& ctx, const Rect& rect, std::size_t row, std::size_t col, TableController& controller) {
@@ -200,7 +201,7 @@ namespace newui {
 
         Model* model = controller.model();
         std::any value = model != nullptr ? model->value(std::make_pair(row, col)) : std::any();
-        paintItemText(ctx, textRect, valueToString(value), itemTextColor(*this));
+        paintItemText(ctx, textRect, valueToString(value), itemTextColor(*this), controller.ownerControlSize());
     }
 
 }

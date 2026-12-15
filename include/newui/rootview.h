@@ -429,6 +429,26 @@ namespace newui {
             return overlay_.get();
         }
 
+        // The raised views of this tree (View::isRaised()), in paint order: the last is on top. A view is
+        // added when it is raised while attached, or attached while raised; after the raised views it is
+        // inside of, before those inside it.
+        //@reflect ignore=true
+        const std::vector<SubView*>& raisedViews() const {
+            return raisedViews_;
+        }
+
+        // Whether `view` (a raised view of this tree) shows: it and every ancestor up to this are visible.
+        bool showsRaised(const SubView& view) const;
+
+        // Marks dirty where the raised views inside `ancestor` (not ancestor itself) are drawn. What moves,
+        // hides or scrolls an ancestor calls it before and after, since those views lie outside the
+        // ancestor's own redraw.
+        void redrawRaisedWithin(const View& ancestor);
+
+        // The view under pt (this RootView's local space), the raised views first, topmost first, then the
+        // tree (hitTestChildren()); nullptr when it is over no child. outLocalPt is pt in the hit view's space.
+        SubView* hitTest(const Point& pt, Point& outLocalPt) const;
+
         // Fresh, guaranteed-unique-within-this-tree default name for view -
         // lowercase-first-letter reflected class name plus the smallest
         // positive integer nameManager() hasn't already handed out to
@@ -616,6 +636,9 @@ namespace newui {
         void subscribeToThemeChanges();
         SyncReturn handleThemeChanged(UIColorManager& sender);
         Connection themeConnection_;
+        // FontManager::onUiFontChanged -> refreshUiFonts(), subscribed and removed with the theme connection.
+        SyncReturn handleUiFontChanged(FontManager& sender);
+        Connection uiFontConnection_;
 
         void resizeImageBuffer(int width, int height);
 
@@ -667,6 +690,12 @@ namespace newui {
         Point activeDragLocalPt_;
 
         std::unique_ptr<Overlay> overlay_;
+
+        // Backs raisedViews(); kept by View::setRaised() and View::propagateRootView().
+        std::vector<SubView*> raisedViews_;
+        void registerRaised(SubView* view);
+        void unregisterRaised(SubView* view);
+        friend class View;
 
         // Backs nameManager()/generateDefaultName() - see their own doc
         // comments above.

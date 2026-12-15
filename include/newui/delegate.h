@@ -479,6 +479,9 @@ public:
 		syncCall(sender, args...);
 	}
 
+    // Calls the listeners in order until one returns Handled, and returns that result (Ignored when none did). A query Delegate
+    // passes its answer as its last parameter, a reference the caller fills with the fallback first. Never postCall a query: the
+    // reference would be gone by the time it runs.
     SyncReturn syncCallFirst(SenderRefT sender, Args... args) const {
         std::shared_ptr<const SlotList> snapshot = std::atomic_load(&state_->slots);
         for (const Slot& slot : *snapshot) {

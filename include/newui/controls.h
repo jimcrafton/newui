@@ -1642,8 +1642,12 @@ namespace newui {
         text::TextInputTraits& inputTraits() { return traits_; }
         const text::TextInputTraits& inputTraits() const { return traits_; }
 
+        // As ViewStyle::font(): an automatic font (the default) is the UI font at the control's size; lay out and draw with
+        // resolvedFont().
         const Font& font() const { return font_; }
         void setFont(const Font& font) { font_ = font; control_.style().markDirty(); }
+        //@reflect ignore=true
+        const Font& resolvedFont() const;
 
         const Color& textColor() const { return textColor_; }
         void setTextColor(const Color& color) { textColor_ = color; textColorFromRole_ = false; textRole_.clear(); control_.style().markDirty(); }
@@ -2053,6 +2057,7 @@ namespace newui {
 
 
         Font font_;
+        mutable Font uiFont_;   // resolvedFont() of an automatic font_
         Color textColor_;
         std::string textRole_;
         bool textColorFromRole_ = true;   // false once setTextColor() gave it a color of its own
@@ -2174,6 +2179,8 @@ namespace newui {
 
         const Font& font() const { return controller_->font(); }
         void setFont(const Font& font) { controller_->setFont(font); }
+        //@reflect ignore=true
+        const Font& resolvedFont() const { return controller_->resolvedFont(); }
 
         const Color& textColor() const { return controller_->textColor(); }
         void setTextColor(const Color& color) { controller_->setTextColor(color); }
@@ -2317,6 +2324,10 @@ namespace newui {
         // own doc comment (controls.cpp) gives for the same firing on a
         // text change.
         void setFont(const Font& font) { controller_->setFont(font); onContentSizeChanged(*this); }
+        //@reflect ignore=true
+        const Font& resolvedFont() const { return controller_->resolvedFont(); }
+        // An automatic font follows the control size and the UI scale: the wrapped height changes as setFont()'s does.
+        void uiFontChanged() override { Control::uiFontChanged(); onContentSizeChanged(*this); }
 
         // See TextController::showsWhitespace().
         bool showsWhitespace() const { return controller_->showsWhitespace(); }
@@ -2595,9 +2606,14 @@ namespace newui {
         // this class; these two exist purely so the common "one uniform
         // row height" case doesn't need to reach through controller()
         // itself. setRowHeight() fires onContentSizeChanged/repaints,
-        // same as setModel().
+        // same as setModel(). rowHeight() is the height as set (0, the
+        // default, is automatic and follows the control size);
+        // resolvedRowHeight() is the height rows are laid out at.
         float rowHeight() const { return controller_->defaultItemHeight(); }
         void setRowHeight(float height);
+        //@reflect ignore=true
+        float resolvedRowHeight() const { return controller_->resolvedItemHeight(); }
+        void uiFontChanged() override;
 
         // Multi-selection: selectedIndices() is the real source of truth
         // (a set, not just one index) - handleMouseDown() (controls.cpp)
@@ -2649,6 +2665,19 @@ namespace newui {
         typedef Delegate<ListView> SelectionChangedDelegate;
         SelectionChangedDelegate onSelectionChanged;
 
+        // Row dragging, off by default. With it on, a plain press on a row followed by a move of more than kRowDragThreshold pixels drags
+        // that row: a line marks the gap it would go to, and releasing over another gap fires onRowMoved(from, to), `to` being the row's
+        // index once moved. The view moves nothing itself (the listener changes the model); the moved row becomes the selection.
+        bool rowDragEnabled() const { return rowDragEnabled_; }
+        void setRowDragEnabled(bool value);
+        // While a row is dragged: the gap it would land in (0 above the first row, itemCount() below the last).
+        //@reflect ignore=true
+        std::optional<std::size_t> rowDropGap() const { return dropGap_; }
+        static constexpr float kRowDragThreshold = 4.0f;
+
+        typedef Delegate<ListView, std::size_t, std::size_t> RowMovedDelegate;
+        RowMovedDelegate onRowMoved;
+
         // Draws into getClientBounds(), translated further by
         // -scrollOffsetY_ (same two-step TextControl::paint() already
         // does) - for each row currently within the viewport (found via
@@ -2674,6 +2703,10 @@ namespace newui {
         // !hoverHighlightEnabled(), so nothing to undo when it's turned
         // back on mid-hover.
         SyncReturn handleMouseMove(View& sender, const Point& pt, std::uint32_t btnMask, std::uint32_t keyMask);
+        // Ends a row drag (rowDragEnabled()): fires onRowMoved when the row lands in another gap.
+        SyncReturn handleMouseUp(View& sender, const Point& pt, std::uint32_t btnMask, std::uint32_t keyMask);
+        // The gap (0..itemCount()) nearest a point in the view: above a row's middle is the gap before it.
+        std::size_t gapAt(const Point& pt) const;
         // Up/Down/Home/End move/extend/preview selection the same way
         // handleMouseDown()'s own Shift/Ctrl handling does, just relative
         // to whichever row is "current" (keyboardHighlightedIndex_ if a
@@ -2755,6 +2788,11 @@ namespace newui {
         std::optional<std::size_t> hoveredIndex_;
         std::optional<std::size_t> keyboardHighlightedIndex_;
 
+        bool rowDragEnabled_ = false;
+        std::optional<std::size_t> dragRow_;   // the row a plain press landed on, while the button is down
+        float pressY_ = 0.0f;
+        std::optional<std::size_t> dropGap_;   // set once the press moved past kRowDragThreshold
+
         // What paint() last fired onRequestScrollIntoView() for - a real,
         // confirmed live bug otherwise: paint() used to fire it every
         // single call whenever selectedIndex()/keyboardHighlightedIndex_
@@ -2832,8 +2870,12 @@ namespace newui {
         std::optional<std::size_t> keyboardHighlightedIndex() const { return keyboardHighlightedIndex_; }
         void setKeyboardHighlightedIndex(std::optional<std::size_t> index);
 
+        // As ListView: the height as set (0 automatic), and the one rows are laid out at.
         float rowHeight() const { return controller_->defaultItemHeight(); }
         void setRowHeight(float height);
+        //@reflect ignore=true
+        float resolvedRowHeight() const { return controller_->resolvedItemHeight(); }
+        void uiFontChanged() override;
 
         // Multi-selection over tree paths - same shape as ListView's own
         // selectedIndices()/isSelected()/selectedIndex()/setSelectedIndex()/
@@ -2858,6 +2900,15 @@ namespace newui {
 
         typedef Delegate<TreeView> SelectionChangedDelegate;
         SelectionChangedDelegate onSelectionChanged;
+
+        // A query, asked on a mouse press over a row (not over its expand
+        // glyph) before the press changes the selection: the path, the
+        // press relative to the row's top-left (rectForPath()), the key
+        // mask, and `claimed`, false on entry. A listener that sets it to
+        // true takes the press (a button drawn in the row, such as an eye
+        // or a lock) and the selection stays as it is.
+        typedef Delegate<TreeView, const std::vector<std::size_t>&, const Point&, std::uint32_t, bool&> RowPressedDelegate;
+        RowPressedDelegate onRowPressed;
 
         // Same overall shape as ListView::paint() - visible rows found
         // via controller_->indexAt()/itemOffset()/itemHeight(), each
@@ -3015,6 +3066,9 @@ namespace newui {
 
         // Same contract as ListView::setModel().
         void setModel(TableModel* model);
+
+        // Automatic row and header heights follow the control size: the content size changes with it.
+        void uiFontChanged() override;
 
         // Selection is transient UI state, not document data - none of these is a reflected
         // property (activeRow()/activeColumn() would also throw with no active cell, which a

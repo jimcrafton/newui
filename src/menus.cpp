@@ -7,6 +7,7 @@
 #include "newui/fontmanager.h"
 #include "newui/font.h"
 #include "newui/uicolormanager.h"
+#include "newui/uiinputmanager.h"
 #include "newui/graphics.h"
 
 #include <algorithm>
@@ -269,7 +270,7 @@ bool MenuItem::setParent(MenuItem* newParent) {
 void MenuItem::setAction(Action* action) {
     action_ = action;
     if (action != nullptr) {
-        Application::instance().runLoop().registerAction(action);
+        UIInputManager::instance().registerAction(action);
     }
 }
 

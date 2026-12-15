@@ -98,9 +98,23 @@ namespace newui {
             return blFont_;
         }
 
+        // A font with no name is not a face: it stands for "the UI font" at the control's size, which is what a control's style
+        // starts with. Its size is relative to 12 (FontManager::resolveAutomatic()): 12 is the size's own text, 16 a third larger.
+        // ViewStyle::resolvedFont() turns it into a real font.
+        bool isAutomatic() const { return name_.empty(); }
+
         // Vertical space around the text of a button, a field or a list row: every control's height is this font's line plus it on both
-        // sides, so heights follow the font and the controls of one font are all the same size.
+        // sides, so heights follow the font and the controls of one font are all the same size. Small and Mini controls are tighter.
         static constexpr float kControlPadding = 4.0f;
+        static float controlPadding(ControlSize size) {
+            if (size == ControlSize::Small) {
+                return 3.0f;
+            }
+            if (size == ControlSize::Mini) {
+                return 2.0f;
+            }
+            return kControlPadding;
+        }
 
         // ascent + descent of the resolved font, rounded up to whole pixels; 0 if the font does not resolve.
         float lineHeight() const {
@@ -112,9 +126,9 @@ namespace newui {
             return float(std::ceil(fm.ascent + fm.descent));
         }
 
-        // The height of a button, a text field or a list row set in this font.
-        float controlHeight() const {
-            return lineHeight() + 2.0f * kControlPadding;
+        // The height of a button, a text field or a list row of this size set in this font.
+        float controlHeight(ControlSize size = ControlSize::Regular) const {
+            return lineHeight() + 2.0f * controlPadding(size);
         }
 
         // Shapes text against blFont() (BLGlyphBuffer::set_utf8_text() +

@@ -7,6 +7,7 @@
 #include "newui/runloop.h"
 #include "newui/segmentedcontrol.h"
 #include "newui/subview.h"
+#include "newui/uiinputmanager.h"
 #include "newui/utils.h"
 
 #include <json5/json5.hpp>
@@ -40,6 +41,7 @@
 //   {"cmd":"segment","name":"modes","index":1}   -> count, selected, label, x/y/w/h of that segment (a SegmentedControl)
 //   {"cmd":"screenshot","name":"root","path":"C:\\x.bmp"}  -> {"ok":true,"path":".."}  (name = a RootView)
 //   {"cmd":"idle"}                                -> replies once the loop has nothing pending
+//   {"cmd":"pointer"}                             -> hidden (UIInputManager::hidePointer is in force), x, y (screen pixels)
 // Failure: {"id":..,"ok":false,"error":".."}. "id" is echoed when given.
 
 namespace newui {
@@ -565,9 +567,11 @@ std::string runOnLoop(RunLoop& loop, const std::string& line) {
     auto promise = std::make_shared<std::promise<std::string>>();
     std::future<std::string> future = promise->get_future();
     Request request(line);
-    if (request.valid && request.text("cmd") == "popupMenu") {
+    if (request.valid && (request.text("cmd") == "popupMenu" || request.text("cmd") == "hello")) {
         // A native menu runs its own modal loop on the UI thread, which never picks up posted work, so this one
-        // is answered right here (a sent message to the menu window is still dispatched by that loop).
+        // is answered right here (a sent message to the menu window is still dispatched by that loop). "hello"
+        // reads nothing of the app, so it is answered here too: an app that asks a question at start (a native
+        // message box, whose loop runs no idle work either) can still be connected to while the question is up.
         return Automation::handle(line);
     }
     // Idle tasks, not post(): a modal loop (a Dialog's) runs idle work but drops posted thread messages, so a
@@ -628,6 +632,12 @@ std::string Automation::handle(const std::string& requestJson) {
     }
     if (cmd == "idle") {
         return reply(request, true, "");
+    }
+    if (cmd == "pointer") {
+        const UIInputManager& input = UIInputManager::instance();
+        const Point at = input.pointerScreenPosition();
+        return reply(request, true, std::string("\"hidden\":") + (input.pointerHidden() ? "true" : "false") + ",\"x\":" + number(at.x) +
+                                        ",\"y\":" + number(at.y));
     }
     return failure(request, "unknown command '" + cmd + "'");
 }

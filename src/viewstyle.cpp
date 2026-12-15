@@ -437,6 +437,20 @@ namespace newui {
 		return result;
 	}
 
+	const Font& ViewStyle::resolvedFont() const {
+		if (!font_.isAutomatic()) {
+			return font_;
+		}
+		const Font ui = FontManager::resolveAutomatic(font_, view_ != nullptr ? view_->effectiveControlSize() : ControlSize::Regular);
+		uiFont_.setName(ui.name());
+		uiFont_.setSize(ui.size());
+		uiFont_.setBold(ui.bold());
+		uiFont_.setItalic(ui.italic());
+		uiFont_.setUnderlined(ui.underlined());
+		uiFont_.setStrikeThrough(ui.strikeThrough());
+		return uiFont_;
+	}
+
 	void ViewStyle::markDirty()
 	{
 		// view_->rootView() is null for any View not yet attached to a
@@ -917,7 +931,7 @@ namespace newui {
 			return;
 		}
 
-		BLFont* blFont = font().blFont();
+		BLFont* blFont = resolvedFont().blFont();
 		if (blFont == nullptr || !blFont->is_valid()) {
 			throw std::runtime_error("LabelStyle::paint: font not resolved to a valid BLFont");
 		}
@@ -980,7 +994,7 @@ namespace newui {
 			y += lineHeight;
 		}
 
-		if (font().underlined()) {
+		if (resolvedFont().underlined()) {
 			// Same fill_style/alpha already set above for the text
 			// itself - the underline is meant to look like part of the
 			// same stroke of "color", not a separate element. Positioned/

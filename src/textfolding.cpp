@@ -68,17 +68,18 @@ namespace newui {
             foldsChanged();
         }
     }
-/*
+
     void TextFoldingController::setGutterMarks(std::vector<GutterMark> marks) {
         marks_ = std::move(marks);
-        owner().style().markDirty();
+        control().style().markDirty();
     }
-    */
+
     TextFoldingController::GutterColumns TextFoldingController::gutterColumns() const {
         const std::size_t digits = digitCount(textLineCount_) < 2 ? 2 : digitCount(textLineCount_);
         GutterColumns columns;
-        columns.numbersRight = control().getClientBounds().left() + kGutterPad
-            + static_cast<float>(digits) * font().measureText("0").width;
+        columns.markLeft = control().getClientBounds().left();
+        columns.numbersRight = control().getClientBounds().left() + (markColumnVisible_ ? kMarkColumnWidth : 0.0f) + kGutterPad
+            + static_cast<float>(digits) * resolvedFont().measureText("0").width;
         columns.markerLeft = columns.numbersRight + kNumbersGap;
         return columns;
     }
@@ -161,13 +162,13 @@ namespace newui {
 
     void TextFoldingController::drawGutter(BLContext& ctx) const {
         const Rect client = control().getClientBounds();
-        BLFont* blFont = font().blFont();
+        BLFont* blFont = resolvedFont().blFont();
         if (!gutterVisible_ || blFont == nullptr || client.width() <= 0.0f || client.height() <= 0.0f) {
             return;
         }
         const text::TextLayoutEngine& engine = layoutEngine();
         const GutterColumns columns = gutterColumns();
-        const float descent = font().measureText("0").descent;
+        const float descent = resolvedFont().measureText("0").descent;
         const BLRgba32 color = UIColorManager::colorFor(UIColorRole::DisabledText).toBLRgba32();
 
         ctx.save();
@@ -201,7 +202,7 @@ namespace newui {
             }
             const float baseline = top + engine.lineBaseline(line);
             const std::string number = std::to_string(engine.lineNumber(line) + 1);
-            ctx.fill_utf8_text(pixelSnappedText(ctx, BLPoint(columns.numbersRight - font().measureText(number).width, baseline)),
+            ctx.fill_utf8_text(pixelSnappedText(ctx, BLPoint(columns.numbersRight - resolvedFont().measureText(number).width, baseline)),
                 *blFont, number.c_str(), number.size());
 
             if (markColumnVisible_) {
@@ -472,13 +473,13 @@ namespace newui {
         return folding != nullptr ? folding->gutterMarks() : none;
     }
 
-    /*
+    
     void TextFoldingControl::setGutterMarks(std::vector<GutterMark> marks) {
         if (TextFoldingController* folding = foldingController()) {
             folding->setGutterMarks(std::move(marks));
         }
     }
-    */
+
 
     void TextFoldingControl::paint(BLContext& ctx) {
         TextControl::paint(ctx);

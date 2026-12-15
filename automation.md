@@ -31,7 +31,7 @@ framework itself, and a toolkit without them cannot be tested this way.
 | **Native popup menus answered off the UI thread** (`popupMenu`) | The items of an open menu while its modal loop is running, so a driver can choose them. |
 | **The run loop** (`idle`) | "The UI has nothing pending": the driver waits on this instead of sleeping after every input. |
 | **Framework-side rendering** (`RootView` painted by Blend2D into a bitmap, `screenshot`) | A picture of exactly what the app draws, which cannot be covered by another window. |
-| **The framework's own input path** (Win32 messages through `RootView`, key state read with `GetKeyState` in `src/utils.cpp`) | Real `SendInput` events reach the app like a person's would, including Ctrl/Shift chords injected in one batch. |
+| **The framework's own input path** (Win32 messages through `RootView`, key state read with `GetKeyState` in `src/utils.cpp`) | Real `SendInput` events reach the app like a person's would, including Ctrl/Shift key combinations injected in one batch. |
 
 A command the server does not have (see "Adding a command to the server") is a change to newui, not to the driver. A
 custom control shows up only through what it reflects, so give it reflected properties or a command.
@@ -122,7 +122,7 @@ request's `"id"` (a number) is echoed back when given. A failure is
 
 | Request | Reply fields |
 |---------|--------------|
-| `{"cmd":"hello"}` | `protocol` |
+| `{"cmd":"hello"}` | `protocol`. Answered off the UI thread, so it answers even while a modal question the app asks at start is up |
 | `{"cmd":"scrollInfo","name":"explorerScroll"}` | For a `ScrollView`: per bar (prefix `v` or `h`) `Value`, `Min`, `Max`, `Page`, `Visible`, and the thumb's screen rect `x`, `y`, `w`, `h` (e.g. `vValue`, `vx`). Lets a test aim a scrollbar drag and check the position |
 | `{"cmd":"menuBar","name":"testharnessMenuBar"}` | For a `MenuBar`: `menus`, each top-level button as `{"text","x","y","w","h"}` (screen pixels) |
 | `{"cmd":"popupMenu"}` | The native popup menu open right now (a menu bar dropdown or context menu): `items`, each `{"text","separator","enabled","checked","hasSubmenu","x","y","w","h"}`; text has the `&` and shortcut removed. Native menus run their own modal loop, so `idle` does not answer while one is open; poll this instead. Error `no menu is open` otherwise |
@@ -136,6 +136,7 @@ request's `"id"` (a number) is echoed back when given. A failure is
 | `{"cmd":"getText","name":"editor"}` | `text` (only for `TextControl`; other views report an error) |
 | `{"cmd":"screenshot","name":"mainRoot","path":"C:\\\\shot.bmp"}` | `path`. `name` must be a RootView. Written with Blend2D; use `.bmp` (PNG not verified) |
 | `{"cmd":"idle"}` | replies once the run loop has nothing pending: use it instead of sleeping after sending input |
+| `{"cmd":"pointer"}` | `hidden` (the app keeps the pointer hidden through `UIInputManager::hidePointer`), `x`, `y` (where it is, screen pixels). Ask this rather than Windows' `GetCursorInfo`, which also reports the pointer hidden while a person types |
 
 Every request runs on the app's UI thread, so it never races the views.
 
@@ -508,7 +509,7 @@ int main(int argc, char** argv) {
 `tools/guitest/newui_guitest/app.py` is the full version of the sample: an `App` class with typed wrappers for every query
 command, tree rows, scrollbars, segments, native menus (`open_menu` / `choose_menu` / `close_menu`), native file dialogs,
 `drag`, `wheel`, `key`, `reveal`, `screenshot` (with a BMP reader), the user-input guard and the covered-point check.
-`tools/guitest/tests/test_pure.py` tests the parts that need no desktop (key chords, the BMP reader, the Win32 struct
+`tools/guitest/tests/test_pure.py` tests the parts that need no desktop (key combinations, the BMP reader, the Win32 struct
 layouts). `demos/sketch/tests/gui/test_sketch_gui.py` shows it used on a real app (16 tests, `unittest`, one app per test).
 The driver is also described in the skill that ships with it (see the next section).
 
@@ -574,8 +575,8 @@ only its reflected properties. Name the views and add reflected properties (or a
   part clipped away. A click on the clipped edge, or below the parent's visible area, silently does nothing (or hits the
   neighbour). Scroll the parent until the control is fully inside its visible rectangle (`scrollInfo` / the mouse wheel)
   before clicking. A toggle button that is half-clipped looks "dead".
-- **Modifier keys and injected chords.** newui reads Ctrl/Shift/Alt for a key event with `GetKeyState` (the state as of
-  that message). An older version used `GetAsyncKeyState` (the live state), which made a chord sent in one batch (Ctrl down, Z
+- **Modifier keys and injected key combinations.** newui reads Ctrl/Shift/Alt for a key event with `GetKeyState` (the state as of
+  that message). An older version used `GetAsyncKeyState` (the live state), which made a key combination sent in one batch (Ctrl down, Z
   down/up, Ctrl up) arrive as a bare Z, because Ctrl was already released when the message was handled. A driver written
   against a framework that still has that bug has to hold modifiers for a few milliseconds.
 - **Focus decides who gets the keys.** After typing into a text box, Ctrl+Z belongs to the box, not to the canvas or the
@@ -608,8 +609,9 @@ only its reflected properties. Name the views and add reflected properties (or a
 Commands are an `if (cmd == "...")` chain in `Automation::handle()` (`src/automation.cpp`); there is no plugin
 registration. Write a `fooReply(const Request&)`, add the branch, document it in the table above and in the header
 comment at the top of `automation.cpp`, add a headless case in `unittests/test_automation.cpp`, then a typed wrapper in the driver.
-Replies run on the app's UI thread. The one exception, `popupMenu`, is answered off it so it works while a native
-menu's modal loop is running.
+Replies run on the app's UI thread. The exceptions, `popupMenu` and `hello`, are answered off it: `popupMenu` so it works
+while a native menu's modal loop is running, `hello` (which reads nothing of the app) so a driver can connect while a native
+message box shown at start is up.
 
 ## Teaching Claude Code to use it (a skill)
 

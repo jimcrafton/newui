@@ -416,9 +416,11 @@ TEST(GroupBox, DefaultConstructedHasAResolvableFontForItsOwnCaption) {
     // caption never appeared at all despite text()/textColor_ both being
     // set correctly. Caught live via a temporary debug print, not by any
     // existing test - this one exists so it can't regress silently again.
+    // The style's own font is automatic now; paint() draws in resolvedFont().
     auto* box = new GroupBox();
 
-    BLFont* blFont = box->style().font().blFont();
+    EXPECT_TRUE(box->style().font().isAutomatic());
+    BLFont* blFont = box->style().resolvedFont().blFont();
     ASSERT_NE(blFont, nullptr);
     EXPECT_TRUE(blFont->is_valid());
 
@@ -2454,7 +2456,7 @@ TEST(ListView, ContentSizeIsItemCountTimesRowHeight) {
 
     Size reported = listView->contentSize();
 
-    EXPECT_FLOAT_EQ(reported.height, float(model.rows.size()) * listView->rowHeight());
+    EXPECT_FLOAT_EQ(reported.height, float(model.rows.size()) * listView->resolvedRowHeight());
 
     listView->destroy();
     delete listView;
@@ -2544,7 +2546,7 @@ TEST(ListView, MouseDownSelectsTheRowUnderThePoint) {
     // Midway through row 1 (0-based), relative to wherever this
     // ListView's own client bounds actually start - not assumed to be
     // exactly (0,0), since its ThemedEditStyle chrome may inset a border.
-    float clickY = listView->getClientBounds().top() + 1.5f * listView->rowHeight();
+    float clickY = listView->getClientBounds().top() + 1.5f * listView->resolvedRowHeight();
     listView->onMouseDown(*listView, Point(10.0f, clickY), 0, 0);
 
     ASSERT_TRUE(listView->selectedIndex().has_value());
@@ -2563,7 +2565,7 @@ TEST(ListView, MouseDownPastTheLastRowDoesNotSelectAnything) {
     model.rows = { "a", "b" };
     listView->setModel(&model);
 
-    float clickY = listView->getClientBounds().top() + 10.0f * listView->rowHeight();
+    float clickY = listView->getClientBounds().top() + 10.0f * listView->resolvedRowHeight();
     listView->onMouseDown(*listView, Point(10.0f, clickY), 0, 0);
 
     EXPECT_FALSE(listView->selectedIndex().has_value());
@@ -2582,11 +2584,142 @@ TEST(ListView, MouseDownPastTheLastRowDoesNotSelectAnything) {
 namespace {
 
 void ClickRow(ListView* listView, std::size_t index, std::uint32_t keyMask) {
-    float clickY = listView->getClientBounds().top() + (float(index) + 0.5f) * listView->rowHeight();
+    float clickY = listView->getClientBounds().top() + (float(index) + 0.5f) * listView->resolvedRowHeight();
     listView->onMouseDown(*listView, Point(10.0f, clickY), 0, keyMask);
 }
 
+float RowY(ListView* listView, float rows) {
+    return listView->getClientBounds().top() + rows * listView->resolvedRowHeight();
+}
+
 }  // namespace
+
+// ---------------------------------------------------------------------
+// ListView - row dragging (setRowDragEnabled): a press, a move past the
+// threshold and a release over another gap fire onRowMoved; the view
+// moves nothing itself.
+// ---------------------------------------------------------------------
+
+TEST(ListView, RowDragIsOffByDefaultAndAPressAndMoveThenOnlySelect) {
+    auto* listView = new ListView();
+    listView->setBounds(Rect(0, 0, 100, 200));
+    auto& model = *new StubRowModel();
+    model.rows = { "a", "b", "c", "d" };
+    listView->setModel(&model);
+    int moved = 0;
+    listView->onRowMoved.add([&](ListView&, std::size_t, std::size_t) {
+        ++moved;
+        return SyncReturn::Handled;
+        });
+
+    EXPECT_FALSE(listView->rowDragEnabled());
+    listView->onMouseDown(*listView, Point(10.0f, RowY(listView, 0.5f)), 1, 0);
+    listView->onMouseMove(*listView, Point(10.0f, RowY(listView, 3.5f)), 1, 0);
+    EXPECT_FALSE(listView->rowDropGap().has_value());
+    listView->onMouseUp(*listView, Point(10.0f, RowY(listView, 3.5f)), 0, 0);
+    EXPECT_EQ(moved, 0);
+    EXPECT_EQ(*listView->selectedIndex(), 0u);
+
+    listView->destroy();
+    delete listView;
+}
+
+TEST(ListView, DraggingARowDownOrUpFiresOnRowMovedWithItsNewIndex) {
+    auto* listView = new ListView();
+    listView->setBounds(Rect(0, 0, 100, 200));
+    auto& model = *new StubRowModel();
+    model.rows = { "a", "b", "c", "d" };
+    listView->setModel(&model);
+    listView->setRowDragEnabled(true);
+    std::vector<std::pair<std::size_t, std::size_t>> moves;
+    listView->onRowMoved.add([&](ListView&, std::size_t from, std::size_t to) {
+        moves.emplace_back(from, to);
+        return SyncReturn::Handled;
+        });
+
+    // Row 0 dropped in the lower half of row 2: the gap after row 2, so it becomes row 2.
+    listView->onMouseDown(*listView, Point(10.0f, RowY(listView, 0.5f)), 1, 0);
+    listView->onMouseMove(*listView, Point(10.0f, RowY(listView, 2.8f)), 1, 0);
+    ASSERT_TRUE(listView->rowDropGap().has_value());
+    EXPECT_EQ(*listView->rowDropGap(), 3u);
+    listView->onMouseUp(*listView, Point(10.0f, RowY(listView, 2.8f)), 0, 0);
+    ASSERT_EQ(moves.size(), 1u);
+    EXPECT_EQ(moves[0], std::make_pair(std::size_t(0), std::size_t(2)));
+    EXPECT_EQ(*listView->selectedIndex(), 2u);
+    EXPECT_FALSE(listView->rowDropGap().has_value());
+
+    // Row 3 dropped above the first row.
+    listView->onMouseDown(*listView, Point(10.0f, RowY(listView, 3.5f)), 1, 0);
+    listView->onMouseMove(*listView, Point(10.0f, RowY(listView, 0.1f)), 1, 0);
+    EXPECT_EQ(*listView->rowDropGap(), 0u);
+    listView->onMouseUp(*listView, Point(10.0f, RowY(listView, 0.1f)), 0, 0);
+    ASSERT_EQ(moves.size(), 2u);
+    EXPECT_EQ(moves[1], std::make_pair(std::size_t(3), std::size_t(0)));
+
+    // Below the last row is the gap at the end.
+    listView->onMouseDown(*listView, Point(10.0f, RowY(listView, 1.5f)), 1, 0);
+    listView->onMouseMove(*listView, Point(10.0f, RowY(listView, 7.0f)), 1, 0);
+    EXPECT_EQ(*listView->rowDropGap(), 4u);
+    listView->onMouseUp(*listView, Point(10.0f, RowY(listView, 7.0f)), 0, 0);
+    ASSERT_EQ(moves.size(), 3u);
+    EXPECT_EQ(moves[2], std::make_pair(std::size_t(1), std::size_t(3)));
+
+    listView->destroy();
+    delete listView;
+}
+
+TEST(ListView, ARowDroppedNextToItselfOrMovedLessThanTheThresholdIsNotMoved) {
+    auto* listView = new ListView();
+    listView->setBounds(Rect(0, 0, 100, 200));
+    auto& model = *new StubRowModel();
+    model.rows = { "a", "b", "c" };
+    listView->setModel(&model);
+    listView->setRowDragEnabled(true);
+    int moved = 0;
+    listView->onRowMoved.add([&](ListView&, std::size_t, std::size_t) {
+        ++moved;
+        return SyncReturn::Handled;
+        });
+
+    listView->onMouseDown(*listView, Point(10.0f, RowY(listView, 1.4f)), 1, 0);
+    listView->onMouseMove(*listView, Point(10.0f, RowY(listView, 1.4f) + ListView::kRowDragThreshold - 1.0f), 1, 0);
+    EXPECT_FALSE(listView->rowDropGap().has_value()) << "under the threshold it is a click";
+    listView->onMouseMove(*listView, Point(10.0f, RowY(listView, 1.9f)), 1, 0);
+    EXPECT_EQ(*listView->rowDropGap(), 2u) << "the gap right after the row itself";
+    listView->onMouseUp(*listView, Point(10.0f, RowY(listView, 1.9f)), 0, 0);
+    EXPECT_EQ(moved, 0);
+
+    listView->onMouseDown(*listView, Point(10.0f, RowY(listView, 1.5f)), 1, 0);
+    listView->onMouseMove(*listView, Point(10.0f, RowY(listView, 0.8f)), 1, 0);
+    EXPECT_TRUE(listView->rowDropGap().has_value());
+    listView->onMouseMove(*listView, Point(10.0f, RowY(listView, 0.8f)), 0, 0);
+    EXPECT_FALSE(listView->rowDropGap().has_value());
+    listView->onMouseUp(*listView, Point(10.0f, RowY(listView, 0.8f)), 0, 0);
+    EXPECT_EQ(moved, 0) << "a move with no button down ends the drag without a drop";
+
+    listView->destroy();
+    delete listView;
+}
+
+TEST(ListView, ARowDragPaintsItsDropLineWithoutCrashing) {
+    auto* listView = new ListView();
+    listView->setBounds(Rect(0, 0, 100, 200));
+    auto& model = *new StubRowModel();
+    model.rows = { "a", "b", "c" };
+    listView->setModel(&model);
+    listView->setRowDragEnabled(true);
+    listView->onMouseDown(*listView, Point(10.0f, RowY(listView, 0.5f)), 1, 0);
+    listView->onMouseMove(*listView, Point(10.0f, RowY(listView, 9.0f)), 1, 0);
+    BLImage image(100, 200, BL_FORMAT_PRGB32);
+    BLContext ctx(image);
+    listView->paint(ctx);
+    ctx.end();
+    listView->setRowDragEnabled(false);
+    EXPECT_FALSE(listView->rowDropGap().has_value());
+
+    listView->destroy();
+    delete listView;
+}
 
 TEST(ListView, PlainClickReplacesTheWholeSelection) {
     auto* listView = new ListView();
@@ -2704,7 +2837,7 @@ TEST(ListView, MouseMoveTracksTheHoveredRowAndMouseLeftClearsIt) {
     model.rows = { "a", "b", "c", "d", "e" };
     listView->setModel(&model);
 
-    float row2Y = listView->getClientBounds().top() + 2.5f * listView->rowHeight();
+    float row2Y = listView->getClientBounds().top() + 2.5f * listView->resolvedRowHeight();
     listView->onMouseMove(*listView, Point(10.0f, row2Y), 0, 0);
 
     BLImage image(100, 200, BL_FORMAT_PRGB32);
@@ -2725,7 +2858,7 @@ TEST(ListView, DisablingHoverHighlightClearsAnyCurrentlyHoveredRow) {
     model.rows = { "a", "b", "c", "d", "e" };
     listView->setModel(&model);
 
-    float row2Y = listView->getClientBounds().top() + 2.5f * listView->rowHeight();
+    float row2Y = listView->getClientBounds().top() + 2.5f * listView->resolvedRowHeight();
     listView->onMouseMove(*listView, Point(10.0f, row2Y), 0, 0);
 
     listView->setHoverHighlightEnabled(false);
@@ -2762,7 +2895,7 @@ TEST(ListView, SetKeyboardHighlightedIndexClampsAndIsIndependentOfHover) {
     // highlight set independently of it - see keyboardHighlightedIndex()'s
     // own doc comment (controls.h) for why the two are kept separate.
     listView->setKeyboardHighlightedIndex(1u);
-    float row3Y = listView->getClientBounds().top() + 3.5f * listView->rowHeight();
+    float row3Y = listView->getClientBounds().top() + 3.5f * listView->resolvedRowHeight();
     listView->onMouseMove(*listView, Point(10.0f, row3Y), 0, 0);
     ASSERT_TRUE(listView->keyboardHighlightedIndex().has_value());
     EXPECT_EQ(*listView->keyboardHighlightedIndex(), 1u);
@@ -2957,7 +3090,7 @@ TEST(ListView, WorksInsideAScrollViewSharingItsScrollbarInstead) {
     // child contract TextControl's own equivalent test above verifies.
     EXPECT_TRUE(listView->childViews().empty());
     ASSERT_TRUE(scrollView->vBar()->isVisible());
-    EXPECT_LT(listView->bounds().size().height, float(model.rows.size()) * listView->rowHeight());
+    EXPECT_LT(listView->bounds().size().height, float(model.rows.size()) * listView->resolvedRowHeight());
 
     BLImage image(100, 60, BL_FORMAT_PRGB32);
     BLContext ctx(image);
@@ -2990,7 +3123,7 @@ TEST(Controls, buttonHeightAndListRowHeightFollowTheFont) {
     auto& button = *owner.make<Button>();
     auto& list = *owner.make<ListView>();
     EXPECT_FLOAT_EQ(font.controlHeight(), button.desiredSize().height);
-    EXPECT_FLOAT_EQ(font.controlHeight(), list.rowHeight()) << "a button and a list row of one font are the same height";
+    EXPECT_FLOAT_EQ(font.controlHeight(), list.resolvedRowHeight()) << "a button and a list row of one font are the same height";
 
     auto& field = *owner.make<TextField>();
     auto& dropDown = *owner.make<DropDownList>();
@@ -3049,7 +3182,7 @@ TEST(ListView, SelectingARowBelowTheViewportScrollsDownToRevealIt) {
     // full 60px viewport height (no phantom horizontal bar stealing 16px
     // for a fallback thickness), row 40 must land scrolled so its bottom
     // is flush with the viewport bottom.
-    EXPECT_FLOAT_EQ(value, 41.0f * listView->rowHeight() - 60.0f);
+    EXPECT_FLOAT_EQ(value, 41.0f * listView->resolvedRowHeight() - 60.0f);
 
     scrollView->destroy();
     delete scrollView;
@@ -3081,7 +3214,7 @@ TEST(ListView, ManuallyScrollingAwayFromASelectedRowIsNotForciblyUndoneByTheNext
 
     listView->setSelectedIndex(40u);
     listView->paint(ctx);
-    ASSERT_FLOAT_EQ(scrollView->vBar()->value(), 41.0f * listView->rowHeight() - 60.0f) << "test assumption: paint() scrolled to reveal row 40, same as the sibling test above";
+    ASSERT_FLOAT_EQ(scrollView->vBar()->value(), 41.0f * listView->resolvedRowHeight() - 60.0f) << "test assumption: paint() scrolled to reveal row 40, same as the sibling test above";
 
     // Simulates the user dragging the scrollbar thumb back to the top,
     // away from the still-selected row 40 - same handleVBarValueChanged()
@@ -3295,7 +3428,7 @@ public:
 };
 
 void ClickTreeRow(TreeView* treeView, std::size_t visibleIndex, float xOffsetFromLeft, std::uint32_t keyMask) {
-    float clickY = treeView->getClientBounds().top() + (float(visibleIndex) + 0.5f) * treeView->rowHeight();
+    float clickY = treeView->getClientBounds().top() + (float(visibleIndex) + 0.5f) * treeView->resolvedRowHeight();
     float clickX = treeView->getClientBounds().left() + xOffsetFromLeft;
     treeView->onMouseDown(*treeView, Point(clickX, clickY), 0, keyMask);
 }
@@ -3318,11 +3451,11 @@ TEST(TreeView, ContentSizeReflectsOnlyCurrentlyVisibleRows) {
 
     // Collapsed: just the 2 root children.
     Size collapsedSize = treeView->contentSize();
-    EXPECT_FLOAT_EQ(collapsedSize.height, 2.0f * treeView->rowHeight());
+    EXPECT_FLOAT_EQ(collapsedSize.height, 2.0f * treeView->resolvedRowHeight());
 
     treeView->controller().setExpanded({ 0u }, true);
     Size expandedSize = treeView->contentSize();
-    EXPECT_FLOAT_EQ(expandedSize.height, 4.0f * treeView->rowHeight());
+    EXPECT_FLOAT_EQ(expandedSize.height, 4.0f * treeView->resolvedRowHeight());
 
     treeView->destroy();
     delete treeView;
@@ -3359,6 +3492,43 @@ TEST(TreeView, ClickingTheLabelSelectsWithoutTogglingExpand) {
     ASSERT_TRUE(treeView->selectedPath().has_value());
     EXPECT_EQ(*treeView->selectedPath(), (std::vector<std::size_t>{ 0u }));
     EXPECT_FALSE(treeView->controller().isExpanded({ 0u })) << "clicking the label should not toggle expand";
+
+    treeView->destroy();
+    delete treeView;
+}
+
+TEST(TreeView, ARowPressListenerCanClaimThePressSoTheSelectionStays) {
+    auto* treeView = new TreeView();
+    treeView->setBounds(Rect(0, 0, 100, 200));
+    auto& model = *new StubTreeRowModel();
+    treeView->setModel(&model);
+
+    std::vector<std::vector<std::size_t>> asked;
+    Point lastPoint;
+    std::uint32_t lastKeys = 0;
+    treeView->onRowPressed.add([&](TreeView&, const std::vector<std::size_t>& path, const Point& inRow, std::uint32_t keys, bool& claimed) {
+        asked.push_back(path);
+        lastPoint = inRow;
+        lastKeys = keys;
+        claimed = inRow.x > 80.0f;
+        return claimed ? SyncReturn::Handled : SyncReturn::Ignored;
+    });
+
+    ClickTreeRow(treeView, 1, 90.0f, kmCtrl);
+    ASSERT_EQ(asked.size(), 1u);
+    EXPECT_EQ(asked[0], (std::vector<std::size_t>{ 1u }));
+    EXPECT_FLOAT_EQ(lastPoint.x, 90.0f);
+    EXPECT_FLOAT_EQ(lastPoint.y, 0.5f * treeView->resolvedRowHeight());
+    EXPECT_EQ(lastKeys, std::uint32_t(kmCtrl));
+    EXPECT_FALSE(treeView->selectedPath().has_value()) << "a claimed press does not select";
+
+    ClickTreeRow(treeView, 1, 50.0f, 0);
+    EXPECT_EQ(asked.size(), 2u);
+    ASSERT_TRUE(treeView->selectedPath().has_value()) << "an unclaimed press selects as before";
+    EXPECT_EQ(*treeView->selectedPath(), (std::vector<std::size_t>{ 1u }));
+
+    ClickTreeRow(treeView, 0, 4.0f, 0);
+    EXPECT_EQ(asked.size(), 2u) << "a press on the expand glyph is not asked about";
 
     treeView->destroy();
     delete treeView;
@@ -3552,7 +3722,7 @@ TEST(TreeView, HoverHighlightIsEnabledByDefaultAndTracksMouseMove) {
     auto& model = *new StubTreeRowModel();
     treeView->setModel(&model);
 
-    float row1Y = treeView->getClientBounds().top() + 1.5f * treeView->rowHeight();
+    float row1Y = treeView->getClientBounds().top() + 1.5f * treeView->resolvedRowHeight();
     treeView->onMouseMove(*treeView, Point(50.0f, row1Y), 0, 0);
 
     BLImage image(100, 200, BL_FORMAT_PRGB32);
@@ -3614,9 +3784,9 @@ TEST(TreeView, RectForPathMatchesTheOnScreenRowWithNoScroll) {
     ASSERT_TRUE(rect.has_value());
     Rect clientBounds = treeView->getClientBounds();
     EXPECT_FLOAT_EQ(rect->left(), clientBounds.left());
-    EXPECT_FLOAT_EQ(rect->top(), clientBounds.top() + treeView->rowHeight());
+    EXPECT_FLOAT_EQ(rect->top(), clientBounds.top() + treeView->resolvedRowHeight());
     EXPECT_FLOAT_EQ(rect->width(), clientBounds.width());
-    EXPECT_FLOAT_EQ(rect->height(), treeView->rowHeight());
+    EXPECT_FLOAT_EQ(rect->height(), treeView->resolvedRowHeight());
 
     treeView->destroy();
     delete treeView;
@@ -3629,13 +3799,13 @@ TEST(TreeView, RectForPathAccountsForTheCurrentScrollOffset) {
     treeView->setModel(&model);
     treeView->controller().setExpanded({ 0u }, true);  // visible: {0}, {0,0}, {0,1}, {1}
 
-    treeView->onScrollOffsetChanged(*treeView, Point(0.0f, treeView->rowHeight()));
+    treeView->onScrollOffsetChanged(*treeView, Point(0.0f, treeView->resolvedRowHeight()));
 
     // {0,1} is visible row 2 - content-space Y is 2*rowHeight, minus the
     // 1*rowHeight scroll offset just applied above.
     std::optional<Rect> rect = treeView->rectForPath({ 0u, 1u });
     ASSERT_TRUE(rect.has_value());
-    EXPECT_FLOAT_EQ(rect->top(), treeView->getClientBounds().top() + treeView->rowHeight());
+    EXPECT_FLOAT_EQ(rect->top(), treeView->getClientBounds().top() + treeView->resolvedRowHeight());
 
     treeView->destroy();
     delete treeView;
@@ -4802,8 +4972,8 @@ TEST(TextStyles, ATextControlStylesItsRangesAndRestylesWhenTheSheetChanges) {
 
 namespace {
     // sampleSheet() plus an overlay style that fades whatever color is under it.
-    std::shared_ptr<TextStyleSheet> layeredSheet() {
-        auto sheet = sampleSheet(Color(0.0f, 0.0f, 1.0f, 1.0f));
+    TextStyleSheet* layeredSheet(TestOwner* owner = nullptr) {
+        auto* sheet = sampleSheet(Color(0.0f, 0.0f, 1.0f, 1.0f), owner);
         auto* dim = new TextStyle("dim");
         dim->setOverlayColor(Color(1.0f, 1.0f, 1.0f, 0.5f));
         sheet->addStyle(dim);
@@ -4821,7 +4991,8 @@ namespace {
 }
 
 TEST(TextStyles, LayersDrawAsIfTheirRangesWereOneList) {
-    auto sheet = layeredSheet();
+    TestOwner owner;
+    auto* sheet = layeredSheet(&owner);
     const std::vector<text::TextStyleRange> colors = { { 0, 4, "keyword" }, { 12, 7, "comment" } };
     const std::vector<text::TextStyleRange> overlay = { { 2, 6, "dim" }, { 5, 1, "note", "first" } };
     const std::vector<text::TextStyleRange> tints = { { 9, 2, "error", "second" } };
@@ -4890,21 +5061,22 @@ TEST(TextStyles, EditsMoveTheLayersAlongWithTheText) {
 }
 
 TEST(TextStyles, ALayerExpandedWithAnotherSheetIsExpandedAgain) {
-    auto old = layeredSheet();
+    TestOwner owner;
+    auto* old = layeredSheet(&owner);
     TextControl textControl;
     textControl.setBounds(Rect(0, 0, 300, 40));
     textControl.setText(L"auto x = 1;");
     textControl.setStyleSheet(sampleSheet(Color(0.0f, 0.5f, 0.0f, 1.0f)));
 
     const std::vector<text::TextStyleRange> ranges = { { 0, 4, "keyword" } };
-    textControl.setStyleLayer(0, ranges, text::expandStyleLayer(*old, ranges), old.get());
+    textControl.setStyleLayer(0, ranges, text::expandStyleLayer(*old, ranges), old);
     ASSERT_EQ(textControl.colorRuns().size(), 1u);
     EXPECT_EQ(textControl.colorRuns()[0].color, Color(0.0f, 0.5f, 0.0f, 1.0f)) << "the control's sheet, not the stale one";
 
-    const std::shared_ptr<const TextStyleSheet>& current = textControl.styleSheet();
+    const TextStyleSheet* current = textControl.styleSheet();
     text::ExpandedStyleLayer prepared = text::expandStyleLayer(*current, ranges);
     prepared.colorRuns[0].color = Color(1.0f, 0.0f, 1.0f, 1.0f);   // proves it was used as given
-    textControl.setStyleLayer(0, ranges, std::move(prepared), current.get());
+    textControl.setStyleLayer(0, ranges, std::move(prepared), current);
     EXPECT_EQ(textControl.colorRuns()[0].color, Color(1.0f, 0.0f, 1.0f, 1.0f));
 }
 

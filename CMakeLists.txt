@@ -134,6 +134,7 @@ add_library(newui STATIC
     "include/newui/viewpath.h" "src/viewpath.cpp"
     "include/newui/namemanager.h" "src/namemanager.cpp"
     "include/newui/filewatcher.h" "src/filewatcher.cpp"
+    "include/newui/filelock.h" "src/filelock.cpp"
     "include/newui/reflection.h" "src/reflection.cpp"
     "include/newui/cursor.h" "src/cursor.cpp"
     "include/newui/graphics.h" "src/graphics.cpp"
@@ -144,7 +145,7 @@ add_library(newui STATIC
     "include/newui/models.h" "src/models.cpp"
     "include/newui/items.h" "src/items.cpp"
     "include/newui/controllers.h" "src/controllers.cpp"
-    "include/newui/component.h" "include/newui/callback.h" "src/component.cpp"
+    "include/newui/component.h" "src/component.cpp"
     "include/newui/groupedlist.h" "src/groupedlist.cpp"
     "include/newui/rootcontroller.h"
     "include/newui/controls.h" "src/controls.cpp"
@@ -191,6 +192,11 @@ add_dependencies(newui newui_version)
 # registers its own small example classes by hand to demonstrate that path
 # deliberately - see reflection.md's "Automatic CMake integration".
 newui_add_reflectgen_output(newui)
+
+# controls.cpp outgrew the default COFF section limit (C1128).
+if(MSVC)
+    set_source_files_properties(src/controls.cpp PROPERTIES COMPILE_OPTIONS "/bigobj")
+endif()
 
 target_include_directories(newui PUBLIC
     include

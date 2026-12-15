@@ -47,20 +47,20 @@ private:
     std::uint64_t hash_;
 };
 
-// One key an Action answers to, and where. A chord is two strokes in a row
-// (Ctrl+K, then Ctrl+C): key2 is vkUndefined for an ordinary one-stroke binding.
+// One key an Action answers to, and where. A key is a key combination (a key with its modifiers, pressed together), or a key sequence:
+// two key combinations pressed one after the other (Ctrl+K, then Ctrl+C). secondKey is vkUndefined for a key combination.
 //@reflect ignore=true
 struct ActionBinding {
     ActionContext context;
     VirtualKeyCode key = vkUndefined;
     std::uint32_t mask = kmUndefined;
-    VirtualKeyCode key2 = vkUndefined;
-    std::uint32_t mask2 = kmUndefined;
+    VirtualKeyCode secondKey = vkUndefined;
+    std::uint32_t secondMask = kmUndefined;
 
-    bool isChord() const { return key2 != vkUndefined; }
+    bool isSequence() const { return secondKey != vkUndefined; }
 
     bool operator==(const ActionBinding& other) const {
-        return context == other.context && key == other.key && mask == other.mask && key2 == other.key2 && mask2 == other.mask2;
+        return context == other.context && key == other.key && mask == other.mask && secondKey == other.secondKey && secondMask == other.secondMask;
     }
 };
 
@@ -88,8 +88,7 @@ private:
     std::unordered_map<std::uint64_t, ActionContext> parents_;
 };
 
-// The context-aware lookup RunLoop uses for a keystroke; separate from the
-// message loop so it can be tested without one.
+// The context-aware lookup UIInputManager::routeHotkeyDown() uses for a keystroke.
 //@reflect ignore=true
 class ActionMatcher {
 public:
@@ -97,15 +96,15 @@ public:
     // (equal to or an ancestor of one of activeContexts), returns the one
     // bound in the deepest context; the first registered wins a tie. An
     // empty activeContexts means just global. Enabled state is not checked.
-    // Chord bindings are ignored here; see findChord.
+    // Key sequence bindings are ignored here; see findSequence.
     static Action* find(const std::vector<Action*>& actions,
                         std::uint32_t key,
                         std::uint32_t mask,
                         const ActionContextTree& tree,
                         const std::vector<ActionContext>& activeContexts);
 
-    // The action whose active chord binding is first then second (deepest context wins, first registered on a tie).
-    static Action* findChord(const std::vector<Action*>& actions,
+    // The action whose active key sequence binding is first then second (deepest context wins, first registered on a tie).
+    static Action* findSequence(const std::vector<Action*>& actions,
                              std::uint32_t firstKey,
                              std::uint32_t firstMask,
                              std::uint32_t secondKey,
@@ -113,8 +112,8 @@ public:
                              const ActionContextTree& tree,
                              const std::vector<ActionContext>& activeContexts);
 
-    // True when an active chord binding begins with this stroke, so the stroke should wait for the next one.
-    static bool startsChord(const std::vector<Action*>& actions,
+    // True when an active key sequence binding begins with this key, so the key should wait for the second one.
+    static bool startsSequence(const std::vector<Action*>& actions,
                             std::uint32_t key,
                             std::uint32_t mask,
                             const ActionContextTree& tree,

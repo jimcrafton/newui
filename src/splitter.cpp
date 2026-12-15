@@ -36,6 +36,15 @@ void Splitter::setFixedPane(SplitterFixedPane pane) {
     redraw();
 }
 
+void Splitter::setResizable(bool resizable) {
+    if (resizable_ == resizable) {
+        return;
+    }
+    resizable_ = resizable;
+    dragging_ = false;
+    updateCursor();
+}
+
 void Splitter::setSplitPosition(float position) {
     const float old = splitPosition_;
     splitPosition_ = clampSplitPosition(position);
@@ -168,6 +177,10 @@ bool Splitter::isPointInDivider(const Point& localPt) const {
 }
 
 void Splitter::updateCursor() {
+    if (!resizable_) {
+        setCursor(Cursor(CursorKind::Arrow));
+        return;
+    }
     setCursor(Cursor(orientation_ == Orientation::Horizontal ? CursorKind::SizeWE : CursorKind::SizeNS));
 }
 
@@ -185,7 +198,7 @@ void Splitter::paint(BLContext& ctx) {
 
 SyncReturn Splitter::handleMouseDown(View& /*sender*/, const Point& pt,
         std::uint32_t /*btnMask*/, std::uint32_t /*keyMask*/) {
-    if (!isPointInDivider(pt)) {
+    if (!resizable_ || !isPointInDivider(pt)) {
         return SyncReturn::Ignored;
     }
     dragging_ = true;

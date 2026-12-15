@@ -115,6 +115,28 @@ namespace newui {
         }
         void setLayoutIgnored(bool ignored);
 
+        // Whether this view is raised: drawn above every view that is not raised, and not clipped by its
+        // ancestors, so it can reach past its parent (a dock that magnifies over the window, a card that
+        // grows out of a toolbar). Everything else stays as it was: its parent owns it, its bounds are in
+        // its parent's space, the parent's layout places it (unless it is layout-ignored too), and events,
+        // focus and style reach it the usual way. Only the paint order and the hit-test order change. The
+        // RootView paints raised views after the whole tree and before its Overlay, the one raised last on
+        // top, a raised view inside another above it; they are hit-tested before the tree, topmost first.
+        // A raised view shows only while it and all its ancestors are visible. A view that is not attached
+        // to a RootView paints and hit-tests in its parent as usual. Off by default; a reflected property.
+        bool isRaised() const {
+            return raised_;
+        }
+        void setRaised(bool raised);
+
+        // Whether a point in this view's local space (inside its bounds) is on the view. Hit-testing asks
+        // it after the view's children: a false answer lets the point through to whatever lies beneath,
+        // as if the view were not there. For a view with see-through parts, such as a raised view whose
+        // bounds cover more than it draws. The default: every point inside the bounds.
+        virtual bool hitsAt(const Point& localPt) const {
+            return true;
+        }
+
         // If this View is already attached to a RootView (rootView() !=
         // nullptr) and name is non-empty, reserves it in that RootView's
         // NameManager (rootView()->nameManager()) so a later auto-
@@ -205,6 +227,24 @@ namespace newui {
         // overrides it to read the color again and calls this first. A view that asks UIColorManager while it paints
         // needs nothing more.
         virtual void themeChanged();
+
+        // How big this view's controls and their text are (see ControlSize). Inherit (the default) takes the parent's: set it on a
+        // panel or a bar to size everything inside. Changing it re-measures and repaints the subtree.
+        ControlSize controlSize() const { return controlSize_; }
+        void setControlSize(ControlSize size);
+
+        // controlSize(), or the nearest ancestor's when this view inherits; Regular when none sets one.
+        //@reflect ignore=true
+        ControlSize effectiveControlSize() const;
+
+        // The UI font of this view changed: its control size (or an ancestor's) was set, or FontManager::uiScale() or the system
+        // font changed. The default repaints the view; a view that keeps anything measured in its font overrides it to drop that
+        // and calls this first.
+        virtual void uiFontChanged();
+
+        // Calls uiFontChanged() on this view and every descendant, then lays the parent and the subtree out again (heights follow
+        // the font). RootView runs it on FontManager::onUiFontChanged; setControlSize() on the view it changed.
+        void refreshUiFonts();
 
         // True while this View's updateLayout() is running. A child's setVisible() re-runs its parent's
         // layout (a hidden child is left out of it), but not from inside a pass that is already
@@ -415,9 +455,7 @@ namespace newui {
         }
 
         //@reflect ignore=true
-        void setOrigin(const Point& origin) {
-            origin_ = origin;
-        }
+        void setOrigin(const Point& origin);
 
         // True when visibleRegion() is meaningful, i.e. this view is being painted through a parent's
         // paintChildren() (or the root's paintTree()).
@@ -824,6 +862,14 @@ namespace newui {
         bool visible_ = false;
         // Backs isLayoutIgnored()/setLayoutIgnored() above.
         bool layoutIgnored_ = false;
+        // Backs isRaised()/setRaised() above.
+        bool raised_ = false;
+        // Raised and attached to a RootView, which paints and hit-tests it instead of its parent.
+        bool paintedByRoot() const;
+        // Paints `child`, whose bounds are `bounds` in the space ctx is in: its pre-paint unclipped, its
+        // content and children clipped to `bounds`, its post-paint unclipped. Skipped when visibleContent
+        // (in that same space) is given and the child's drawn extent misses it.
+        static void paintSubView(BLContext& ctx, SubView& child, const Rect& bounds, const Rect* visibleContent);
         // Backs isLayingOut().
         bool layingOut_ = false;
 
@@ -865,6 +911,10 @@ namespace newui {
         // everything counts as visible, so such a view is never culled by mistake.
         Rect visibleRegion_;
         bool hasVisibleRegion_ = false;
+
+        ControlSize controlSize_ = ControlSize::Inherit;
+        // refreshUiFonts(), or with sizeChangeOnly only the descendants that inherit this view's size (setControlSize()).
+        void refreshUiFonts(bool sizeChangeOnly);
 
         View* parent_ = nullptr;
 

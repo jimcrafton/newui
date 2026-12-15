@@ -8,8 +8,13 @@ namespace newui {
 
 namespace {
     constexpr double kHorizontalPadding = 12.0;
-    constexpr float kHeight = 24.0f;
     constexpr double kCornerRadius = 5.0;
+
+    // As tall as a button of the control's size (24 px for Regular at 100%).
+    float heightFor(const View& view) {
+        const ControlSize size = view.effectiveControlSize();
+        return FontManager::uiFont(size).controlHeight(size);
+    }
 
     double measureTextWidth(BLFont& font, const std::string& text) {
         if (text.empty()) {
@@ -26,7 +31,7 @@ namespace {
 
 Size SegmentedControl::desiredSize() const {
     const float width = hasDesiredSizeOverride() ? View::desiredSize().width : bounds().width();
-    return Size(width, FontManager::getSystemFont(SystemUIFont::Message).controlHeight());
+    return Size(width, heightFor(*this));
 }
 
 SegmentedControl::SegmentedControl() {
@@ -87,7 +92,7 @@ float SegmentedControl::segmentWidth(std::size_t index) const {
     if (index >= labels_.size()) {
         return 0.0f;
     }
-    Font font = FontManager::getSystemFont(SystemUIFont::Message);
+    Font font = FontManager::uiFont(effectiveControlSize());
     BLFont* blFont = font.blFont();
     if (blFont == nullptr || !blFont->is_valid()) {
         return 0.0f;
@@ -108,14 +113,14 @@ Size SegmentedControl::naturalSize() const {
     for (std::size_t i = 0; i < labels_.size(); ++i) {
         width += segmentWidth(i);
     }
-    return Size(width, kHeight);
+    return Size(width, heightFor(*this));
 }
 
 Rect SegmentedControl::segmentBounds(std::size_t index) const {
     if (index >= labels_.size()) {
         return Rect(0, 0, 0, 0);
     }
-    return Rect(segmentLeft(index), 0, segmentWidth(index), kHeight);
+    return Rect(segmentLeft(index), 0, segmentWidth(index), heightFor(*this));
 }
 
 std::optional<std::size_t> SegmentedControl::segmentAt(const Point& localPt) const {
@@ -146,7 +151,7 @@ void SegmentedControl::paint(BLContext& ctx) {
         return;
     }
 
-    Font uiFont = FontManager::getSystemFont(SystemUIFont::Message);
+    Font uiFont = FontManager::uiFont(effectiveControlSize());
     BLFont* blFont = uiFont.blFont();
     if (blFont == nullptr || !blFont->is_valid()) {
         return;

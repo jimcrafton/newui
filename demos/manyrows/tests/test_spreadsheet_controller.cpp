@@ -58,7 +58,7 @@ namespace {
         // A click on the header of `column` (the columns are 100 wide, the gutter is TableView's own).
         void clickHeader(std::size_t column, std::uint32_t mods = 0) {
             const newui::TableController& c = view->controller();
-            newui::Point pt(c.rowHeaderWidth() + c.columnWidth(0) * float(column) + 40.0f, c.headerHeight() * 0.5f);
+            newui::Point pt(c.rowHeaderWidth() + c.columnWidth(0) * float(column) + 40.0f, c.resolvedHeaderHeight() * 0.5f);
             view->onMouseDown(*view, pt, 1, mods);
             view->onMouseUp(*view, pt, 1, mods);
         }

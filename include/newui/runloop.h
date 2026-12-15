@@ -1,7 +1,6 @@
 #pragma once
 
 #include "newui/newui.h"
-#include "newui/actioncontext.h"
 #include "newui/custom_message_constants.h"
 #include "newui/delegate.h"
 
@@ -21,8 +20,6 @@
 
 
 namespace newui {
-
-class Action;
 
 // A Win32 message-loop-backed run loop. run() pumps the calling thread's
 // message queue; post() enqueues a task from any thread and wakes the loop
@@ -75,7 +72,7 @@ public:
     // involved at all (e.g. a RootView hosted inside another process's
     // HWND). Lets code that needs "whatever loop is live right now"
     // (scheduleRepaint()'s idle task, Caret's blink timer, ScrollBar/
-    // Stepper auto-repeat, hotkey Action registration, ...) work
+    // Stepper auto-repeat, ...) work
     // correctly in either configuration without hardcoding
     // Application::instance().runLoop().
     static RunLoop& current();
@@ -174,32 +171,8 @@ public:
         postQuitMsg();
     }
 
-    // Registers action so run()'s own message pump matches its
-    // hotkey()/hotkeyMask() (see Action::matchesHotkey()) against every
-    // incoming WM_KEYDOWN/WM_SYSKEYDOWN and calls its perform() on a
-    // match - see run()'s WM_KEYDOWN/WM_SYSKEYDOWN case. Not owned - a
-    // caller whose Action is about to be destroyed must unregisterAction()
-    // it first. Registering the same action twice is a no-op.
-    void registerAction(Action* action);
-
-    // Undoes registerAction() - a no-op if action isn't currently
-    // registered (or is nullptr).
-    void unregisterAction(Action* action);
-
-    // The context hierarchy (trace -> canvas -> global) that action
-    // bindings are matched against; see ActionContext.
-    ActionContextTree& contexts() { return contexts_; }
-
-    // Called on each keystroke for the contexts that are active right
-    // now (the most specific ones; their ancestors count too). Without a
-    // provider only global bindings match.
-    void setActiveContextsProvider(std::function<std::vector<ActionContext>()> provider) {
-        activeContextsProvider_ = std::move(provider);
-    }
-
-    // Called when the first stroke of a chord has been taken (pending true) and when the wait ends (pending false), with that first stroke;
-    // an app shows "Ctrl+K, ..." while it waits. A single-stroke binding that matches always wins over a chord that starts with the same stroke.
-    std::function<void(bool pending, std::uint32_t key, std::uint32_t mask)> onChordPending;
+    // Hotkeys (registered Actions, their contexts, key sequences) are UIInputManager's (uiinputmanager.h); run() hands it every
+    // WM_KEYDOWN/WM_SYSKEYDOWN before the message is dispatched.
 
     // Runs a nested modal message loop directly on the calling thread -
 
@@ -274,17 +247,6 @@ private:
     // called cross-thread the way tasks_/idleTasks_ do) - no mutex_
     // guarding this one.
     std::unordered_map<TimerHandle, TimerTask> timerTasks_;
-
-    // registerAction()'d Actions - checked against every WM_KEYDOWN/
-    // WM_SYSKEYDOWN in run(). Not owned; see registerAction()'s own doc
-    // comment. Only ever touched from this RunLoop's own thread, same
-    // as timerTasks_ above.
-    std::vector<Action*> actions_;
-    ActionContextTree contexts_;
-    std::function<std::vector<ActionContext>()> activeContextsProvider_;
-    bool chordPending_ = false;
-    std::uint32_t chordKey_ = 0;
-    std::uint32_t chordMask_ = 0;
 
     static void CALLBACK TimerProc(HWND hwnd, UINT message, UINT_PTR idEvent, DWORD dwTime);
 

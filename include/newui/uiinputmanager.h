@@ -1,10 +1,17 @@
 #pragma once
 
 
+#include <newui/actioncontext.h>
+#include <newui/delegate.h>
 #include <newui/subview.h>
+
+#include <cstdint>
+#include <mutex>
+#include <vector>
 
 namespace newui {
 
+    class Action;
     class RootView;
     class View;
 
@@ -118,28 +125,32 @@ namespace newui {
         Connection targetGoing_;
     };
 
-    // Singleton home for the mouse/keyboard *policy* decisions this
-    // toolkit's input handling needs but that don't belong on any single
-    // View: which View a click should actually focus (not necessarily the
-    // exact SubView the mouse hit - some controls, and any plain SubView,
-    // shouldn't steal focus at all - see resolveClickFocusTarget()), and
-    // which View Tab/Shift+Tab should move keyboard focus to next (see
-    // moveFocus()).
+    // What UIInputManager moves, reads, hides and shows the mouse pointer through. The default is Windows (GetCursorPos,
+    // SetCursorPos, ShowCursor); a test installs its own (setPointerDevice) so it does not move the pointer the person at the
+    // machine and other running programs share.
+    //@reflect ignore=true
+    class PointerDevice {
+    public:
+        virtual ~PointerDevice() = default;
+        virtual Point position() const = 0;
+        virtual bool setPosition(const Point& screen) = 0;
+        virtual void setVisible(bool visible) = 0;
+    };
+
+    // The process's mouse and keyboard handling that does not belong on any single View: which View a click focuses
+    // (resolveClickFocusTarget()), where Tab, the arrow keys, Return and Escape move or act (moveFocus(),
+    // routeArrowKeyDown(), routeDialogKeyDown()), and the hotkeys: the registered Actions, the contexts their bindings
+    // apply in, and key sequences (routeHotkeyDown()).
     //
-    // Deliberately holds no per-RootView state of its own - no cached
-    // "the" focused View, no cached tab order. RootView already owns that
-    // (focusedSubView()/setFocusedSubView(), rootview.h) and this process
-    // can have any number of independent RootViews alive at once (a main
-    // window, a modal Dialog, a DropDownList's popup, ...), each with its
-    // own focus chain - so every method here takes the RootView it should
-    // act on directly rather than remembering one. What actually makes
-    // this a singleton isn't shared state, then, but the same reasoning
-    // Bundle/UIColorManager already are (bundle.h/uicolormanager.h): one
-    // process-wide policy, one place to look for it, regardless of how
-    // many RootViews exist.
+    // Focus itself stays with each RootView (focusedSubView()), since a process has several at once (the main window,
+    // a dialog, a popup): the focus methods take the RootView they act on. The hotkey state is the process's, and a
+    // mutex guards it, so Actions can be registered from any thread; routeHotkeyDown() runs a matched Action, and fires
+    // onWaitingForSecondKey, on the thread whose message pump got the key, without the lock held. Every key comes
+    // with the window it was sent to, so an app with several windows scopes its Actions and answers activeContexts per
+    // window, and a key sequence started in one window is never completed in another.
     //
-    // See RootView::mouseDown()/mouseDblClick() and RootView::keyEvent()
-    // (rootview.cpp) for the real call sites.
+    // Call sites: RootView::mouseDown()/mouseDblClick() and RootView::keyEvent() (rootview.cpp), and RunLoop::run()'s
+    // WM_KEYDOWN/WM_SYSKEYDOWN case (runloop.cpp) for the hotkeys.
     class UIInputManager {
     public:
         static UIInputManager& instance();
@@ -275,10 +286,82 @@ namespace newui {
         // caller must not touch root afterwards.
         bool routeDialogKeyDown(RootView& root, std::uint32_t keyMask, int keyCharVal, int repeatCount, std::uint32_t VKeyCode) const;
 
+        // Hotkeys. A registered Action's bindings (Action::bindings()) are matched against every key-down RunLoop::run()
+        // takes, before any view sees it. An Action with a scope matches only keys sent to the scope's window (see
+        // inWindowOf), so two windows of one app keep their hotkeys apart; one without a scope matches keys sent anywhere.
+        // Not owned: whoever owns the Action (and the scope) unregisters it before it goes. Registering again changes the
+        // scope; unregistering one that is not registered (or nullptr) does nothing.
+        void registerAction(Action* action, const View* scope = nullptr);
+        void unregisterAction(Action* action);
+        bool isRegistered(const Action* action) const;
+
+        // True when target (the view a key was sent to) is in scope's window: the same top-level window, or a window it
+        // owns (a floating panel, a popup). False for a null target or a view in no window.
+        static bool inWindowOf(const View* target, const View& scope);
+
+        // The context hierarchy (trace -> canvas -> global) the bindings are matched in; a copy of it.
+        ActionContextTree contexts() const;
+        void setContextParent(const ActionContext& child, const ActionContext& parent);
+
+        // Asked on every key-down, with the view the key was sent to (null when it went to no newui window), for the
+        // contexts that are active there now (the most specific ones; their ancestors count too). A listener answers
+        // (returns Handled) only for its own window (inWindowOf) and ignores the others; with no answer, only global
+        // bindings match.
+        Delegate<UIInputManager, const View*, std::vector<ActionContext>&> activeContexts;
+        // The first key of a key sequence was taken (waiting true, with that key and its mask), or the wait for the
+        // second key ended (waiting false); an app shows "Ctrl+K, ..." while it waits.
+        Delegate<UIInputManager, bool, std::uint32_t, std::uint32_t> onWaitingForSecondKey;
+        // Asked on every key-down before the bindings are matched (not while a key sequence waits for its second key),
+        // with the view the key was sent to, its mask and its key. A listener that sets claimed to true keeps the key from
+        // the hotkeys: routeHotkeyDown returns false and the key goes on to the views as an ordinary key. A listener
+        // answers (returns Handled) only for its own window (inWindowOf). Called with syncCallFirst.
+        Delegate<UIInputManager, const View*, std::uint32_t, std::uint32_t, bool&> keyClaimed;
+
+        // One key-down sent to target (the root view of the window that got it; null for none; keyMask: kmShift/kmCtrl/
+        // kmAlt). A key claimed through keyClaimed is not matched and false is returned. Otherwise runs the Action bound
+        // to it in the active contexts, starts a key sequence, or ends the wait for a second key; true when the key was
+        // used and must go no further. While waiting, every key but a lone modifier ends the
+        // wait and is used, whether or not it completed a sequence (so Escape cancels); a key sent to another top-level
+        // window ends the wait and is then routed as usual. A key combination binding that matches wins over a key
+        // sequence that starts with it.
+        bool routeHotkeyDown(const View* target, std::uint32_t keyMask, std::uint32_t VKeyCode);
+        // A key sequence's first key was taken and the second has not come yet.
+        bool waitingForSecondKey() const;
+
+        // The mouse pointer. hidePointer and showPointer are balanced here: Windows counts ShowCursor calls, so a second hide
+        // is a no-op and a show without a hide does nothing, and one showPointer always brings it back. Call them on the UI
+        // thread (the count is per thread).
+        void hidePointer();
+        void showPointer();
+        bool pointerHidden() const { return pointerHidden_; }
+        // Where the pointer is, in screen pixels; (0, 0) when Windows cannot say.
+        Point pointerScreenPosition() const;
+        // Moves the pointer to a point in screen pixels; false when Windows refused (another desktop, a locked session).
+        bool setPointerScreenPosition(const Point& screen);
+        // Where the pointer calls above go: `device`, or Windows when null. The caller owns the device and puts null back before
+        // freeing it. A pointer hidden through one device is shown on it before the switch, and hidden on the new one.
+        void setPointerDevice(PointerDevice* device);
+        PointerDevice* pointerDevice() const { return pointerDevice_; }
+
     private:
         UIInputManager() = default;
         UIInputManager(const UIInputManager&) = delete;
         UIInputManager& operator=(const UIInputManager&) = delete;
+
+        struct RegisteredAction {
+            Action* action = nullptr;
+            const View* scope = nullptr;
+        };
+
+        mutable std::mutex hotkeyMutex_;
+        std::vector<RegisteredAction> actions_;
+        ActionContextTree contexts_;
+        bool waitingForSecondKey_ = false;
+        std::uint32_t firstKey_ = 0;
+        std::uint32_t firstMask_ = 0;
+        HWND firstWindow_ = nullptr;   // the top-level window the first key was sent to
+        bool pointerHidden_ = false;
+        PointerDevice* pointerDevice_ = nullptr;
     };
 
 }
