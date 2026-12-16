@@ -84,12 +84,12 @@ namespace newui {
         surface_->setWindow(nullptr);
     }
 
-    // "Screen" is the toplevel's own geometry, in device pixels (plan 7.11).
+    // "Screen" is the toplevel's own geometry, in device pixels (plan 7.11); a popup is somewhere in its toplevel's.
     Point View::localToScreen(const Point& localPt) const {
         Point pt = localToRoot(localPt);
         const RootView* root = rootView();
         if (detail::WaylandWindow* window = root != nullptr ? detail::windowOf(root->windowHandle()) : nullptr) {
-            pt = pt + window->clientOrigin();
+            pt = pt + window->screenOrigin() + window->clientOrigin();
         }
         return pt;
     }
@@ -98,7 +98,7 @@ namespace newui {
         Point pt = screenPt;
         const RootView* root = rootView();
         if (detail::WaylandWindow* window = root != nullptr ? detail::windowOf(root->windowHandle()) : nullptr) {
-            pt = pt - window->clientOrigin();
+            pt = pt - window->screenOrigin() - window->clientOrigin();
         }
         return rootToLocal(pt);
     }

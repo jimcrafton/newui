@@ -10,7 +10,53 @@ and what's open. Claude doesn't commit; changes stay in the working tree.
 
 ## Status
 
-### Nested GNOME testing and progress bars (2026-12-15): not yet built on Windows or the Mac
+### Phase 2a, step 1 (DropDownList popups) and GUI automation on Linux (2026-12-15): not yet built on Windows or the Mac
+
+* `PopupFrame` on Wayland (`src/linux/wayland/popupframe_wayland.cpp`): a `WaylandWindow` with a popup role, an
+  `xdg_popup` on the owner's window (`window_wayland.cpp`). Placed by an `xdg_positioner`: below (or above) the anchor,
+  flipped by the compositor when there's no room (`FLIP_Y | SLIDE_X | RESIZE_Y`, reactive); `xdg_popup.reposition` (v3)
+  when it moves while shown. A surface only while shown (hide destroys the role, surface and buffers; the frame and view
+  stay). Border, 8-pixel rounded corners and a shadow in an 8-unit margin that is outside the input region. Grab with the
+  latest press or key serial; `popup_done` → `onPopupDone` → hide + `onDismissed` (on a later turn), as the Windows mouse
+  hook does. Popups of a window are destroyed (window and views; the `PopupFrame` stays for its owner to free) before
+  the window, and hidden before its surface goes.
+* Screen coordinates of a popup are its toplevel's: `screenOrigin()` (the configured position over the parent's),
+  used by `localToScreen`/`screenToLocal` (`rootview_wayland.cpp`).
+* Keyboard: the focus is a toplevel. A leave is passed on only after the current batch of events, and an enter for a
+  popup of the same toplevel cancels it, so the grab moving the keyboard to the popup (and back) is no focus change and
+  keys keep going to the owner's view (as with `WS_EX_NOACTIVATE`); `DropDownList` handles them there.
+* `src/linux/wayland/controls_wayland.cpp` replaces `controls_stub.cpp`: `popupOwnerWindow` = the root's frame window,
+  `workAreaAround` false (the positioner flips).
+* Double-click synthesis: two presses on one window only (a click on a popup in between breaks the pair, as on Windows).
+  Without it a quick reopen of the drop-down was a double-click and ignored.
+* Shared: `include/newui/popupframe.h` gets `setAnchor(Rect)` (inline, stored in `anchor_`; only Wayland reads it),
+  `src/controls.cpp` sets it to the control's screen rect before placing the popup.
+* GUI automation on Linux (plan 7.16 B, done early on request): the Mac's socket server moved to the shared
+  `src/common/automation_unixsocket.cpp` (Mac: `automation_macos.mm` keeps the socket path and the AppKit parts; Linux:
+  `SO_PEERCRED`, `MSG_NOSIGNAL`); `src/linux/wayland/automation_wayland.cpp` (socket in `$XDG_RUNTIME_DIR`); a new
+  `input` command (`src/automation.cpp`, events → `detail::injectInput`; Windows and the Mac refuse it) that
+  `WaylandConnection::inject*` feeds through the real pointer-frame dispatch and `keyDown`/`keyUp` (Windows VK →
+  newui vk in `automation.cpp`; key text as xkb gives it on a US layout; modifiers kept apart from xkb's). Pointer input
+  goes to the newest shown toplevel or its popup under the point. A popup opened by injected input gets no grab
+  (`lastInputInjected`); an injected press outside it dismisses it and is swallowed.
+* Driver: `tools/guitest/newui_guitest/_linux_app.py` (`LinuxApp`, chosen in `_platform.py`): the socket transport,
+  input as `input` events, no input guard or foreground, `PR_SET_PDEATHSIG` so the app dies with the driver.
+* `mvc1` joins the Linux examples, with `--automation <name>` where CMake defines `NEWUI_EXAMPLE_AUTOMATION` (Linux only)
+  and names on its drop-down and label. `examples/tests/gui/test_mvc1_gui.py`: 8 tests (drop-down: row click, click
+  elsewhere, arrow closes, keyboard + Enter, Escape, reopen; list: row click, wheel). Pass on WSLg and nested GNOME 46.
+* Screenshot: `docs/screenshots/wayland-mvc1-dropdown.png` (WSLg).
+* Unit tests: `test_automation.cpp` (shared) and `test_automation_linux.cpp` now run on Linux. GCC 842, Clang 842,
+  pregen 842, headless 811. wincheck clean: `src/automation.cpp`, `src/win32/automation_win32.cpp`, `src/controls.cpp`,
+  `examples/mvc1.cpp`.
+* Not verified: the real grab path with a real mouse (the tests can't make one): on GNOME, click the drop-down, then
+  click outside it, on the arrow again, and in another app; use the arrow keys while it is open. The Mac's automation
+  after the move (build, `newui_tests --gtest_filter='*Automation*'`, and a `manyrows` GUI run if handy).
+* Shared files for the Windows build: `include/newui/popupframe.h`, `src/controls.cpp`, `src/automation.cpp`,
+  `src/automation_platform.h`, `src/win32/automation_win32.cpp`, `examples/mvc1.cpp`, `CMakeLists.txt`,
+  `tools/guitest` (Python; `_platform.py`). Mac: those plus `src/macos/automation_macos.mm`,
+  `src/common/automation_unixsocket.cpp`.
+
+### Nested GNOME testing and progress bars (2026-12-15): committed (b03af47)
 
 * Nested GNOME 46 in WSL (the user installed `gnome-shell`): `dbus-run-session -- gnome-shell --nested --wayland
   --no-x11 --wayland-display=newui-gnome` (`--no-x11`: WSLg's `/tmp/.X11-unix` lacks the sticky bit Xwayland needs).
@@ -37,7 +83,7 @@ and what's open. Claude doesn't commit; changes stay in the working tree.
 * Shared files for the Windows build: `src/fluentstyles.cpp`, `examples/controls1.cpp` (wincheck clean). GCC 826,
   Clang 826, headless 811.
 
-### Phase 1, step 5 (wm_capabilities, shadow and corners, protocol fallback): done, not yet built on Windows or the Mac
+### Phase 1, step 5 (wm_capabilities, shadow and corners, protocol fallback): done, committed
 
 * `xdg_toplevel.wm_capabilities` (xdg-shell v5; applied with the configure that follows it): caption buttons are a list
   (`captionButtons()`): close always, maximize and minimize only if offered; drawing, hit-testing and the title's clip

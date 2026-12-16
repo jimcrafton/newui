@@ -355,7 +355,9 @@ to a positioner anchor on its parent. Consequences:
 
 ### 7.16 GUI test automation ⚠
 
-`automation.cpp` is Windows-only today (named pipe server; the driver uses `SendInput`).
+`automation.cpp` was Windows-only (named pipe server; the driver uses `SendInput`); the Mac added a Unix socket and
+CGEvent. Path B below is done (2026-12-15, ahead of 2b, at the user's request): the socket server shared with the Mac,
+the `input` command, `LinuxApp` in the driver, `examples/tests/gui/test_mvc1_gui.py`. Path A is still to do.
 
 * App side: transport behind a small interface; Unix domain socket in `$XDG_RUNTIME_DIR` on Linux. The JSON command
   protocol stays the same, so the Python driver keeps its API.
@@ -371,7 +373,7 @@ to a positioner anchor on its parent. Consequences:
     (popup grabs, compositor dismissal, clipboard copy, drag start).
 * Most tests run with B (CI and the user's desktop); an end-to-end set runs with A under headless mutter: popups,
   focus, clipboard, drag and drop.
-* `automation.md` gets a Linux section.
+* `automation.md` gets a Linux section (done).
 
 ### 7.17 System services
 
@@ -443,7 +445,7 @@ the fork's Windows backend; Linux follows. The subsurface route (1) doesn't need
 | 0 | Headless Linux build: 4.1 shared changes, CMake branch, reflectgen on Linux, `src/common` stubs, Linux RunLoop, fontconfig FontManager, first-cut text engine (Blend2D shaping), XDG paths, bundle, inotify | `libnewui.a` builds with GCC and Clang; `newui_tests` passes headless; Windows and Mac still build and pass |
 | 1 | First Wayland window: connection/registry/seat, toplevel, shm present with frame pacing, CSD (move, resize, caption buttons, maximize), integer + fractional scale, pointer, keyboard + xkb + repeat, cursors, close/quit | `example1`, `layout1`, `animation1` run on GNOME; live resize smooth; typing works with a non-US layout and dead keys; 100% and 200% scale |
 | 2a | Popups (`DropDownList`, `PopupTool`, `CalloutTool`, tooltips), `MenuPopup` context menus, `ToolFrame`, dialogs + modality, message boxes, portal file chooser, clipboard (+ primary), hotkeys, portal appearance (dark/accent) | `mvc1`, `controls1`, `themes1`, `dialogs1`, `command1` behave as on Windows |
-| 2b | HarfBuzz + SheenBidi + libunibreak text engine, font fallback, text-input-v3 (IME), drag and drop, newui file dialog fallback, automation socket + in-app injection | the text tests pass; Arabic/Hebrew and CJK hand test; an IME (ibus) works; `dragdrop1` works with Files |
+| 2b | HarfBuzz + SheenBidi + libunibreak text engine, font fallback, text-input-v3 (IME), drag and drop, newui file dialog fallback (automation socket + in-app injection: done early, in 2a) | the text tests pass; Arabic/Hebrew and CJK hand test; an IME (ibus) works; `dragdrop1` works with Files |
 | 3 | Polish: tablet (pen), pinch/swipe gestures, xdg-activation, colour emoji decision (FreeType?), `.desktop`/icons, headless-mutter end-to-end tests with real input, KDE/sway smoke test | curvy runs on Linux |
 | G1 | GPU views via subsurface: volk + Vulkan-Headers, a view that owns a `wl_subsurface` + swapchain, resize in synchronized mode, scroll clipping with viewporter (can start any time after Phase 1) | a Linux counterpart of `swapchain2`: an animated Vulkan view inside a newui window, smooth through live resize |
 | G2 | `PresentBackend::Vulkan` with shared-memory fallback, timed with the fork's Linux backend and the shared `PresentSurface` render-target change | the fork renders a whole window on the GPU on GNOME; falls back cleanly with no Vulkan device; measured against shared memory |

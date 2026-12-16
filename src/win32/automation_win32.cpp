@@ -206,5 +206,10 @@ void stopAutomationServer() {
     }
 }
 
+bool injectInput(const std::vector<AutomationInput>&, std::string& error) {
+    error = "input is sent as real events on Windows (SendInput)";
+    return false;
+}
+
 }
 }

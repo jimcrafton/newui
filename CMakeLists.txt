@@ -357,9 +357,9 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
             "src/linux/wayland/keyboard_wayland.cpp"
             "src/linux/wayland/frame_wayland.cpp"
             "src/linux/wayland/rootview_wayland.cpp"
+            "src/linux/wayland/popupframe_wayland.cpp"
+            "src/linux/wayland/controls_wayland.cpp"
             "src/common/menus_stub.cpp"
-            "src/common/popupframe_stub.cpp"
-            "src/common/controls_stub.cpp"
             "src/common/popuptool_stub.cpp"
             "src/common/dialogs_stub.cpp"
             "src/common/clipboardmgr_inprocess.cpp"
@@ -533,12 +533,15 @@ if(APPLE AND NOT CMAKE_SYSTEM_NAME STREQUAL "iOS")
     add_subdirectory(demos/manyrows)
 endif()
 
-# The examples that run on Linux (Wayland) so far: plan section 8, Phase 1.
+# The examples that run on Linux (Wayland) so far: plan section 8, Phase 1, and Phase 2a as it goes.
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NEWUI_WAYLAND)
-    foreach(example example1 layout1 animation1 controls1)
+    foreach(example example1 layout1 animation1 controls1 mvc1)
         add_executable(${example} examples/${example}.cpp)
         target_link_libraries(${example} PRIVATE newui)
     endforeach()
+    # GUI automation (automation.md): `mvc1 --automation <name>` serves it to the test driver (examples/tests/gui).
+    target_link_libraries(mvc1 PRIVATE newui_automation)
+    target_compile_definitions(mvc1 PRIVATE NEWUI_EXAMPLE_AUTOMATION)
 endif()
 
 # GoogleTest - Testing Framework
@@ -553,12 +556,16 @@ add_subdirectory(3rdparty/googletest)
 
 enable_testing()
 # Opt-in GUI-test automation (see include/newui/automation.h): only test builds link this.
-if(WIN32 OR (APPLE AND NOT CMAKE_SYSTEM_NAME STREQUAL "iOS"))
+if(WIN32 OR (APPLE AND NOT CMAKE_SYSTEM_NAME STREQUAL "iOS") OR (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NEWUI_WAYLAND))
     add_library(newui_automation STATIC include/newui/automation.h src/automation.cpp src/automation_platform.h)
     if(WIN32)
         target_sources(newui_automation PRIVATE src/win32/automation_win32.cpp)
+    elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        target_sources(newui_automation PRIVATE src/linux/wayland/automation_wayland.cpp src/common/automation_unixsocket.cpp)
+        target_include_directories(newui_automation PRIVATE "${newui_wayland_generated_dir}")
+        target_link_libraries(newui_automation PRIVATE PkgConfig::WAYLAND)
     else()
-        target_sources(newui_automation PRIVATE src/macos/automation_macos.mm)
+        target_sources(newui_automation PRIVATE src/macos/automation_macos.mm src/common/automation_unixsocket.cpp)
         set_source_files_properties(src/macos/automation_macos.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
     endif()
     target_link_libraries(newui_automation PUBLIC newui)

@@ -5969,6 +5969,7 @@ namespace newui {
         }
 
         Rect popupBounds(screenPt.x, screenPt.y, bounds().size().width, popupHeight);
+        popup_->setAnchor(Rect(controlTopLeftScreen, bounds().size()));
 
         if (firstOpen) {
             popup_->setBounds(popupBounds);

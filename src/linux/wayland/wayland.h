@@ -5,14 +5,16 @@
 //   DisplaySource on the thread that connected.
 // WaylandWindow: one per Frame: a wl_surface with an xdg_toplevel, the decorations newui draws itself (title bar,
 //   border, resize margin), shared-memory buffers and frame pacing. Its RootView's image is copied into the buffer
-//   below the title bar.
+//   below the title bar. A PopupFrame's is an xdg_popup instead (plan 7.12): a border, rounded corners and a shadow,
+//   placed by the compositor next to its parent window, and only there (a surface) while shown.
 // WaylandView: a RootView's view handle.
 //
 // Units. The compositor talks in logical units (surface coordinates); newui in device pixels, logical × scale (plan 7.4:
 // integer through wl_surface.set_buffer_scale, fractional through wp_fractional_scale_v1 and a wp_viewport). A
 // window's "geometry" is what the compositor treats as the window (xdg_surface.set_window_geometry): the border, title
 // bar and client area, without the transparent resize margin around them. Frame bounds are the geometry in device
-// pixels; "screen" coordinates are geometry coordinates in device pixels (plan 7.11: a toplevel has no position).
+// pixels; "screen" coordinates are geometry coordinates in device pixels (plan 7.11: a toplevel has no position). A
+// popup's screen coordinates are its toplevel's: the popup sits at screenOrigin() in them.
 #include "newui/cursor.h"
 #include "newui/frame.h"
 #include "newui/geometry.h"
@@ -27,6 +29,7 @@
 #include <wayland-client.h>
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -34,6 +37,8 @@
 struct xdg_wm_base;
 struct xdg_surface;
 struct xdg_toplevel;
+struct xdg_popup;
+struct xdg_positioner;
 struct wp_viewporter;
 struct wp_viewport;
 struct wp_fractional_scale_manager_v1;
@@ -127,6 +132,20 @@ namespace newui {
 
             // The serial of the latest pointer press: moving, resizing and the window menu need a recent one.
             std::uint32_t lastPressSerial = 0;
+            // The latest pointer press or key press: what a popup's grab is made with.
+            std::uint32_t lastInputSerial = 0;
+            // The latest press was injected (automation): it has no serial, so a popup it opens can't have a grab.
+            bool lastInputInjected = false;
+
+            // Input a GUI test has the app deliver to itself (automation's "input", plan 7.16 B), through the paths the
+            // compositor's events take. Pointer events go to the newest toplevel (or the popup of it under the point);
+            // screen is in that toplevel's screen coordinates. Keys go to the toplevel with the keyboard, else that one.
+            void injectMove(const Point& screen);
+            void injectButton(int button, bool pressed);   // 0 left, 1 right, 2 middle
+            void injectWheel(int notches);                 // positive: up
+            void injectKey(std::uint32_t vk, bool pressed);
+            void injectText(const std::string& text);
+            WaylandWindow* keyboardWindow() const { return keyboardFocus_; }
 
             // Shows cursor while the pointer is over a window's client area (views call it as the pointer moves): a
             // custom one's image, else its kind.
@@ -142,7 +161,7 @@ namespace newui {
             void forgetWindow(WaylandWindow* window);
 
             // newui's key mask (kmShift, kmCtrl, kmAlt) for the modifiers held now.
-            std::uint32_t keyMask() const { return xkb_.keyMask(); }
+            std::uint32_t keyMask() const { return xkb_.keyMask() | injectedKeys_; }
 
             // The registry's and the seat's listeners (connection_wayland.cpp).
             void bindGlobal(std::uint32_t name, const char* interface, std::uint32_t version);
@@ -186,6 +205,8 @@ namespace newui {
                 bool hasAxis = false, hasDiscrete = false;
             };
             PendingPointer pending_;
+            std::uint32_t injectedKeys_ = 0;        // modifiers held by injected keys (kmShift, kmCtrl, kmAlt)
+            std::uint32_t swallowedButtons_ = 0;    // injected presses that dismissed a popup: their releases go nowhere
             WaylandWindow* pointerFocus_ = nullptr;
             std::uint32_t enterSerial_ = 0;
             double pointerX_ = 0, pointerY_ = 0;   // surface-local logical units
@@ -222,8 +243,16 @@ namespace newui {
             void releaseKeyboard();
             void handleKey(std::uint32_t keycode, bool pressed, bool repeat);
             void stopRepeat();
+            void keyboardEntered(WaylandWindow* window);
+            void keyboardLeft();
+            void flushKeyboardLeave();
             wl_keyboard* keyboard_ = nullptr;
+            // The toplevel with the keyboard. While one of its popups has it (a grab), the keys still go to the toplevel,
+            // as they do to the owner of a non-activating popup on Windows.
             WaylandWindow* keyboardFocus_ = nullptr;
+            // A leave not yet passed on: the enter that usually follows in the same batch may be for the same toplevel
+            // (focus moving to or from one of its popups), and then the toplevel keeps its focus.
+            bool keyboardLeavePending_ = false;
             XkbKeyboard xkb_;
             std::int32_t repeatRate_ = 25;      // keys a second; 0: no repeat
             std::int32_t repeatDelay_ = 600;    // ms
@@ -234,6 +263,8 @@ namespace newui {
         class WaylandWindow : public WaylandHandle {
         public:
             explicit WaylandWindow(Frame& frame);
+            // A popup of parent (a toplevel or another popup), with no surface until it is shown.
+            WaylandWindow(Frame& frame, WaylandWindow* parent);
             ~WaylandWindow();
 
             WaylandWindow(const WaylandWindow&) = delete;
@@ -246,6 +277,36 @@ namespace newui {
             Frame& frame() const { return frame_; }
             wl_surface* surface() const { return surface_; }
             static WaylandWindow* fromSurface(wl_surface* surface);
+
+            bool isPopup() const { return popupRole_; }
+            WaylandWindow* parent() const { return parent_; }
+            // The toplevel at the root of a chain of popups (this window, if it is one).
+            WaylandWindow* toplevel();
+
+            // Popups. bounds: where the popup goes, in screen coordinates (device pixels; see above); anchor: what it opens
+            // from (a drop-down's control: the popup flips to its other side if there is no room), or empty. While shown,
+            // the compositor moves it again. The popup takes its parent's scale until the compositor gives it its own.
+            void placePopup(const Rect& bounds, const Rect& anchor);
+            // Maps the popup where placePopup() put it, with a grab (the keyboard, and dismissed by a click elsewhere) made
+            // with the latest input. False if the compositor refuses.
+            bool showPopup();
+            // Unmaps it: the surface goes, the window (and its frame and view) stays.
+            void hidePopup();
+            bool isShown() const { return surface_ != nullptr && configured_; }
+            // Where this window's geometry is in screen coordinates: the origin for a toplevel.
+            Point screenOrigin() const;
+
+            // For injected input. The newest toplevel that is shown; in a toplevel, the window under a screen point (its
+            // newest popup there, else itself); a screen point in this window's surface coordinates (logical).
+            static WaylandWindow* injectionTarget();
+            WaylandWindow* windowAt(const Point& screen);
+            Point surfacePoint(const Point& screen) const;
+            // A press at window (null: none of ours) dismisses the shown popups that have no grab (opened by injected
+            // input) and aren't window or under it, as the compositor would. Whether any was.
+            static bool dismissUngrabbedPopups(WaylandWindow* window);
+            // A shown popup was dismissed by the compositor (a click outside it, or its grab refused); called on a later
+            // turn of the run loop.
+            std::function<void()> onPopupDone;
 
             // The first configure applied, from here on sizes are the compositor's.
             void start();
@@ -308,6 +369,11 @@ namespace newui {
             };
 
             void configureToplevel(std::int32_t width, std::int32_t height, wl_array* states);
+            void configurePopup(std::int32_t x, std::int32_t y, std::int32_t width, std::int32_t height);
+            void popupDone();
+            xdg_positioner* makePositioner() const;
+            void createSurface();      // the wl_surface, with its viewport and fractional scale
+            void destroySurface();     // and the role, buffers and frame callback with it
             void configureSurface(std::uint32_t serial);
             void applyConfigure();
             void frameDone();
@@ -350,12 +416,15 @@ namespace newui {
             std::uint32_t keys() const;   // the modifiers held now, as a newui key mask
 
             Frame& frame_;
+            const bool popupRole_ = false;
+            WaylandWindow* parent_ = nullptr;   // a popup's
             WaylandView* view_ = nullptr;
             const BLImage* image_ = nullptr;    // the view's image, as last presented
 
             wl_surface* surface_ = nullptr;
             xdg_surface* xdgSurface_ = nullptr;
             xdg_toplevel* toplevel_ = nullptr;
+            xdg_popup* popup_ = nullptr;
             zxdg_toplevel_decoration_v1* decoration_ = nullptr;
             wl_callback* frameCallback_ = nullptr;
             wp_viewport* viewport_ = nullptr;   // set: buffers are any size, shown at the logical size (fractional)
@@ -382,6 +451,15 @@ namespace newui {
             bool inConfigure_ = false;
             bool needsCommit_ = false;
             bool closing_ = false;              // a requestClose() is queued
+
+            // A popup's placement, logical units relative to its parent's geometry: what was asked for and where the
+            // compositor put it.
+            BLRectI popupRect_{}, popupAnchor_{};
+            bool popupHasAnchor_ = false;
+            int popupX_ = 0, popupY_ = 0, pendingPopupX_ = 0, pendingPopupY_ = 0;
+            std::uint32_t repositionToken_ = 0;
+            bool dismissing_ = false;           // a popup_done is queued
+            bool grabbed_ = false;              // the popup was shown with a grab
 
             std::vector<std::unique_ptr<Buffer>> buffers_;
             unsigned decorVersion_ = 1;

@@ -15,6 +15,7 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cerrno>
 #include <cmath>
 #include <cstdio>
@@ -177,6 +178,8 @@ namespace newui {
                 }
                 if (state == WL_POINTER_BUTTON_STATE_PRESSED) {
                     c->lastPressSerial = serial;
+                    c->lastInputSerial = serial;
+                    c->lastInputInjected = false;
                 }
                 c->pending_.hasButton = true;
                 c->pending_.button = button;
@@ -530,6 +533,7 @@ namespace newui {
             if (keyboardFocus_ == window) {
                 stopRepeat();
                 keyboardFocus_ = nullptr;
+                keyboardLeavePending_ = false;
             }
             if (pending_.enterWindow == window) {
                 pending_.enterWindow = nullptr;
@@ -753,6 +757,73 @@ namespace newui {
             }
         }
 
+
+        namespace {
+
+            std::uint32_t injectedTime() {
+                using namespace std::chrono;
+                return std::uint32_t(duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count());
+            }
+
+        }
+
+        void WaylandConnection::injectMove(const Point& screen) {
+            WaylandWindow* toplevel = WaylandWindow::injectionTarget();
+            if (toplevel == nullptr) {
+                return;
+            }
+            WaylandWindow* window = toplevel->windowAt(screen);
+            const Point local = window->surfacePoint(screen);
+            pending_ = PendingPointer{};
+            pending_.x = wl_fixed_from_double(local.x);
+            pending_.y = wl_fixed_from_double(local.y);
+            pending_.buttonTime = injectedTime();
+            if (pointerFocus_ != window) {
+                // As the compositor does: leave and enter, then the motion (which the view sees) in a frame of its own.
+                pending_.left = pointerFocus_ != nullptr;
+                pending_.entered = true;
+                pending_.enterWindow = window;
+                dispatchPointerFrame();
+                pending_.x = wl_fixed_from_double(local.x);
+                pending_.y = wl_fixed_from_double(local.y);
+                pending_.buttonTime = injectedTime();
+            }
+            pending_.moved = true;
+            dispatchPointerFrame();
+        }
+
+        void WaylandConnection::injectButton(int button, bool pressed) {
+            const std::uint32_t bit = 1u << button;
+            if (pressed) {
+                lastInputInjected = true;
+                if (WaylandWindow::dismissUngrabbedPopups(pointerFocus_)) {
+                    swallowedButtons_ |= bit;   // the click that closes a popup does nothing else, as on Windows
+                    return;
+                }
+            } else if ((swallowedButtons_ & bit) != 0) {
+                swallowedButtons_ &= ~bit;
+                return;
+            }
+            if (pointerFocus_ == nullptr) {
+                return;
+            }
+            pending_ = PendingPointer{};
+            pending_.hasButton = true;
+            pending_.button = button == 1 ? BTN_RIGHT : button == 2 ? BTN_MIDDLE : BTN_LEFT;
+            pending_.buttonState = pressed ? WL_POINTER_BUTTON_STATE_PRESSED : WL_POINTER_BUTTON_STATE_RELEASED;
+            pending_.buttonTime = injectedTime();
+            dispatchPointerFrame();
+        }
+
+        void WaylandConnection::injectWheel(int notches) {
+            if (pointerFocus_ == nullptr || notches == 0) {
+                return;
+            }
+            pending_ = PendingPointer{};
+            pending_.hasDiscrete = true;
+            pending_.discrete120[0] = -notches * 120;   // Wayland's vertical axis points down
+            dispatchPointerFrame();
+        }
     }
 
 }

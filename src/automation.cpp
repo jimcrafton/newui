@@ -2,6 +2,7 @@
 #include "automation_platform.h"
 
 #include "newui/controls.h"
+#include "newui/keyboard_constants.h"
 #include "newui/menus.h"
 #include "newui/reflection.h"
 #include "newui/rootview.h"
@@ -24,7 +25,8 @@
 #include <typeindex>
 #include <typeinfo>
 
-// The transport and the other OS-specific parts are in src/win32 and src/macos (automation_platform.h).
+// The transport and the other OS-specific parts are in src/win32, src/macos, src/linux/wayland and
+// src/common/automation_unixsocket.cpp (automation_platform.h).
 //
 // Protocol v1: one JSON object per line in, one per line out.
 //   {"id":1,"cmd":"hello"}                        -> {"id":1,"ok":true,"protocol":1}
@@ -44,6 +46,11 @@
 //   {"cmd":"screenshot","name":"root","path":"C:\\x.bmp"}  -> {"ok":true,"path":".."}  (name = a RootView)
 //   {"cmd":"idle"}                                -> replies once the loop has nothing pending
 //   {"cmd":"pointer"}                             -> hidden (UIInputManager::hidePointer is in force), x, y (screen pixels)
+//   {"cmd":"input","events":[...]}               -> the app delivers the events to itself, in order (Linux/Wayland, where
+//       a driver cannot send input to another program; elsewhere fails, as real input is used). Events:
+//       {"type":"move","x":..,"y":..} (screen pixels), {"type":"down"|"up","button":"left"|"right"|"middle"},
+//       {"type":"wheel","notches":n} (positive up), {"type":"keyDown"|"keyUp","vk":<Windows virtual-key code>},
+//       {"type":"text","text":".."} (characters, layout-independent).
 // Failure: {"id":..,"ok":false,"error":".."}. "id" is echoed when given.
 
 namespace newui {
@@ -458,6 +465,94 @@ std::string screenshotReply(const Request& request) {
     return reply(request, true, "\"path\":" + quote(path));
 }
 
+// The driver speaks Windows virtual-key codes (tools/guitest/newui_guitest/keys.py); newui's own differ.
+std::uint32_t keyForWindowsVk(int vk) {
+    if (vk >= 'A' && vk <= 'Z') return vkLetterA + std::uint32_t(vk - 'A');
+    if (vk >= '0' && vk <= '9') return vkNumber0 + std::uint32_t(vk - '0');
+    if (vk >= 0x70 && vk <= 0x7B) return vkF1 + std::uint32_t(vk - 0x70);
+    switch (vk) {
+    case 0x08: return vkBackSpace;
+    case 0x09: return vkTab;
+    case 0x0D: return vkReturn;
+    case 0x10: return vkShift;
+    case 0x11: return vkCtrl;
+    case 0x12: return vkAlt;
+    case 0x13: return vkPause;
+    case 0x14: return vkCapsLock;
+    case 0x1B: return vkEscape;
+    case 0x20: return vkSpaceBar;
+    case 0x21: return vkPgUp;
+    case 0x22: return vkPgDown;
+    case 0x23: return vkEnd;
+    case 0x24: return vkHome;
+    case 0x25: return vkLeftArrow;
+    case 0x26: return vkUpArrow;
+    case 0x27: return vkRightArrow;
+    case 0x28: return vkDownArrow;
+    case 0x2D: return vkInsert;
+    case 0x2E: return vkDelete;
+    default: return vkUndefined;
+    }
+}
+
+std::string inputReply(const Request& request) {
+    const json5::value* events = request.find("events");
+    if (events == nullptr || !events->is_array()) {
+        return failure(request, "input needs an events array");
+    }
+    std::vector<detail::AutomationInput> inputs;
+    for (const json5::value& event : json5::array_view(*events)) {
+        if (!event.is_object()) {
+            return failure(request, "an input event is not an object");
+        }
+        std::string type, button, text;
+        double x = 0, y = 0, notches = 0, vk = -1;
+        for (const auto& [key, value] : json5::object_view(event)) {
+            const std::string k = key;
+            if (k == "type") type = value.get_c_str();
+            else if (k == "button") button = value.get_c_str();
+            else if (k == "text") text = value.get_c_str();
+            else if (k == "x") x = value.get<double>();
+            else if (k == "y") y = value.get<double>();
+            else if (k == "notches") notches = value.get<double>();
+            else if (k == "vk") vk = value.get<double>();
+        }
+        detail::AutomationInput input;
+        using Kind = detail::AutomationInput::Kind;
+        if (type == "move") {
+            input.kind = Kind::Move;
+            input.x = x;
+            input.y = y;
+        } else if (type == "down" || type == "up") {
+            input.kind = type == "down" ? Kind::ButtonDown : Kind::ButtonUp;
+            input.button = button == "right" ? 1 : button == "middle" ? 2 : 0;
+            if (!button.empty() && button != "left" && input.button == 0) {
+                return failure(request, "unknown mouse button '" + button + "'");
+            }
+        } else if (type == "wheel") {
+            input.kind = Kind::Wheel;
+            input.notches = int(notches);
+        } else if (type == "keyDown" || type == "keyUp") {
+            input.kind = type == "keyDown" ? Kind::KeyDown : Kind::KeyUp;
+            input.vk = keyForWindowsVk(int(vk));
+            if (input.vk == vkUndefined) {
+                return failure(request, "no key for virtual-key code " + std::to_string(int(vk)));
+            }
+        } else if (type == "text") {
+            input.kind = Kind::Text;
+            input.text = text;
+        } else {
+            return failure(request, "unknown input event type '" + type + "'");
+        }
+        inputs.push_back(std::move(input));
+    }
+    std::string error;
+    if (!detail::injectInput(inputs, error)) {
+        return failure(request, error);
+    }
+    return reply(request, true, "");
+}
+
 std::atomic<bool> stopping{false};
 
 std::string runOnLoop(RunLoop& loop, const std::string& line) {
@@ -529,6 +624,9 @@ std::string Automation::handle(const std::string& requestJson) {
     }
     if (cmd == "screenshot") {
         return screenshotReply(request);
+    }
+    if (cmd == "input") {
+        return inputReply(request);
     }
     if (cmd == "idle") {
         return reply(request, true, "");

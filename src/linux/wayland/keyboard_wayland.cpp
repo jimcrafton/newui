@@ -353,27 +353,22 @@ namespace newui {
 
             static void enter(void* data, wl_keyboard*, std::uint32_t, wl_surface* surface, wl_array*) {
                 auto* c = static_cast<WaylandConnection*>(data);
-                WaylandWindow* window = surface != nullptr ? WaylandWindow::fromSurface(surface) : nullptr;
-                c->keyboardFocus_ = window;
-                if (window != nullptr) {
-                    window->keyboardEnter();
-                }
+                c->keyboardEntered(surface != nullptr ? WaylandWindow::fromSurface(surface) : nullptr);
             }
 
             static void leave(void* data, wl_keyboard*, std::uint32_t, wl_surface*) {
-                auto* c = static_cast<WaylandConnection*>(data);
-                c->stopRepeat();
-                c->xkb_.resetCompose();
-                WaylandWindow* window = c->keyboardFocus_;
-                c->keyboardFocus_ = nullptr;
-                if (window != nullptr) {
-                    window->keyboardLeave();
-                }
+                static_cast<WaylandConnection*>(data)->keyboardLeft();
             }
 
-            static void key(void* data, wl_keyboard*, std::uint32_t, std::uint32_t, std::uint32_t key, std::uint32_t state) {
+            static void key(void* data, wl_keyboard*, std::uint32_t serial, std::uint32_t, std::uint32_t key, std::uint32_t state) {
+                auto* c = static_cast<WaylandConnection*>(data);
+                const bool pressed = state == WL_KEYBOARD_KEY_STATE_PRESSED;
+                if (pressed) {
+                    c->lastInputSerial = serial;
+                    c->lastInputInjected = false;
+                }
                 // Evdev codes are 8 below xkb's.
-                static_cast<WaylandConnection*>(data)->handleKey(key + 8, state == WL_KEYBOARD_KEY_STATE_PRESSED, false);
+                c->handleKey(key + 8, pressed, false);
             }
 
             static void modifiers(void* data, wl_keyboard*, std::uint32_t, std::uint32_t depressed, std::uint32_t latched,
@@ -411,6 +406,47 @@ namespace newui {
             }
         }
 
+        // The keyboard moving to or from one of the focused toplevel's popups is no change of focus.
+        void WaylandConnection::keyboardEntered(WaylandWindow* window) {
+            WaylandWindow* target = window != nullptr ? window->toplevel() : nullptr;
+            if (keyboardLeavePending_) {
+                keyboardLeavePending_ = false;
+                if (target == keyboardFocus_) {
+                    return;
+                }
+                if (WaylandWindow* old = keyboardFocus_) {
+                    keyboardFocus_ = nullptr;
+                    old->keyboardLeave();
+                }
+            }
+            keyboardFocus_ = target;
+            if (target != nullptr) {
+                target->keyboardEnter();
+            }
+        }
+
+        void WaylandConnection::keyboardLeft() {
+            stopRepeat();
+            xkb_.resetCompose();
+            if (keyboardFocus_ == nullptr || keyboardLeavePending_) {
+                return;
+            }
+            // Passed on after this batch of events, unless an enter for the same toplevel comes first.
+            keyboardLeavePending_ = true;
+            RunLoop::current().post(this, [this]() { flushKeyboardLeave(); });
+        }
+
+        void WaylandConnection::flushKeyboardLeave() {
+            if (!keyboardLeavePending_) {
+                return;
+            }
+            keyboardLeavePending_ = false;
+            if (WaylandWindow* old = keyboardFocus_) {
+                keyboardFocus_ = nullptr;
+                old->keyboardLeave();
+            }
+        }
+
         void WaylandConnection::releaseKeyboard() {
             stopRepeat();
             if (seatVersion >= WL_KEYBOARD_RELEASE_SINCE_VERSION) {
@@ -420,6 +456,7 @@ namespace newui {
             }
             keyboard_ = nullptr;
             xkb_.updateModifiers(0, 0, 0, 0);
+            keyboardLeavePending_ = false;
             if (WaylandWindow* window = keyboardFocus_) {
                 keyboardFocus_ = nullptr;
                 window->keyboardLeave();
@@ -469,6 +506,76 @@ namespace newui {
             window->keyDown(key.vk, xkb_.keyMask(), key.text, repeat);
         }
 
+
+        namespace {
+
+            // What a key types without the layout's help (injected keys have no keycode): what xkb gives on a US layout.
+            std::string injectedKeyText(std::uint32_t vk, std::uint32_t keys) {
+                if ((keys & (kmCtrl | kmAlt)) != 0) {
+                    return std::string();
+                }
+                const bool shift = (keys & kmShift) != 0;
+                if (vk >= vkLetterA && vk <= vkLetterZ) {
+                    return std::string(1, char((shift ? 'A' : 'a') + (vk - vkLetterA)));
+                }
+                if (vk >= vkNumber0 && vk <= vkNumber0 + 9 && !shift) {
+                    return std::string(1, char('0' + (vk - vkNumber0)));
+                }
+                switch (vk) {
+                    case vkSpaceBar: return " ";
+                    case vkReturn: return "\r";
+                    case vkTab: return "\t";
+                    case vkBackSpace: return "\b";
+                    case vkEscape: return "\x1b";
+                    default: return std::string();
+                }
+            }
+
+            std::uint32_t modifierBit(std::uint32_t vk) {
+                switch (vk) {
+                    case vkShift: return kmShift;
+                    case vkCtrl: return kmCtrl;
+                    case vkAlt: return kmAlt;
+                    default: return 0;
+                }
+            }
+
+        }
+
+        void WaylandConnection::injectKey(std::uint32_t vk, bool pressed) {
+            WaylandWindow* window = keyboardFocus_ != nullptr ? keyboardFocus_ : WaylandWindow::injectionTarget();
+            if (const std::uint32_t bit = modifierBit(vk)) {
+                injectedKeys_ = pressed ? (injectedKeys_ | bit) : (injectedKeys_ & ~bit);
+            }
+            if (window == nullptr) {
+                return;
+            }
+            if (pressed) {
+                lastInputInjected = true;
+                window->keyDown(vk, keyMask(), injectedKeyText(vk, keyMask()), false);
+            } else {
+                window->keyUp(vk, keyMask());
+            }
+        }
+
+        // Each character as a key of its own that types it, as Windows' VK_PACKET input does.
+        void WaylandConnection::injectText(const std::string& text) {
+            std::size_t i = 0;
+            while (i < text.size()) {
+                const unsigned char lead = static_cast<unsigned char>(text[i]);
+                const std::size_t length = lead < 0x80 ? 1 : (lead & 0xE0) == 0xC0 ? 2 : (lead & 0xF0) == 0xE0 ? 3 : 4;
+                const std::string character = text.substr(i, length);
+                i += length;
+                WaylandWindow* window = keyboardFocus_ != nullptr ? keyboardFocus_ : WaylandWindow::injectionTarget();
+                if (window == nullptr) {
+                    return;
+                }
+                lastInputInjected = true;
+                const std::uint32_t vk = lead < 0x80 ? characterVirtualKey(lead) : std::uint32_t(vkUndefined);
+                window->keyDown(vk, keyMask(), character, false);
+                window->keyUp(vk, keyMask());
+            }
+        }
     }
 
 }

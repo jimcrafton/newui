@@ -50,6 +50,11 @@ namespace newui {
         // RootView::localToScreen()).
         void moveTo(const Rect& screenBounds);
 
+        // What the popup opens from, in screen coordinates (a drop-down's control), or an empty rect for nothing. Set it
+        // before initialize() or moveTo(). Where an application can't place windows (Wayland), the compositor puts the
+        // popup next to it, and on its other side if there is no room; elsewhere it is unused.
+        void setAnchor(const Rect& screenAnchor) { anchor_ = screenAnchor; }
+
         void show();
         void hide();
         bool isVisible() const;
@@ -66,6 +71,7 @@ namespace newui {
 
     private:
         NativeWindowHandle owner_ = nullptr;
+        Rect anchor_;
 
         // A WH_MOUSE_LL (low-level, system-wide) hook, installed only
         // while shown, is used to detect an outside click - not

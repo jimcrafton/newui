@@ -2,6 +2,10 @@
 // compositors that leave them to the client (GNOME: title bar, caption buttons, border, a transparent resize margin),
 // shared-memory buffers paced by frame callbacks, and pointer input split between the decorations and the RootView.
 //
+// A PopupFrame's window is a popup (plan 7.12): an xdg_popup placed by an xdg_positioner relative to its parent, with a
+// grab, so the compositor gives it the keyboard and dismisses it (popup_done) on a click elsewhere. It has a border,
+// rounded corners and a shadow, no title bar, and is only a surface while it is shown.
+//
 // The view renders into its own image (PresentSurface). present() records which client pixels changed; a commit
 // brings a free buffer up to date (decorations if they changed since that buffer last had them, the client pixels it
 // is behind on) and attaches it. While a frame callback is outstanding, commits wait for it, so a burst of repaints
@@ -45,6 +49,10 @@ namespace newui {
             constexpr int kMinHeight = kTitleBar + 2 * kBorder + 20;
             constexpr int kDefaultWidth = 800, kDefaultHeight = 600;
             constexpr std::size_t kMaxBuffers = 4;
+
+            // The window of the latest press in a client area: a double-click is two presses on one window, as on Windows
+            // (a click on a popup in between breaks the pair).
+            WaylandWindow* lastClickWindow = nullptr;
 
             std::vector<WaylandWindow*>& allWindows() {
                 static std::vector<WaylandWindow*> windows;
@@ -151,6 +159,17 @@ namespace newui {
                 static_cast<WaylandWindow*>(data)->requestClose();
             }
 
+            static void popupConfigure(void* data, xdg_popup*, std::int32_t x, std::int32_t y, std::int32_t width,
+                                       std::int32_t height) {
+                static_cast<WaylandWindow*>(data)->configurePopup(x, y, width, height);
+            }
+
+            static void popupDone(void* data, xdg_popup*) {
+                static_cast<WaylandWindow*>(data)->popupDone();
+            }
+
+            static void popupRepositioned(void*, xdg_popup*, std::uint32_t) {}
+
             static void toplevelBounds(void*, xdg_toplevel*, std::int32_t, std::int32_t) {}
             // Sent before a configure, which applies it; an empty list means none of them.
             static void toplevelCapabilities(void* data, xdg_toplevel*, wl_array* capabilities) {
@@ -234,6 +253,17 @@ namespace newui {
                 return &l;
             }
 
+            static const xdg_popup_listener* popup() {
+                static const xdg_popup_listener l = [] {
+                    xdg_popup_listener result{};
+                    result.configure = &popupConfigure;
+                    result.popup_done = &popupDone;
+                    result.repositioned = &popupRepositioned;
+                    return result;
+                }();
+                return &l;
+            }
+
             static const zxdg_toplevel_decoration_v1_listener* decoration() {
                 static const zxdg_toplevel_decoration_v1_listener l = { &decorationConfigure };
                 return &l;
@@ -254,8 +284,20 @@ namespace newui {
             allWindows().push_back(this);
         }
 
+        WaylandWindow::WaylandWindow(Frame& frame, WaylandWindow* parent)
+            : WaylandHandle(Kind::Window), frame_(frame), popupRole_(true), parent_(parent) {
+            allWindows().push_back(this);
+            // A popup is drawn as an active window's, and starts at its parent's scale.
+            activated_ = pendingActivated_ = true;
+            scale120_ = parent->scale120_;
+        }
+
         WaylandWindow::~WaylandWindow() {
             RunLoop::current().cancelPosts(this);
+            if (lastClickWindow == this) {
+                lastClickWindow = nullptr;
+            }
+            destroySurface();
             auto& windows = allWindows();
             windows.erase(std::remove(windows.begin(), windows.end(), this), windows.end());
             if (WaylandConnection* connection = WaylandConnection::get()) {
@@ -264,31 +306,90 @@ namespace newui {
             if (view_ != nullptr) {
                 view_->window = nullptr;
             }
+        }
+
+        WaylandWindow* WaylandWindow::toplevel() {
+            WaylandWindow* window = this;
+            while (window->parent_ != nullptr) {
+                window = window->parent_;
+            }
+            return window;
+        }
+
+        void WaylandWindow::createSurface() {
+            WaylandConnection* connection = WaylandConnection::get();
+            surface_ = wl_compositor_create_surface(connection->compositor);
+            wl_surface_add_listener(surface_, Events::wlSurface(), this);
+            // A viewport where the compositor has fractional scales (or NEWUI_SCALE asks for one): the buffer is then
+            // any size, and the viewport shows it at the logical size. Otherwise integer scales, set_buffer_scale.
+            const int forced = WaylandConnection::forcedScale120();
+            if (connection->viewporter != nullptr && (connection->fractionalScale != nullptr || forced % 120 != 0)) {
+                viewport_ = wp_viewporter_get_viewport(connection->viewporter, surface_);
+                if (connection->fractionalScale != nullptr) {
+                    fractionalScale_ = wp_fractional_scale_manager_v1_get_fractional_scale(connection->fractionalScale, surface_);
+                    wp_fractional_scale_v1_add_listener(fractionalScale_, Events::fractional(), this);
+                }
+            }
+        }
+
+        void WaylandWindow::destroySurface() {
+            // Popups go before the surface they are popups of, the topmost first (xdg-shell requires both).
+            for (;;) {
+                const auto& windows = allWindows();
+                auto child = std::find_if(windows.begin(), windows.end(), [this](WaylandWindow* w) {
+                    return w->parent_ == this && w->surface_ != nullptr;
+                });
+                if (child == windows.end()) {
+                    break;
+                }
+                (*child)->hidePopup();
+            }
             if (frameCallback_ != nullptr) {
                 wl_callback_destroy(frameCallback_);
+                frameCallback_ = nullptr;
             }
+            // Buffers go with the surface: the compositor needn't release what a destroyed surface showed.
             for (auto& buffer : buffers_) {
                 wl_buffer_destroy(buffer->buffer);
                 munmap(buffer->data, buffer->bytes);
             }
+            buffers_.clear();
             if (decoration_ != nullptr) {
                 zxdg_toplevel_decoration_v1_destroy(decoration_);
+                decoration_ = nullptr;
             }
             if (fractionalScale_ != nullptr) {
                 wp_fractional_scale_v1_destroy(fractionalScale_);
+                fractionalScale_ = nullptr;
             }
             if (viewport_ != nullptr) {
                 wp_viewport_destroy(viewport_);
+                viewport_ = nullptr;
             }
             if (toplevel_ != nullptr) {
                 xdg_toplevel_destroy(toplevel_);
+                toplevel_ = nullptr;
+            }
+            if (popup_ != nullptr) {
+                xdg_popup_destroy(popup_);
+                popup_ = nullptr;
             }
             if (xdgSurface_ != nullptr) {
                 xdg_surface_destroy(xdgSurface_);
+                xdgSurface_ = nullptr;
             }
             if (surface_ != nullptr) {
                 wl_surface_destroy(surface_);
+                surface_ = nullptr;
             }
+            outputs_.clear();
+            preferredScale120_ = 0;
+            preferredBufferScale_ = 0;
+            bufferScale_ = 1;
+            configured_ = false;
+            started_ = false;
+            needsCommit_ = false;
+            pendingDamage_ = PixelRect{};
         }
 
         WaylandWindow* WaylandWindow::fromSurface(wl_surface* surface) {
@@ -307,18 +408,7 @@ namespace newui {
             }
 
             title_ = title;
-            surface_ = wl_compositor_create_surface(connection->compositor);
-            wl_surface_add_listener(surface_, Events::wlSurface(), this);
-            // A viewport where the compositor has fractional scales (or NEWUI_SCALE asks for one): the buffer is then
-            // any size, and the viewport shows it at the logical size. Otherwise integer scales, set_buffer_scale.
-            const int forced = WaylandConnection::forcedScale120();
-            if (connection->viewporter != nullptr && (connection->fractionalScale != nullptr || forced % 120 != 0)) {
-                viewport_ = wp_viewporter_get_viewport(connection->viewporter, surface_);
-                if (connection->fractionalScale != nullptr) {
-                    fractionalScale_ = wp_fractional_scale_manager_v1_get_fractional_scale(connection->fractionalScale, surface_);
-                    wp_fractional_scale_v1_add_listener(fractionalScale_, Events::fractional(), this);
-                }
-            }
+            createSurface();
             scale120_ = wantedScale120();
 
             // The size asked for is device pixels at the scale known now (NEWUI_SCALE, else 1: the compositor says
@@ -354,6 +444,203 @@ namespace newui {
             return configured_;
         }
 
+        // Screen rectangles to logical units in the parent's geometry.
+        void WaylandWindow::placePopup(const Rect& bounds, const Rect& anchor) {
+            const float s = parent_->scale();
+            const Point origin = parent_->screenOrigin();
+            popupRect_ = BLRectI(int(std::lround((bounds.left() - origin.x) / s)), int(std::lround((bounds.top() - origin.y) / s)),
+                                 std::max(1, int(std::lround(bounds.width() / s))), std::max(1, int(std::lround(bounds.height() / s))));
+            popupHasAnchor_ = anchor.width() > 0.0f && anchor.height() > 0.0f;
+            if (popupHasAnchor_) {
+                const int left = int(std::floor((anchor.left() - origin.x) / s)), top = int(std::floor((anchor.top() - origin.y) / s));
+                const int right = int(std::ceil((anchor.right() - origin.x) / s)), bottom = int(std::ceil((anchor.bottom() - origin.y) / s));
+                popupAnchor_ = BLRectI(left, top, std::max(1, right - left), std::max(1, bottom - top));
+            }
+            if (!isShown()) {
+                popupX_ = popupRect_.x;
+                popupY_ = popupRect_.y;
+                width_ = popupRect_.w;
+                height_ = popupRect_.h;
+                return;
+            }
+            WaylandConnection* connection = WaylandConnection::get();
+            if (connection->wmBaseVersion >= XDG_POPUP_REPOSITION_SINCE_VERSION) {
+                xdg_positioner* positioner = makePositioner();
+                xdg_popup_reposition(popup_, positioner, ++repositionToken_);
+                xdg_positioner_destroy(positioner);
+            } else {
+                hidePopup();
+                showPopup();
+            }
+        }
+
+        // Below or above the anchor (flipped by the compositor if there is no room on that side), else at the point asked
+        // for; slid sideways and shortened to stay on the screen.
+        xdg_positioner* WaylandWindow::makePositioner() const {
+            WaylandConnection* connection = WaylandConnection::get();
+            xdg_positioner* positioner = xdg_wm_base_create_positioner(connection->wmBase);
+            const BLRectI& r = popupRect_;
+            const BLRectI& a = popupAnchor_;
+            xdg_positioner_set_size(positioner, r.w, r.h);
+            if (popupHasAnchor_ && r.y >= a.y + a.h - 1) {
+                xdg_positioner_set_anchor_rect(positioner, a.x, a.y, a.w, a.h);
+                xdg_positioner_set_anchor(positioner, XDG_POSITIONER_ANCHOR_BOTTOM_LEFT);
+                xdg_positioner_set_gravity(positioner, XDG_POSITIONER_GRAVITY_BOTTOM_RIGHT);
+                xdg_positioner_set_offset(positioner, r.x - a.x, r.y - (a.y + a.h));
+            } else if (popupHasAnchor_ && r.y + r.h <= a.y + 1) {
+                xdg_positioner_set_anchor_rect(positioner, a.x, a.y, a.w, a.h);
+                xdg_positioner_set_anchor(positioner, XDG_POSITIONER_ANCHOR_TOP_LEFT);
+                xdg_positioner_set_gravity(positioner, XDG_POSITIONER_GRAVITY_TOP_RIGHT);
+                xdg_positioner_set_offset(positioner, r.x - a.x, r.y + r.h - a.y);
+            } else {
+                xdg_positioner_set_anchor_rect(positioner, r.x, r.y, 1, 1);
+                xdg_positioner_set_anchor(positioner, XDG_POSITIONER_ANCHOR_TOP_LEFT);
+                xdg_positioner_set_gravity(positioner, XDG_POSITIONER_GRAVITY_BOTTOM_RIGHT);
+            }
+            xdg_positioner_set_constraint_adjustment(positioner, XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_FLIP_Y |
+                                                                 XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_SLIDE_X |
+                                                                 XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_RESIZE_Y);
+            if (connection->wmBaseVersion >= XDG_POSITIONER_SET_REACTIVE_SINCE_VERSION) {
+                xdg_positioner_set_reactive(positioner);   // placed again if the parent moves or resizes
+            }
+            return positioner;
+        }
+
+        bool WaylandWindow::showPopup() {
+            if (surface_ != nullptr) {
+                return configured_;
+            }
+            WaylandConnection* connection = WaylandConnection::get();
+            if (connection == nullptr || parent_ == nullptr || parent_->xdgSurface_ == nullptr) {
+                return false;
+            }
+            createSurface();
+            scale120_ = wantedScale120();
+            width_ = pendingWidth_ = popupRect_.w;
+            height_ = pendingHeight_ = popupRect_.h;
+            xdgSurface_ = xdg_wm_base_get_xdg_surface(connection->wmBase, surface_);
+            xdg_surface_add_listener(xdgSurface_, Events::surface(), this);
+            xdg_positioner* positioner = makePositioner();
+            popup_ = xdg_surface_get_popup(xdgSurface_, parent_->xdgSurface_, positioner);
+            xdg_positioner_destroy(positioner);
+            xdg_popup_add_listener(popup_, Events::popup(), this);
+            // The grab: the keyboard comes here, and a click outside dismisses the popup. Without a recent input event
+            // the compositor refuses it, which dismisses the popup at once.
+            // Injected input has no serial: such a popup has no grab, and an injected press elsewhere dismisses it
+            // (dismissUngrabbedPopups()).
+            grabbed_ = connection->seat != nullptr && !connection->lastInputInjected;
+            if (grabbed_) {
+                xdg_popup_grab(popup_, connection->seat, connection->lastInputSerial);
+            }
+
+            wl_surface_commit(surface_);
+            for (int tries = 0; !configured_ && surface_ != nullptr && tries < 8; ++tries) {
+                if (wl_display_roundtrip(connection->display) < 0) {
+                    break;
+                }
+            }
+            if (!configured_) {
+                destroySurface();
+                return false;
+            }
+            start();
+            return true;
+        }
+
+        void WaylandWindow::hidePopup() {
+            if (surface_ == nullptr) {
+                return;
+            }
+            if (hover_ != Area::None || grab_ != Grab::None) {
+                pointerLeave();
+            }
+            destroySurface();
+            if (WaylandConnection* connection = WaylandConnection::get()) {
+                connection->forgetWindow(this);
+            }
+        }
+
+        void WaylandWindow::configurePopup(std::int32_t x, std::int32_t y, std::int32_t width, std::int32_t height) {
+            pendingPopupX_ = x;
+            pendingPopupY_ = y;
+            pendingWidth_ = width;
+            pendingHeight_ = height;
+        }
+
+        void WaylandWindow::popupDone() {
+            if (dismissing_) {
+                return;
+            }
+            dismissing_ = true;
+            // Not from inside the event: the popup's owner hides it, and may free it.
+            RunLoop::current().post(this, [this]() {
+                dismissing_ = false;
+                if (isShown() && onPopupDone) {
+                    onPopupDone();
+                }
+            });
+        }
+
+        Point WaylandWindow::screenOrigin() const {
+            if (!popupRole_ || parent_ == nullptr) {
+                return Point(0.0f, 0.0f);
+            }
+            const float s = parent_->scale();
+            const Point origin = parent_->screenOrigin();
+            return Point(origin.x + float(popupX_) * s, origin.y + float(popupY_) * s);
+        }
+
+        WaylandWindow* WaylandWindow::injectionTarget() {
+            const auto& windows = allWindows();
+            for (auto it = windows.rbegin(); it != windows.rend(); ++it) {
+                if (!(*it)->popupRole_ && (*it)->isShown()) {
+                    return *it;
+                }
+            }
+            return nullptr;
+        }
+
+        WaylandWindow* WaylandWindow::windowAt(const Point& screen) {
+            const auto& windows = allWindows();
+            for (auto it = windows.rbegin(); it != windows.rend(); ++it) {
+                WaylandWindow* w = *it;
+                if (!w->popupRole_ || !w->isShown() || w->toplevel() != this) {
+                    continue;
+                }
+                const Point origin = w->screenOrigin();
+                const Size size = w->geometrySize();
+                if (screen.x >= origin.x && screen.y >= origin.y && screen.x < origin.x + size.width &&
+                    screen.y < origin.y + size.height) {
+                    return w;
+                }
+            }
+            return this;
+        }
+
+        Point WaylandWindow::surfacePoint(const Point& screen) const {
+            const Point origin = screenOrigin();
+            const float s = scale();
+            return Point((screen.x - origin.x) / s + float(margin()), (screen.y - origin.y) / s + float(margin()));
+        }
+
+        bool WaylandWindow::dismissUngrabbedPopups(WaylandWindow* window) {
+            bool any = false;
+            for (WaylandWindow* w : std::vector<WaylandWindow*>(allWindows())) {
+                if (!w->popupRole_ || !w->isShown() || w->grabbed_) {
+                    continue;
+                }
+                bool keep = false;
+                for (WaylandWindow* at = window; at != nullptr && !keep; at = at->parent_) {
+                    keep = at == w;
+                }
+                if (!keep) {
+                    w->popupDone();
+                    any = true;
+                }
+            }
+            return any;
+        }
+
         void WaylandWindow::start() {
             started_ = true;
             applyConfigure();
@@ -379,7 +666,7 @@ namespace newui {
         }
 
         int WaylandWindow::titleBar() const {
-            return serverDecorations_ || fullscreen_ ? 0 : kTitleBar;
+            return popupRole_ || serverDecorations_ || fullscreen_ ? 0 : kTitleBar;
         }
 
         int WaylandWindow::px(int logical) const {
@@ -454,6 +741,9 @@ namespace newui {
             }
             if (wanted == 0 && preferredBufferScale_ > 0) {
                 wanted = preferredBufferScale_ * 120;
+            }
+            if (wanted == 0 && parent_ != nullptr) {
+                wanted = parent_->scale120_;   // a popup, until the compositor says
             }
             if (wanted == 0) {
                 // The compositor doesn't say: the largest scale of the outputs the window is on.
@@ -588,8 +878,8 @@ namespace newui {
             canWindowMenu_ = pendingCanWindowMenu_;
             // Zero: the client picks (keep what it has).
             if (pendingWidth_ > 0 && pendingHeight_ > 0) {
-                width_ = std::max(pendingWidth_, kMinWidth);
-                height_ = std::max(pendingHeight_, kMinHeight);
+                width_ = popupRole_ ? pendingWidth_ : std::max(pendingWidth_, kMinWidth);
+                height_ = popupRole_ ? pendingHeight_ : std::max(pendingHeight_, kMinHeight);
             }
 
             inConfigure_ = true;
@@ -597,7 +887,19 @@ namespace newui {
                 decorationsChanged();
             }
             xdg_surface_set_window_geometry(xdgSurface_, margin(), margin(), width_, height_);
-            WaylandAccess::sizeChange(frame_, geometrySize());
+            if (popupRole_) {
+                // Clicks on the shadow are outside the popup: they dismiss it.
+                WaylandConnection* connection = WaylandConnection::get();
+                wl_region* region = wl_compositor_create_region(connection->compositor);
+                wl_region_add(region, margin(), margin(), width_, height_);
+                wl_surface_set_input_region(surface_, region);
+                wl_region_destroy(region);
+                popupX_ = pendingPopupX_;
+                popupY_ = pendingPopupY_;
+                frame_.setBounds(Rect(screenOrigin(), geometrySize()));
+            } else {
+                WaylandAccess::sizeChange(frame_, geometrySize());
+            }
             // Always: the client area changes with the decorations even when the window size doesn't.
             WaylandAccess::updateViewBounds(frame_);
             inConfigure_ = false;
@@ -903,6 +1205,9 @@ namespace newui {
         WaylandWindow::Area WaylandWindow::hitTest(double x, double y, std::uint32_t& edges) const {
             edges = 0;
             const double gx = x - margin(), gy = y - margin();
+            if (popupRole_) {
+                return gx >= 0 && gy >= 0 && gx < width_ && gy < height_ ? Area::Client : Area::None;
+            }
             if (!serverDecorations_ && !maximized_ && !fullscreen_ && !tiled_) {
                 bool left = gx < kBorder, right = gx >= width_ - kBorder;
                 bool top = gy < kBorder, bottom = gy >= height_ - kBorder;
@@ -1073,9 +1378,10 @@ namespace newui {
                         // Down, up, double-click, up: the order Windows reports a double-click in, which the shared
                         // code expects.
                         const float slop = 4.0f * scale();
-                        const bool isDouble = !lastWasDouble_ && mask == lastClickButton_ &&
+                        const bool isDouble = !lastWasDouble_ && lastClickWindow == this && mask == lastClickButton_ &&
                             time - lastClickTime_ <= doubleClickMilliseconds() &&
                             std::abs(pt.x - lastClickPos_.x) <= slop && std::abs(pt.y - lastClickPos_.y) <= slop;
+                        lastClickWindow = this;
                         lastClickTime_ = time;
                         lastClickButton_ = mask;
                         lastClickPos_ = pt;
@@ -1244,11 +1550,26 @@ namespace newui {
         // As Win32's WM_DESTROY: the frame's views go, the application ends if this was its window, an owned frame
         // frees itself on the next turn; then the native window.
         void WaylandWindow::destroy() {
+            // Popups go first, as Windows destroys owned windows before their owner (the popup's frame stays, without a
+            // window, for its owner to free).
+            for (;;) {
+                const auto& windows = allWindows();
+                auto child = std::find_if(windows.begin(), windows.end(), [this](WaylandWindow* w) { return w->parent_ == this; });
+                if (child == windows.end()) {
+                    break;
+                }
+                (*child)->destroy();
+            }
             Frame& frame = frame_;
             WaylandAccess::setWindowGoing(frame);
             {
                 FrameDispatchScope dispatching(&frame);
                 WaylandAccess::destroy(frame);
+            }
+            if (popupRole_) {
+                WaylandAccess::setFrameHandle(frame, nullptr);
+                delete this;
+                return;
             }
             const bool quit = WaylandAccess::quitsWith(frame);
             if (frame.owner() != nullptr && !WaylandAccess::isBeingFreed(frame) && WaylandAccess::freesWithWindow(frame)) {
