@@ -360,7 +360,9 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
             "src/linux/wayland/popupframe_wayland.cpp"
             "src/linux/wayland/controls_wayland.cpp"
             "src/linux/wayland/popuptool_wayland.cpp"
-            "src/common/menus_stub.cpp"
+            "src/linux/wayland/menus_wayland.cpp"
+            "src/common/menupopup.h"
+            "src/common/menupopup.cpp"
             "src/common/dialogs_stub.cpp"
             "src/common/clipboardmgr_inprocess.cpp"
             "src/linux/wayland/cursor_wayland.cpp"
@@ -535,12 +537,12 @@ endif()
 
 # The examples that run on Linux (Wayland) so far: plan section 8, Phase 1, and Phase 2a as it goes.
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NEWUI_WAYLAND)
-    foreach(example example1 layout1 animation1 controls1 mvc1 popuptool1)
+    foreach(example example1 layout1 animation1 controls1 mvc1 popuptool1 command1)
         add_executable(${example} examples/${example}.cpp)
         target_link_libraries(${example} PRIVATE newui)
     endforeach()
     # GUI automation (automation.md): `mvc1 --automation <name>` serves it to the test driver (examples/tests/gui).
-    foreach(example mvc1 popuptool1)
+    foreach(example mvc1 popuptool1 command1)
         target_link_libraries(${example} PRIVATE newui_automation)
         target_compile_definitions(${example} PRIVATE NEWUI_EXAMPLE_AUTOMATION)
     endforeach()

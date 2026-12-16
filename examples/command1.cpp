@@ -17,6 +17,9 @@
 // RootView. Checking a NoteField's Lock toggle makes that NoteField
 // refuse to give up focus (canResignFocus() returns false) until
 // unlocked - try clicking the other NoteField while locked.
+//
+// Right-click a NoteField for its context menu (ContextMenu, menus.h): the
+// same Copy/Paste Actions, a Lock check item, and an Insert submenu.
 
 #include "newui/newui.h"
 #ifdef _WIN32
@@ -32,6 +35,7 @@
 #include "newui/keyboard_constants.h"
 #include "newui/layout.h"
 #include "newui/menus.h"
+#include "newui/mouse_constants.h"
 #include "newui/rootview.h"
 #include "newui/runloop.h"
 #include "newui/subview.h"
@@ -40,7 +44,12 @@
 #include "newui/view.h"
 #include "newui/viewstyle.h"
 
+#ifdef NEWUI_EXAMPLE_AUTOMATION
+#include "newui/automation.h"
+#endif
+
 #include <cstdio>
+#include <functional>
 #include <iostream>
 #include <memory>
 #include <string>
@@ -107,6 +116,7 @@ public:
 
         onGotFocus.add(this, &NoteField::handleGotFocus);
         onLostFocus.add(this, &NoteField::handleLostFocus);
+        buildContextMenu();
 
         // Sets labelStyle_'s background for the very first paint, not
         // just on a later focus/lock change - an opaque fill is needed
@@ -140,7 +150,67 @@ public:
         return !locked_;
     }
 
+    // The context menu's Lock item asks for this; main() keeps the Lock checkbox in step.
+    std::function<void(bool)> onLockRequested;
+
 private:
+    // Built once, owned by the note; a ContextMenu shows it on each right-click. Its Copy/Paste items share this
+    // note's own Actions, so they are enabled exactly when the commands would do something.
+    void buildContextMenu() {
+        contextMenu_ = createOwned<newui::MenuItem>();
+        newui::MenuItem* copy = contextMenu_->addChild(new newui::MenuItem("&Copy"));
+        copy->setShortcutText("Ctrl+C");
+        copy->setAction(&copyAction_);
+        copy->onClick.add([this](newui::MenuItem&) {
+            commands_.perform(newui::commands::copy);
+            return newui::SyncReturn::Handled;
+        });
+        newui::MenuItem* paste = contextMenu_->addChild(new newui::MenuItem("&Paste"));
+        paste->setShortcutText("Ctrl+V");
+        paste->setAction(&pasteAction_);
+        paste->onClick.add([this](newui::MenuItem&) {
+            commands_.perform(newui::commands::paste);
+            return newui::SyncReturn::Handled;
+        });
+        contextMenu_->addChild(newui::MenuItem::Separator());
+        lockItem_ = contextMenu_->addChild(new newui::MenuItem("&Lock"));
+        lockItem_->onClick.add([this](newui::MenuItem&) {
+            if (onLockRequested) {
+                onLockRequested(!locked_);
+            } else {
+                setLocked(!locked_);
+            }
+            return newui::SyncReturn::Handled;
+        });
+        newui::MenuItem* insert = contextMenu_->addChild(new newui::MenuItem("&Insert"));
+        for (const char* phrase : { "Hello", "Goodbye" }) {
+            insert->addChild(new newui::MenuItem(phrase))->onClick.add([this, phrase](newui::MenuItem&) {
+                setText(phrase);
+                return newui::SyncReturn::Handled;
+            });
+        }
+        onMouseDown.add([this](newui::View&, const newui::Point& at, std::uint32_t buttons, std::uint32_t) {
+            if ((buttons & newui::mbmRightButton) == 0) {
+                return newui::SyncReturn::Ignored;
+            }
+            showContextMenu(at);
+            return newui::SyncReturn::Handled;
+        });
+    }
+
+    void showContextMenu(const newui::Point& at) {
+        newui::RootView* root = rootView();
+        newui::Frame* frame = root != nullptr ? root->getFrame() : nullptr;
+        if (frame == nullptr || frame->frameHandle() == nullptr) {
+            return;
+        }
+        lockItem_->setChecked(locked_);
+        // On the frame's window, as MenuBar does (menus.cpp): Windows' TrackPopupMenu needs the top-level window.
+        const newui::Point screen = root->localToScreen(root->accumulatedOffset(this) + at);
+        newui::ContextMenu menu;
+        menu.show(frame->frameHandle(), *contextMenu_, int(screen.x), int(screen.y));
+    }
+
     void updateBackground() {
         newui::UIColorRole role = locked_ ? newui::UIColorRole::ControlBorder
                                            : (isFocused_ ? newui::UIColorRole::HighlightBackground
@@ -170,11 +240,13 @@ private:
     newui::Action copyAction_;
     newui::Action pasteAction_;
     newui::CommandTable commands_;
+    newui::MenuItem* contextMenu_ = nullptr;
+    newui::MenuItem* lockItem_ = nullptr;
 };
 
 }  // namespace
 
-int main() {
+int main(int argc, char** argv) {
     std::cout << "newui " << newui::version() << " - command dispatch example\n";
     std::cout << "Click a note, then Edit > Copy/Paste (or Ctrl+C/Ctrl+V) - works on\n";
     std::cout << "whichever note is focused without the menu knowing which one that is.\n";
@@ -272,6 +344,7 @@ int main() {
     menuItems.push_back(editMenu);
 
     auto* menuBar = new newui::MenuBar();
+    menuBar->setName("menuBar");
     menuBar->setMenuItems(menuItems);
     menuBar->setLayoutParams(std::make_unique<newui::FlexLayoutParams>(0.0f));
     root.addChild(menuBar);
@@ -316,12 +389,14 @@ int main() {
         column->addChild(lockRow);
 
         auto* note = new NoteField(&clipboard, i == 0 ? "Note 1" : "Note 2");
+        note->setName(i == 0 ? "note1" : "note2");
         note->setText(seedText[i]);
         if (i == 0) {
             firstNote = note;
         }
 
         auto* lockToggle = new newui::Toggle();
+        lockToggle->setName(i == 0 ? "lock1" : "lock2");
         lockToggle->setDesiredSize(newui::Size(16.0f, 16.0f));
         lockToggle->onCheckedChanged.add([&root, note](newui::Toggle& sender) {
             note->setLocked(sender.isChecked());
@@ -336,6 +411,10 @@ int main() {
             return newui::SyncReturn::Handled;
         });
         lockRow->addChild(lockToggle);
+        note->onLockRequested = [lockToggle, note](bool locked) {
+            lockToggle->setChecked(locked);
+            note->setLocked(locked);
+        };
 
         auto* lockLabel = new newui::Label();
         lockLabel->setText("Lock");
@@ -351,7 +430,22 @@ int main() {
     // reflect the very first time it's opened.
     root.setFocusedSubView(firstNote);
 
+#ifdef NEWUI_EXAMPLE_AUTOMATION
+    // `command1 --automation <name>` serves the window to a GUI test driver (automation.md; examples/tests/gui).
+    for (int i = 1; i + 1 < argc; ++i) {
+        if (std::string(argv[i]) == "--automation") {
+            newui::Automation::expose(root);
+            newui::Automation::start(argv[i + 1], app.runLoop());
+        }
+    }
+#else
+    (void)argc;
+    (void)argv;
+#endif
     app.run();
+#ifdef NEWUI_EXAMPLE_AUTOMATION
+    newui::Automation::stop();
+#endif
 
     return 0;
 }

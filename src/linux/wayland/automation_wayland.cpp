@@ -5,8 +5,16 @@
 // A Wayland client can't send input to another program, so the driver asks the app to deliver input to itself
 // ("input"): WaylandConnection feeds it through the same code the compositor's events take. Screen coordinates are the
 // toplevel's (plan 7.11), the same ones findView reports; one event unit is one screen pixel.
+//
+// Each event is delivered by a task of its own, after the reply: an event that opens a menu runs the menu's modal loop
+// until it closes, and the driver has to be able to talk to the app (popupMenu, more input) meanwhile. The events still
+// come before any later request, which is answered by idle work, run only once posted tasks are done.
 #include "wayland.h"
 #include "../../automation_platform.h"
+#include "../../common/menupopup.h"
+
+#include "newui/menus.h"
+#include "newui/runloop.h"
 
 #include <cstdlib>
 #include <filesystem>
@@ -37,9 +45,21 @@ double inputScale(const RootView&) {
     return 1.0;
 }
 
-bool openPopupMenuItems(std::string&, std::string& error) {
-    error = "popupMenu: there are no native menus on Linux";
-    return false;
+// The menu newui draws (common/menupopup.h); this runs on the server's thread, which is why it reads a snapshot.
+bool openPopupMenuItems(std::string& items, std::string& error) {
+    std::vector<OpenMenuItem> open;
+    if (!openMenuItems(open)) {
+        error = "no menu is open";
+        return false;
+    }
+    for (const OpenMenuItem& item : open) {
+        items += (items.empty() ? "" : ",") + std::string("{\"text\":") + jsonQuote(item.text) +
+            ",\"separator\":" + (item.separator ? "true" : "false") + ",\"enabled\":" + (item.enabled ? "true" : "false") +
+            ",\"checked\":" + (item.checked ? "true" : "false") + ",\"hasSubmenu\":" + (item.hasSubmenu ? "true" : "false") +
+            ",\"x\":" + std::to_string(int(item.box.left())) + ",\"y\":" + std::to_string(int(item.box.top())) +
+            ",\"w\":" + std::to_string(int(item.box.width())) + ",\"h\":" + std::to_string(int(item.box.height())) + "}";
+    }
+    return true;
 }
 
 bool injectInput(const std::vector<AutomationInput>& events, std::string& error) {
@@ -52,17 +72,23 @@ bool injectInput(const std::vector<AutomationInput>& events, std::string& error)
         error = "the app has no window shown";
         return false;
     }
-    using Kind = AutomationInput::Kind;
     for (const AutomationInput& event : events) {
-        switch (event.kind) {
-            case Kind::Move: connection->injectMove(Point(float(event.x), float(event.y))); break;
-            case Kind::ButtonDown: connection->injectButton(event.button, true); break;
-            case Kind::ButtonUp: connection->injectButton(event.button, false); break;
-            case Kind::Wheel: connection->injectWheel(event.notches); break;
-            case Kind::KeyDown: connection->injectKey(event.vk, true); break;
-            case Kind::KeyUp: connection->injectKey(event.vk, false); break;
-            case Kind::Text: connection->injectText(event.text); break;
-        }
+        RunLoop::current().post([event]() {
+            WaylandConnection* c = WaylandConnection::existing();
+            if (c == nullptr) {
+                return;
+            }
+            using Kind = AutomationInput::Kind;
+            switch (event.kind) {
+                case Kind::Move: c->injectMove(Point(float(event.x), float(event.y))); break;
+                case Kind::ButtonDown: c->injectButton(event.button, true); break;
+                case Kind::ButtonUp: c->injectButton(event.button, false); break;
+                case Kind::Wheel: c->injectWheel(event.notches); break;
+                case Kind::KeyDown: c->injectKey(event.vk, true); break;
+                case Kind::KeyUp: c->injectKey(event.vk, false); break;
+                case Kind::Text: c->injectText(event.text); break;
+            }
+        });
     }
     return true;
 }

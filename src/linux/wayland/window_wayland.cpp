@@ -293,7 +293,7 @@ namespace newui {
         }
 
         WaylandWindow::WaylandWindow(WaylandWindow* parent)
-            : WaylandHandle(Kind::Window), frame_(nullptr), popupRole_(true), parent_(parent) {
+            : WaylandHandle(Kind::Window), frame_(nullptr), popupRole_(true), takesKeyboard_(true), parent_(parent) {
             allWindows().push_back(this);
             activated_ = pendingActivated_ = true;
             scale120_ = parent->scale120_;
@@ -301,7 +301,7 @@ namespace newui {
 
         WaylandWindow* WaylandWindow::keyboardTarget() {
             WaylandWindow* window = this;
-            while (window->popupRole_ && !window->isBare() && window->parent_ != nullptr) {
+            while (window->popupRole_ && !window->takesKeyboard_ && window->parent_ != nullptr) {
                 window = window->parent_;
             }
             return window;
@@ -310,7 +310,7 @@ namespace newui {
         WaylandWindow* WaylandWindow::injectedKeyTarget() {
             const auto& windows = allWindows();
             for (auto it = windows.rbegin(); it != windows.rend(); ++it) {
-                if ((*it)->isBare() && (*it)->isShown() && (*it)->toplevel() == this) {
+                if ((*it)->popupRole_ && (*it)->takesKeyboard_ && (*it)->isShown() && (*it)->toplevel() == this) {
                     return *it;
                 }
             }
@@ -545,7 +545,17 @@ namespace newui {
             const BLRectI& r = popupRect_;
             const BLRectI& a = popupAnchor_;
             xdg_positioner_set_size(positioner, r.w, r.h);
-            if (popupHasAnchor_ && r.y >= a.y + a.h - 1) {
+            std::uint32_t adjust = XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_FLIP_Y | XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_SLIDE_X |
+                                   XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_RESIZE_Y;
+            if (popupHasAnchor_ && r.x >= a.x + a.w - 1) {
+                // Beside it (a submenu): flipped to its left side when there is no room on the right.
+                xdg_positioner_set_anchor_rect(positioner, a.x, a.y, a.w, a.h);
+                xdg_positioner_set_anchor(positioner, XDG_POSITIONER_ANCHOR_TOP_RIGHT);
+                xdg_positioner_set_gravity(positioner, XDG_POSITIONER_GRAVITY_BOTTOM_RIGHT);
+                xdg_positioner_set_offset(positioner, r.x - (a.x + a.w), r.y - a.y);
+                adjust = XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_FLIP_X | XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_SLIDE_Y |
+                         XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_RESIZE_Y;
+            } else if (popupHasAnchor_ && r.y >= a.y + a.h - 1) {
                 xdg_positioner_set_anchor_rect(positioner, a.x, a.y, a.w, a.h);
                 xdg_positioner_set_anchor(positioner, XDG_POSITIONER_ANCHOR_BOTTOM_LEFT);
                 xdg_positioner_set_gravity(positioner, XDG_POSITIONER_GRAVITY_BOTTOM_RIGHT);
@@ -563,8 +573,7 @@ namespace newui {
             // A bare popup shows an image of a fixed size: slid onto the screen, never shortened.
             xdg_positioner_set_constraint_adjustment(positioner, isBare()
                 ? XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_SLIDE_X | XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_SLIDE_Y
-                : XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_FLIP_Y | XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_SLIDE_X |
-                  XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_RESIZE_Y);
+                : adjust);
             if (connection->wmBaseVersion >= XDG_POSITIONER_SET_REACTIVE_SINCE_VERSION) {
                 xdg_positioner_set_reactive(positioner);   // placed again if the parent moves or resizes
             }
@@ -592,7 +601,7 @@ namespace newui {
             // The grab: the keyboard comes here, and a click outside dismisses the popup. Without a recent input event
             // the compositor refuses it, which dismisses the popup at once.
             // Injected input has no serial: such a popup has no grab, and an injected press elsewhere dismisses it
-            // (dismissUngrabbedPopups()).
+            // (dismissPopupsOutside()).
             grabbed_ = connection->seat != nullptr && !connection->lastInputInjected;
             if (grabbed_) {
                 xdg_popup_grab(popup_, connection->seat, connection->lastInputSerial);
@@ -609,6 +618,7 @@ namespace newui {
                 return false;
             }
             start();
+            lastClickWindow = nullptr;   // the click that opened it is no first half of a double-click
             return true;
         }
 
@@ -633,14 +643,17 @@ namespace newui {
         }
 
         void WaylandWindow::popupDone() {
-            if (dismissing_) {
+            if (dismissing_ || !isShown()) {
                 return;
             }
             dismissing_ = true;
-            // Not from inside the event: the popup's owner hides it, and may free it.
+            // The compositor's popup goes at once, so none is left behind for a later turn (an app killed meanwhile
+            // with a popup up can crash GNOME 46: see linuxport-handoff.md). Its owner hears on a later turn, not from
+            // inside the event: it may free the popup.
+            hidePopup();
             RunLoop::current().post(this, [this]() {
                 dismissing_ = false;
-                if (isShown() && onPopupDone) {
+                if (onPopupDone) {
                     onPopupDone();
                 }
             });
@@ -658,7 +671,7 @@ namespace newui {
         WaylandWindow* WaylandWindow::injectionTarget() {
             const auto& windows = allWindows();
             for (auto it = windows.rbegin(); it != windows.rend(); ++it) {
-                if (!(*it)->popupRole_ && (*it)->isShown()) {
+                if (!(*it)->popupRole_ && (*it)->isShown() && (*it)->started_) {   // configured: laid out at its size
                     return *it;
                 }
             }
@@ -688,10 +701,10 @@ namespace newui {
             return Point((screen.x - origin.x) / s + float(margin()), (screen.y - origin.y) / s + float(margin()));
         }
 
-        bool WaylandWindow::dismissUngrabbedPopups(WaylandWindow* window) {
+        bool WaylandWindow::dismissPopupsOutside(WaylandWindow* window) {
             bool any = false;
             for (WaylandWindow* w : std::vector<WaylandWindow*>(allWindows())) {
-                if (!w->popupRole_ || !w->isShown() || w->grabbed_) {
+                if (!w->popupRole_ || !w->isShown()) {
                     continue;
                 }
                 bool keep = false;
@@ -1558,8 +1571,9 @@ namespace newui {
             }
             WaylandView* view = view_;
             // A registered Action's hotkey is taken before the view, its controls or the menu bar see the key, as on
-            // Windows and the Mac. TODO(linuxport): not while something modal is up (Phase 2a).
-            if (RunLoop::current().dispatchHotkey(view->owner, vk, keys)) {
+            // Windows and the Mac; not in a menu (its own loop on Windows takes the keys). TODO(linuxport): not while
+            // something modal is up (Phase 2a).
+            if (!(popupRole_ && !isBare()) && RunLoop::current().dispatchHotkey(view->owner, vk, keys)) {
                 return;
             }
             const std::u16string typed = utf16(text);

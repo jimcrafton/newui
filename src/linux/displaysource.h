@@ -19,6 +19,10 @@ namespace newui {
 
             // After poll(): readable says the fd had input. Reads it (or cancels the read) and dispatches the events.
             virtual void finish(bool readable) = 0;
+
+            // After the loop's tasks and timers ran: sends what they asked for now, rather than at the next prepare(),
+            // so idle work that follows (an answer to a GUI test driver, say) never runs ahead of it.
+            virtual void flush() = 0;
         };
 
         // Installs source for the loop on the calling thread (null removes it). One source at a time.

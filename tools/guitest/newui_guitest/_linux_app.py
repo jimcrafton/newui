@@ -84,8 +84,16 @@ class LinuxApp(App):
     # ---- lifetime and transport --------------------------------------------------------------------------------
 
     def close(self):
-        """Closes the socket and kills the app. Safe to call twice."""
+        """Closes the app's popups and menus, then the socket, and kills the app. Safe to call twice."""
         if getattr(self, "_socket", None) is not None:
+            # A popup still open when its app dies can take GNOME 46's compositor down with it (mutter frees the parent
+            # surface first, then touches it in meta_wayland_xdg_popup_unmap): a press beyond every window ends them all.
+            try:
+                self.ask("input", check=False, events=[{"type": "move", "x": -100000, "y": -100000},
+                                                        {"type": "down", "button": "left"}, {"type": "up", "button": "left"}])
+                self.ask("idle", check=False)
+            except Exception:       # the app may be gone or stuck already: it is killed either way
+                pass
             self._socket.close()
             self._socket = None
         process = getattr(self, "_process", None)
@@ -158,6 +166,7 @@ class LinuxApp(App):
             reply = self.ask("input", check=False, events=[])
             if reply.get("ok"):
                 self._has_window = True
+                self.wait_idle()        # laid out and drawn at the size the compositor gave it
                 return
             time.sleep(0.05)
         raise GuiTestError("the app has no window (%s)" % reply.get("error", reply))
@@ -171,9 +180,6 @@ class LinuxApp(App):
 
     def wait_for_dialog(self, timeout: float = 6.0) -> str:
         raise GuiTestError("there are no native dialogs on Linux")
-
-    def open_menu(self, bar: str, menu: str):
-        raise GuiTestError("menus are not supported on Linux yet")
 
     # ---- raw input: events for the app's "input" command ------------------------------------------------------
 

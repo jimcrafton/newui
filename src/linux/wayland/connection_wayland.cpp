@@ -504,6 +504,18 @@ namespace newui {
                 }
             }
             if (p.hasButton) {
+                // The press that closes a popup (one not under it) does nothing else, nor does its release, as on Windows.
+                const int index = p.button == BTN_RIGHT ? 1 : p.button == BTN_MIDDLE ? 2 : p.button == BTN_LEFT ? 0 : 3;
+                const std::uint32_t bit = 1u << index;
+                if (p.buttonState == WL_POINTER_BUTTON_STATE_PRESSED) {
+                    if (WaylandWindow::dismissPopupsOutside(window)) {
+                        swallowedButtons_ |= bit;
+                        return;
+                    }
+                } else if ((swallowedButtons_ & bit) != 0) {
+                    swallowedButtons_ &= ~bit;
+                    return;
+                }
                 window->pointerButton(p.button, p.buttonState == WL_POINTER_BUTTON_STATE_PRESSED, p.buttonSerial,
                                       p.buttonTime);
                 if (pointerFocus_ != window) {
@@ -743,6 +755,13 @@ namespace newui {
             return wl_display_get_fd(display);
         }
 
+        void WaylandConnection::flush() {
+            // EAGAIN: the rest goes with the next prepare(), which asks to be woken when it can.
+            if (!connectionLost && wl_display_flush(display) < 0 && errno != EAGAIN) {
+                lost("flush");
+            }
+        }
+
         void WaylandConnection::finish(bool readable) {
             if (readable) {
                 if (wl_display_read_events(display) < 0) {
@@ -796,15 +815,14 @@ namespace newui {
             const std::uint32_t bit = 1u << button;
             if (pressed) {
                 lastInputInjected = true;
-                if (WaylandWindow::dismissUngrabbedPopups(pointerFocus_)) {
-                    swallowedButtons_ |= bit;   // the click that closes a popup does nothing else, as on Windows
-                    return;
-                }
-            } else if ((swallowedButtons_ & bit) != 0) {
-                swallowedButtons_ &= ~bit;
-                return;
             }
             if (pointerFocus_ == nullptr) {
+                // Over none of our windows: a click on another app, which ends our popups.
+                if (pressed && WaylandWindow::dismissPopupsOutside(nullptr)) {
+                    swallowedButtons_ |= bit;
+                } else if (!pressed) {
+                    swallowedButtons_ &= ~bit;
+                }
                 return;
             }
             pending_ = PendingPointer{};

@@ -10,7 +10,7 @@ and what's open. Claude doesn't commit; changes stay in the working tree.
 
 ## Status
 
-### Phase 2a, step 2 (PopupTool and CalloutTool) (2026-12-15): not yet built on Windows or the Mac
+### Phase 2a, step 2 (PopupTool and CalloutTool) (2026-12-15): committed (927914b)
 
 * A PopupTool (and CalloutTool) has no Frame: its window is a "bare" popup (`WaylandWindow(WaylandWindow* parent)`,
   `frame_` null): no margin, border, corners or shadow, and the image it is handed shown as it is (transparent where the

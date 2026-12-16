@@ -112,6 +112,7 @@ namespace newui {
 
             int prepare(bool& wantWrite) override;
             void finish(bool readable) override;
+            void flush() override;
 
             // Waits for the compositor to have handled every request so far (and dispatches the events that come back).
             void roundtrip();
@@ -208,7 +209,7 @@ namespace newui {
             };
             PendingPointer pending_;
             std::uint32_t injectedKeys_ = 0;        // modifiers held by injected keys (kmShift, kmCtrl, kmAlt)
-            std::uint32_t swallowedButtons_ = 0;    // injected presses that dismissed a popup: their releases go nowhere
+            std::uint32_t swallowedButtons_ = 0;    // presses that dismissed a popup: their releases go nowhere
             WaylandWindow* pointerFocus_ = nullptr;
             std::uint32_t enterSerial_ = 0;
             double pointerX_ = 0, pointerY_ = 0;   // surface-local logical units
@@ -286,8 +287,11 @@ namespace newui {
             bool isPopup() const { return popupRole_; }
             bool isBare() const { return frame_ == nullptr; }
             // The window whose view gets the keys while this one has the keyboard: itself, or for a popup that doesn't
-            // take the keyboard (a PopupFrame's, non-activating as on Windows) its parent's.
+            // take the keyboard (a DropDownList's, non-activating as on Windows) its parent's. A bare popup (a
+            // PopupTool's) and a menu's take it.
             WaylandWindow* keyboardTarget();
+            void setTakesKeyboard(bool takes) { takesKeyboard_ = takes; }
+            bool takesKeyboard() const { return takesKeyboard_; }
             // A bare window: its popups, surface and itself go.
             void destroyOwned();
             WaylandWindow* parent() const { return parent_; }
@@ -312,9 +316,10 @@ namespace newui {
             static WaylandWindow* injectionTarget();
             WaylandWindow* windowAt(const Point& screen);
             Point surfacePoint(const Point& screen) const;
-            // A press at window (null: none of ours) dismisses the shown popups that have no grab (opened by injected
-            // input) and aren't window or under it, as the compositor would. Whether any was.
-            static bool dismissUngrabbedPopups(WaylandWindow* window);
+            // A press at window (null: none of ours) dismisses the shown popups that aren't window or under it, as
+            // Windows does: those opened by injected input have no grab for the compositor to end, and a grab lets
+            // presses on the app's own windows through. Whether any was.
+            static bool dismissPopupsOutside(WaylandWindow* window);
             // For injected keys, on a toplevel: its newest shown popup that takes the keyboard, else itself.
             WaylandWindow* injectedKeyTarget();
             // A shown popup was dismissed by the compositor (a click outside it, or its grab refused); called on a later
@@ -432,6 +437,7 @@ namespace newui {
 
             Frame* const frame_;                // null: a bare popup (see above)
             const bool popupRole_ = false;
+            bool takesKeyboard_ = false;
             WaylandWindow* parent_ = nullptr;   // a popup's
             WaylandView* view_ = nullptr;
             const BLImage* image_ = nullptr;    // the view's image, as last presented

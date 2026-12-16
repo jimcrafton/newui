@@ -169,6 +169,10 @@ namespace newui {
                 it->second.due = now + it->second.interval;
                 fire(handle);
             }
+            // Read again: a task may have closed the connection.
+            if (displaySource != nullptr && displayThread == static_cast<size_t>(::gettid())) {
+                displaySource->flush();
+            }
         }
 
     }
