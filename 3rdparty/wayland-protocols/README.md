@@ -13,5 +13,10 @@ own copyright and licence text). CMake runs `wayland-scanner` on them at build t
 | `cursor-shape-v1.xml`             | `staging/cursor-shape`     | standard pointer shapes by name (the compositor draws them) |
 | `tablet-v2.xml`                   | `stable/tablet`            | only because cursor-shape refers to `zwp_tablet_tool_v2`; not used |
 
-To update: copy the newer files from `/usr/share/wayland-protocols` (or the upstream repository) over these.
+To update: copy the newer files from `/usr/share/wayland-protocols` (or the upstream repository) over these, then run
+`./regenerate.sh` and commit `generated/` with them.
+
+`generated/` holds wayland-scanner's output for each XML (client header and private code). A build uses it when
+`wayland-scanner` isn't installed, or with `-DNEWUI_WAYLAND_PREGENERATED=ON`; otherwise the code is generated at build
+time.
 Every optional global is checked when it is bound; the code works without each one.

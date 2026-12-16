@@ -10,6 +10,7 @@
 
 #include "newui/shapes.h"
 
+#include <algorithm>
 #include <array>
 #include <cassert>
 #include <cmath>
@@ -447,6 +448,9 @@ namespace newui {
 		ctx.restore();
 	}
 
+	// The largest corner radius of a progress bar's track and fill (chosen by eye, 2026-12-15: 4 looked too square).
+	constexpr float kFluentProgressRadius = 6.0f;
+
 	void FluentProgressBarTrackStyle::paint(BLContext& ctx, const Size& size, bool /*highlighted*/, Rect& clientBounds) const {
 		clientBounds = computeClientBounds(size);
 
@@ -454,8 +458,10 @@ namespace newui {
 			return;
 		}
 
+		// A thin bar (Fluent's own are 3px) is a pill; a thicker one gets kFluentProgressRadius corners, not ends
+		// half its thickness across - the same for track and fill, so the fill keeps the track's corners.
 		float shortSide = size.width < size.height ? size.width : size.height;
-		float radius = shortSide * 0.5f;
+		float radius = std::min(shortSide * 0.5f, kFluentProgressRadius);
 
 		BLPath path;
 		path.add_round_rect(BLRoundRect(0.0f, 0.0f, size.width, size.height, radius));
@@ -478,8 +484,10 @@ namespace newui {
 			return;
 		}
 
+		// A thin bar (Fluent's own are 3px) is a pill; a thicker one gets kFluentProgressRadius corners, not ends
+		// half its thickness across - the same for track and fill, so the fill keeps the track's corners.
 		float shortSide = size.width < size.height ? size.width : size.height;
-		float radius = shortSide * 0.5f;
+		float radius = std::min(shortSide * 0.5f, kFluentProgressRadius);
 
 		BLPath path;
 		path.add_round_rect(BLRoundRect(0.0f, 0.0f, size.width, size.height, radius));

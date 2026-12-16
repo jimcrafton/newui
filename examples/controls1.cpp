@@ -117,7 +117,7 @@ int main() {
     // laid out past the visible client height with nothing to scroll to
     // them, which is why the toolbar (added partway down the stack)
     // wasn't visible before this was widened.
-    frame.setBounds(newui::Rect(10, 10, 520, 720));
+    frame.setBounds(newui::Rect(10, 10, 520, 780));
     frame.onClosed += FrameClosed;
 
     newui::RootView& root = frame.rootView();
@@ -242,7 +242,11 @@ int main() {
     verticalBar->setVisible(true);
     verticalBar->setHorizontal(false);
     verticalBar->setValue(0.7f);
-    verticalBar->setLayoutParams(std::make_unique<newui::FlexLayoutParams>(1.0f));
+    // Narrow and tall, centred: the row would otherwise stretch it across the window, wider than it is tall.
+    verticalBar->setDesiredSize(newui::Size(24.0f, 80.0f));
+    auto verticalBarParams = std::make_unique<newui::FlexLayoutParams>(0.0f);
+    verticalBarParams->setCrossAxisAlignment(newui::CrossAxisAlignment::Center);
+    verticalBar->setLayoutParams(std::move(verticalBarParams));
     verticalRow->addChild(verticalBar);
 
     // Live bar - counts up over a couple of seconds then wraps back to 0,

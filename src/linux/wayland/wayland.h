@@ -320,6 +320,12 @@ namespace newui {
             // at a fractional scale neighbouring parts meet without gaps or overlaps.
             int px(int logical) const;
             PixelRect clientBufferRect() const; // where the client area is in the buffer
+            // Rounded corners and a shadow while the window floats (not maximized, tiled, fullscreen or server-
+            // decorated): the outer corner radius in buffer pixels (0: square), and the shape inside the border (the
+            // title bar and client area) that the client image and the title bar are filled through.
+            double cornerRadius() const;
+            BLRoundRect innerShape() const;
+            void drawShadow(BLContext& ctx, const BLRectI& geometry, double radius) const;
 
             // Scale: what the compositor (or NEWUI_SCALE) asks for, and taking it on.
             int wantedScale120() const;
@@ -338,6 +344,9 @@ namespace newui {
             void setHover(Area area, double x, double y);
             Point clientPoint(double x, double y) const;
             void toggleMaximized();
+            // The caption buttons shown, right to left (close always; maximize and minimize if the compositor can);
+            // returns how many.
+            int captionButtons(Area (&buttons)[3]) const;
             std::uint32_t keys() const;   // the modifiers held now, as a newui key mask
 
             Frame& frame_;
@@ -364,6 +373,10 @@ namespace newui {
             bool pendingMaximized_ = false, pendingFullscreen_ = false, pendingActivated_ = false, pendingTiled_ = false,
                  pendingResizing_ = false;
             bool serverDecorations_ = false, pendingServerDecorations_ = false;
+            // xdg_toplevel.wm_capabilities (xdg-shell v5): what the compositor will do. Compositors that don't send it
+            // do everything.
+            bool canMaximize_ = true, canMinimize_ = true, canWindowMenu_ = true;
+            bool pendingCanMaximize_ = true, pendingCanMinimize_ = true, pendingCanWindowMenu_ = true;
             bool configured_ = false;           // the first configure has come
             bool started_ = false;              // start() has run
             bool inConfigure_ = false;

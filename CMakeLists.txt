@@ -318,24 +318,36 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
 
     if(NEWUI_WAYLAND)
         pkg_check_modules(WAYLAND REQUIRED IMPORTED_TARGET wayland-client wayland-cursor xkbcommon)
-        find_program(WAYLAND_SCANNER wayland-scanner REQUIRED)
+        find_program(WAYLAND_SCANNER wayland-scanner)
+        # Without wayland-scanner (or with this on), the code committed in 3rdparty/wayland-protocols/generated/
+        # (regenerate.sh there) stands in for generating it.
+        option(NEWUI_WAYLAND_PREGENERATED "Use the committed Wayland protocol code instead of running wayland-scanner" OFF)
 
         # Client header and marshalling code for each vendored protocol (3rdparty/wayland-protocols/README.md).
         set(newui_wayland_protocols xdg-shell viewporter fractional-scale-v1 xdg-decoration-unstable-v1 cursor-shape-v1 tablet-v2)
-        set(newui_wayland_generated_dir "${CMAKE_CURRENT_BINARY_DIR}/wayland-protocols")
-        file(MAKE_DIRECTORY "${newui_wayland_generated_dir}")
         set(newui_wayland_generated)
-        foreach(protocol ${newui_wayland_protocols})
-            set(xml "${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/wayland-protocols/${protocol}.xml")
-            set(header "${newui_wayland_generated_dir}/${protocol}-client-protocol.h")
-            set(code "${newui_wayland_generated_dir}/${protocol}-protocol.c")
-            add_custom_command(OUTPUT "${header}" "${code}"
-                COMMAND "${WAYLAND_SCANNER}" client-header "${xml}" "${header}"
-                COMMAND "${WAYLAND_SCANNER}" private-code "${xml}" "${code}"
-                DEPENDS "${xml}"
-                COMMENT "wayland-scanner: ${protocol}")
-            list(APPEND newui_wayland_generated "${header}" "${code}")
-        endforeach()
+        if(WAYLAND_SCANNER AND NOT NEWUI_WAYLAND_PREGENERATED)
+            set(newui_wayland_generated_dir "${CMAKE_CURRENT_BINARY_DIR}/wayland-protocols")
+            file(MAKE_DIRECTORY "${newui_wayland_generated_dir}")
+            foreach(protocol ${newui_wayland_protocols})
+                set(xml "${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/wayland-protocols/${protocol}.xml")
+                set(header "${newui_wayland_generated_dir}/${protocol}-client-protocol.h")
+                set(code "${newui_wayland_generated_dir}/${protocol}-protocol.c")
+                add_custom_command(OUTPUT "${header}" "${code}"
+                    COMMAND "${WAYLAND_SCANNER}" client-header "${xml}" "${header}"
+                    COMMAND "${WAYLAND_SCANNER}" private-code "${xml}" "${code}"
+                    DEPENDS "${xml}"
+                    COMMENT "wayland-scanner: ${protocol}")
+                list(APPEND newui_wayland_generated "${header}" "${code}")
+            endforeach()
+        else()
+            message(STATUS "newui: Wayland protocol code from 3rdparty/wayland-protocols/generated (no wayland-scanner run)")
+            set(newui_wayland_generated_dir "${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/wayland-protocols/generated")
+            foreach(protocol ${newui_wayland_protocols})
+                list(APPEND newui_wayland_generated "${newui_wayland_generated_dir}/${protocol}-client-protocol.h"
+                                                    "${newui_wayland_generated_dir}/${protocol}-protocol.c")
+            endforeach()
+        endif()
 
         target_sources(newui PRIVATE
             ${newui_wayland_generated}

@@ -40,6 +40,7 @@ namespace newui {
             constexpr int kResizeMargin = 8;     // outside the border: transparent, but grabs for resizing
             constexpr int kResizeCorner = 16;    // how far along an edge a corner grab reaches
             constexpr int kCaptionButton = 46;
+            constexpr int kCornerRadius = 8;     // Windows 11's
             constexpr int kMinWidth = 3 * kCaptionButton + 60;
             constexpr int kMinHeight = kTitleBar + 2 * kBorder + 20;
             constexpr int kDefaultWidth = 800, kDefaultHeight = 600;
@@ -151,7 +152,20 @@ namespace newui {
             }
 
             static void toplevelBounds(void*, xdg_toplevel*, std::int32_t, std::int32_t) {}
-            static void toplevelCapabilities(void*, xdg_toplevel*, wl_array*) {}
+            // Sent before a configure, which applies it; an empty list means none of them.
+            static void toplevelCapabilities(void* data, xdg_toplevel*, wl_array* capabilities) {
+                auto* w = static_cast<WaylandWindow*>(data);
+                w->pendingCanMaximize_ = w->pendingCanMinimize_ = w->pendingCanWindowMenu_ = false;
+                const auto* capability = static_cast<const std::uint32_t*>(capabilities->data);
+                for (std::size_t i = 0; i < capabilities->size / sizeof(std::uint32_t); ++i) {
+                    switch (capability[i]) {
+                        case XDG_TOPLEVEL_WM_CAPABILITIES_MAXIMIZE: w->pendingCanMaximize_ = true; break;
+                        case XDG_TOPLEVEL_WM_CAPABILITIES_MINIMIZE: w->pendingCanMinimize_ = true; break;
+                        case XDG_TOPLEVEL_WM_CAPABILITIES_WINDOW_MENU: w->pendingCanWindowMenu_ = true; break;
+                        default: break;
+                    }
+                }
+            }
 
             static void decorationConfigure(void* data, zxdg_toplevel_decoration_v1*, std::uint32_t mode) {
                 auto* w = static_cast<WaylandWindow*>(data);
@@ -394,6 +408,44 @@ namespace newui {
             return PixelRect{ left, top, right - left, bottom - top };
         }
 
+        double WaylandWindow::cornerRadius() const {
+            const bool floating = !serverDecorations_ && !maximized_ && !fullscreen_ && !tiled_;
+            return floating ? double(px(kCornerRadius)) : 0.0;
+        }
+
+        BLRoundRect WaylandWindow::innerShape() const {
+            const int m = margin(), b = border();
+            const int left = px(m + b), top = px(m + b);
+            const double inset = double(px(m + b) - px(m));
+            return BLRoundRect(left, top, px(m + width_ - b) - left, px(m + height_ - b) - top,
+                               std::max(0.0, cornerRadius() - inset));
+        }
+
+        // A soft shadow in the resize margin around geometry: rings one pixel wide, from the window's edge out to the
+        // margin's, each its own alpha (falling off with the square of the distance). The rings partition the margin
+        // (even-odd fill between neighbouring rounded rects), so nothing is blended twice.
+        void WaylandWindow::drawShadow(BLContext& ctx, const BLRectI& geometry, double radius) const {
+            const int extent = geometry.x;   // the margin, in buffer pixels
+            if (extent <= 0) {
+                return;
+            }
+            const double peak = activated_ ? 0.20 : 0.10;
+            const auto ring = [&](int d) {
+                return BLRoundRect(geometry.x - d, geometry.y - d, geometry.w + 2 * d, geometry.h + 2 * d, radius + d);
+            };
+            ctx.save();
+            ctx.set_fill_rule(BL_FILL_RULE_EVEN_ODD);
+            for (int d = 0; d < extent; ++d) {
+                const double falloff = 1.0 - (d + 0.5) / extent;
+                const double alpha = peak * falloff * falloff;
+                BLPath path;
+                path.add_round_rect(ring(d + 1));
+                path.add_round_rect(ring(d));
+                ctx.fill_path(path, BLRgba32(0, 0, 0, std::uint32_t(std::lround(alpha * 255.0))));
+            }
+            ctx.restore();
+        }
+
         int WaylandWindow::wantedScale120() const {
             WaylandConnection* connection = WaylandConnection::get();
             int wanted = WaylandConnection::forcedScale120();
@@ -523,13 +575,17 @@ namespace newui {
         void WaylandWindow::applyConfigure() {
             const bool decorChanged = pendingMaximized_ != maximized_ || pendingFullscreen_ != fullscreen_ ||
                                       pendingActivated_ != activated_ || pendingTiled_ != tiled_ ||
-                                      pendingServerDecorations_ != serverDecorations_;
+                                      pendingServerDecorations_ != serverDecorations_ ||
+                                      pendingCanMaximize_ != canMaximize_ || pendingCanMinimize_ != canMinimize_;
             maximized_ = pendingMaximized_;
             fullscreen_ = pendingFullscreen_;
             activated_ = pendingActivated_;
             tiled_ = pendingTiled_;
             resizing_ = pendingResizing_;
             serverDecorations_ = pendingServerDecorations_;
+            canMaximize_ = pendingCanMaximize_;
+            canMinimize_ = pendingCanMinimize_;
+            canWindowMenu_ = pendingCanWindowMenu_;
             // Zero: the client picks (keep what it has).
             if (pendingWidth_ > 0 && pendingHeight_ > 0) {
                 width_ = std::max(pendingWidth_, kMinWidth);
@@ -704,11 +760,25 @@ namespace newui {
             BLContext ctx(buffer.image);
             ctx.clip_to_rect(BLRectI(area.x, area.y, area.w, area.h));
             ctx.set_comp_op(BL_COMP_OP_SRC_COPY);
-            // Behind the view's pixels (a transparent view, or one still the old size while the window resizes).
-            ctx.fill_rect(BLRectI(area.x, area.y, area.w, area.h), rgba(UIColorManager::colorFor(UIColorRole::WindowBackground)));
-            if (image_ != nullptr && !image_->is_empty()) {
-                ctx.set_comp_op(BL_COMP_OP_SRC_OVER);
-                ctx.blit_image(BLPointI(client.x, client.y), *image_);
+            const BLRgba32 background = rgba(UIColorManager::colorFor(UIColorRole::WindowBackground));
+            if (cornerRadius() > 0) {
+                // Through the rounded shape: the client area's bottom corners keep the border and shadow drawn there.
+                // (Clips are rectangles only; the shape does the rounding.)
+                const BLRoundRect shape = innerShape();
+                // Behind the view's pixels (a transparent view, or one still the old size while the window resizes).
+                ctx.fill_round_rect(shape, background);
+                if (image_ != nullptr && !image_->is_empty()) {
+                    ctx.set_comp_op(BL_COMP_OP_SRC_OVER);
+                    const BLPattern pattern(*image_, BL_EXTEND_MODE_PAD, BLMatrix2D::make_translation(client.x, client.y));
+                    ctx.fill_round_rect(shape, pattern);
+                }
+            } else {
+                // Behind the view's pixels (a transparent view, or one still the old size while the window resizes).
+                ctx.fill_rect(BLRectI(area.x, area.y, area.w, area.h), background);
+                if (image_ != nullptr && !image_->is_empty()) {
+                    ctx.set_comp_op(BL_COMP_OP_SRC_OVER);
+                    ctx.blit_image(BLPointI(client.x, client.y), *image_);
+                }
             }
             ctx.end();
         }
@@ -723,16 +793,36 @@ namespace newui {
             const int left = px(m), top = px(m), right = px(m + width_), bottom = px(m + height_);
             const bool dark = UIColorManager::isDarkMode();
 
+            const double radius = cornerRadius();
+            const BLRoundRect inner = innerShape();
+            // Fills rect, rounded where it meets the window's rounded corners (title bar, caption buttons).
+            const auto fillInside = [&](const BLRectI& rect, BLRgba32 color) {
+                if (radius > 0) {
+                    ctx.save();
+                    ctx.clip_to_rect(rect);
+                    ctx.fill_round_rect(inner, color);
+                    ctx.restore();
+                } else {
+                    ctx.fill_rect(rect, color);
+                }
+            };
+            if (radius > 0 && top > 0) {
+                drawShadow(ctx, BLRectI(left, top, right - left, bottom - top), radius);
+            }
             if (b > 0) {
                 const BLRgba32 edge = dark ? BLRgba32(0xFF404040) : (activated_ ? BLRgba32(0xFFA0A0A0) : BLRgba32(0xFFC8C8C8));
-                ctx.fill_rect(BLRectI(left, top, right - left, bottom - top), edge);
+                if (radius > 0) {
+                    ctx.fill_round_rect(BLRoundRect(left, top, right - left, bottom - top, radius), edge);
+                } else {
+                    ctx.fill_rect(BLRectI(left, top, right - left, bottom - top), edge);
+                }
             }
             if (t > 0) {
                 const int barLeft = px(m + b), barTop = px(m + b), barRight = px(m + width_ - b), barBottom = px(m + b + t);
                 const BLRectI bar(barLeft, barTop, barRight - barLeft, barBottom - barTop);
                 const BLRgba32 barColor = dark ? (activated_ ? BLRgba32(0xFF202020) : BLRgba32(0xFF2B2B2B))
                                                : (activated_ ? BLRgba32(0xFFF3F3F3) : BLRgba32(0xFFFAFAFA));
-                ctx.fill_rect(bar, barColor);
+                fillInside(bar, barColor);
 
                 // Caption buttons, right to left: close, maximize/restore, minimize. Cells are measured from the bar's
                 // right edge (logical), as hitTest() does.
@@ -742,8 +832,9 @@ namespace newui {
                 // Glyph lines: whole pixels wide, centred on pixels (odd widths) or between them (even).
                 const double sw = std::max(1.0, std::round(s));
                 const double g = std::round(10 * s);   // 10 × 10 logical glyphs
-                const Area buttons[3] = { Area::Close, Area::Maximize, Area::Minimize };
-                for (int i = 0; i < 3; ++i) {
+                Area buttons[3];
+                const int buttonCount = captionButtons(buttons);
+                for (int i = 0; i < buttonCount; ++i) {
                     const Area area = buttons[i];
                     const int cellLeft = cellEdge(i + 1), cellRight = cellEdge(i);
                     const BLRectI cell(cellLeft, bar.y, cellRight - cellLeft, bar.h);
@@ -752,11 +843,11 @@ namespace newui {
                     BLRgba32 ink = glyph;
                     if (hot || down) {
                         if (area == Area::Close) {
-                            ctx.fill_rect(cell, down ? BLRgba32(0xFFC83C30) : BLRgba32(0xFFC42B1C));
+                            fillInside(cell, down ? BLRgba32(0xFFC83C30) : BLRgba32(0xFFC42B1C));
                             ink = BLRgba32(0xFFFFFFFF);
                         } else {
                             const std::uint32_t alpha = down ? 0x0A : 0x0F;
-                            ctx.fill_rect(cell, dark ? BLRgba32((alpha << 24) | 0xFFFFFF) : BLRgba32(alpha << 24));
+                            fillInside(cell, dark ? BLRgba32((alpha << 24) | 0xFFFFFF) : BLRgba32(alpha << 24));
                         }
                     }
                     const double x0 = std::round(cell.x + (cell.w - g) / 2) + sw / 2;
@@ -793,7 +884,7 @@ namespace newui {
                         const BLFontMetrics& metrics = font.metrics();
                         const double baseline = std::round(bar.y + (bar.h + metrics.ascent - metrics.descent) / 2);
                         ctx.save();
-                        ctx.clip_to_rect(BLRect(bar.x, bar.y, std::max(0.0, cellEdge(3) - bar.x - 8 * s), bar.h));
+                        ctx.clip_to_rect(BLRect(bar.x, bar.y, std::max(0.0, cellEdge(buttonCount) - bar.x - 8 * s), bar.h));
                         ctx.fill_utf8_text(BLPoint(bar.x + std::round(12 * s), baseline), font, title_.c_str(), title_.size(),
                                            dark ? (activated_ ? BLRgba32(0xFFFFFFFF) : BLRgba32(0xFF8A8A8A))
                                                 : (activated_ ? BLRgba32(0xFF1A1A1A) : BLRgba32(0xFF8A8A8A)));
@@ -836,10 +927,10 @@ namespace newui {
             }
             if (gy < border() + titleBar()) {
                 const double fromRight = (width_ - border()) - gx;
-                if (fromRight < kCaptionButton) return Area::Close;
-                if (fromRight < 2 * kCaptionButton) return Area::Maximize;
-                if (fromRight < 3 * kCaptionButton) return Area::Minimize;
-                return Area::Caption;
+                Area buttons[3];
+                const int count = captionButtons(buttons);
+                const int cell = fromRight >= 0 ? int(fromRight / kCaptionButton) : count;
+                return cell < count ? buttons[cell] : Area::Caption;
             }
             return Area::Client;
         }
@@ -949,7 +1040,7 @@ namespace newui {
                         return;
                     case Area::Caption:
                         if (mask == mbmLeftButton) {
-                            if (lastCaptionClick_ != 0 && time - lastCaptionClick_ <= doubleClickMilliseconds()) {
+                            if (canMaximize_ && lastCaptionClick_ != 0 && time - lastCaptionClick_ <= doubleClickMilliseconds()) {
                                 lastCaptionClick_ = 0;
                                 toggleMaximized();
                             } else {
@@ -957,7 +1048,7 @@ namespace newui {
                                 buttonsDown_ = 0;
                                 xdg_toplevel_move(toplevel_, connection->seat, serial);
                             }
-                        } else if (mask == mbmRightButton) {
+                        } else if (mask == mbmRightButton && canWindowMenu_) {
                             xdg_toplevel_show_window_menu(toplevel_, connection->seat, serial, std::int32_t(pointerX_ - margin()),
                                                           std::int32_t(pointerY_ - margin()));
                         }
@@ -1104,6 +1195,18 @@ namespace newui {
             if (view_ != nullptr && view_->owner != nullptr) {
                 WaylandAccess::keyEvent(*view_->owner, keKeyUp, keys, 0, 1, vk);
             }
+        }
+
+        int WaylandWindow::captionButtons(Area (&buttons)[3]) const {
+            int count = 0;
+            buttons[count++] = Area::Close;
+            if (canMaximize_) {
+                buttons[count++] = Area::Maximize;
+            }
+            if (canMinimize_) {
+                buttons[count++] = Area::Minimize;
+            }
+            return count;
         }
 
         void WaylandWindow::toggleMaximized() {

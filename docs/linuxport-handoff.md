@@ -10,6 +10,56 @@ and what's open. Claude doesn't commit; changes stay in the working tree.
 
 ## Status
 
+### Nested GNOME testing and progress bars (2026-12-15): not yet built on Windows or the Mac
+
+* Nested GNOME 46 in WSL (the user installed `gnome-shell`): `dbus-run-session -- gnome-shell --nested --wayland
+  --no-x11 --wayland-display=newui-gnome` (`--no-x11`: WSLg's `/tmp/.X11-unix` lacks the sticky bit Xwayland needs).
+  `MUTTER_DEBUG_DUMMY_MODE_SPECS=WxH` sizes its monitor, `MUTTER_DEBUG_DUMMY_MONITOR_SCALES=2` (or `1.5`, with
+  `gsettings set org.gnome.mutter experimental-features "['scale-monitor-framebuffer']"`, reset to `[]` afterwards)
+  scales it. It starts in the overview; leave it without input with
+  `gdbus call --session --dest org.gnome.Shell --object-path /org/gnome/Shell --method
+  org.freedesktop.DBus.Properties.Set org.gnome.Shell OverviewActive "<false>"` on the nested session's bus
+  (`DBUS_SESSION_BUS_ADDRESS` from gnome-shell's `/proc/PID/environ`). Run apps with `WAYLAND_DISPLAY=newui-gnome`;
+  capture the "gnome-shell" window.
+* Mutter 46 offers wl_compositor v6, xdg_wm_base v6, viewporter and fractional-scale; no cursor-shape (GNOME 47+) and
+  no xdg-decoration (CSD).
+* Verified there with `controls1`: 100% (CSD, rounded corners, shadow visible on GNOME's blue, all caption buttons
+  from wm_capabilities); 200% (`preferred_scale(240)`, 2× buffers through the viewport, crisp decorations, content
+  half-size as the device-pixel model predicts); 150% (`preferred_scale(180)` taken over `preferred_buffer_scale(2)`,
+  804×1104 buffer = 536×736 × 1.5; cursor theme at 2×). Screenshots: `wayland-gnome-controls1.png`,
+  `wayland-gnome-controls1-200.png` (taken before the progress bar fix). The window's logical size comes from the
+  device size at scale 1: GNOME's scale arrives after create().
+* Progress bars (shared, `src/fluentstyles.cpp`): track and fill radii were half the short side, so thick bars were
+  giant pills and the fill a separate pill inside the track. Now `min(half the short side, kFluentProgressRadius)`,
+  6 (the user picked it over 4 and 8 from side-by-side captures). Thin bars stay pills.
+* `examples/controls1.cpp` (shared): the "vertical" bar was stretched across the window (wider than tall); it is
+  now 24×80, centred, and the window 60 taller (780) to fit it.
+* Shared files for the Windows build: `src/fluentstyles.cpp`, `examples/controls1.cpp` (wincheck clean). GCC 826,
+  Clang 826, headless 811.
+
+### Phase 1, step 5 (wm_capabilities, shadow and corners, protocol fallback): done, not yet built on Windows or the Mac
+
+* `xdg_toplevel.wm_capabilities` (xdg-shell v5; applied with the configure that follows it): caption buttons are a list
+  (`captionButtons()`): close always, maximize and minimize only if offered; drawing, hit-testing and the title's clip
+  follow it. Double-click-to-maximize needs maximize, right-click needs window_menu. Compositors that don't send it
+  (WSLg, xdg_wm_base v1) get all three, as before. Checked with a throwaway build that forced maximize off: minimize
+  moves next to close.
+* Floating windows (not maximized, tiled, fullscreen or server-decorated) get Windows 11's 8-unit rounded corners and a
+  shadow in the 8-unit resize margin: one-pixel rings from the edge out, alpha 0.20 (inactive 0.10) falling with the
+  square of the distance, partitioned with even-odd fills so nothing double-blends. The title bar and hovered caption
+  buttons are filled through the inner rounded shape (`innerShape()`); the client image is drawn through it as a
+  pattern (Blend2D clips are rectangles only), so its bottom corners are clipped. The geometry excludes the margin,
+  so tiling and snapping ignore the shadow.
+* `3rdparty/wayland-protocols/generated/` (wayland-scanner 1.22 output, committed) and `regenerate.sh`: used when
+  `wayland-scanner` isn't installed or with `-DNEWUI_WAYLAND_PREGENERATED=ON`; otherwise generated at build time.
+* Back/forward mouse buttons: not done. newui has no X-button masks on any platform (`MouseButtonMasks` stops at
+  middle), so it is a shared API addition (Windows WM_XBUTTON*, the Mac's buttons 3/4, Linux BTN_SIDE/BTN_EXTRA).
+* Verified: rounded corners and the clipped client corners zoomed in on a WSLg capture with the margin kept
+  (`SHOT_MARGIN=0` for the screenshot helper); screenshots retaken; GCC 826, Clang 826, pregenerated build 826, headless
+  811; window_wayland.cpp warning-free.
+* Not verified: the shadow over a light background (WSLg captures had dark windows behind); maximize/tile switching
+  the corners off (needs a click); any compositor that sends wm_capabilities.
+
 ### Phase 1, step 4 (cursors): done, not yet built on Windows or the Mac
 
 * Standard shapes through `wp_cursor_shape_v1` where the compositor has it (GNOME 46+, KDE, wlroots): the compositor
