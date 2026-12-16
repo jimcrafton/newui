@@ -3,9 +3,11 @@
 // window (window_wayland.cpp), which copies it into the next buffer it commits.
 #include "wayland.h"
 #include "newui/displayunit.h"
+#include "newui/popuptool.h"
 #include "newui/subview.h"
 #include "newui/view.h"
 #include "../../rootview_platform.h"
+#include "../../common/popuptool_platform.h"
 
 #include <cstring>
 
@@ -41,11 +43,32 @@ namespace newui {
     bool RootView::penMessage(NativeMessage, const PenState&) { return false; }
 
     bool RootView::initialize() {
-        // TODO(linuxport): a hosted RootView (a subsurface) and a PopupTool's own window (an xdg_popup), Phase 2a.
-        if (parentFrame_ == nullptr || name_.empty()) {
+        if (name_.empty()) {
             return false;
         }
-        detail::WaylandWindow* window = detail::windowOf(parentFrame_->frameHandle());
+        // A frame's view draws its window's client area. Without a frame, a PopupTool asks (preCreateHints()) for a
+        // window of its own: a bare popup of its owner's window. TODO(linuxport): a hosted RootView (a subsurface).
+        bool popup = false;
+        detail::WaylandWindow* window = nullptr;
+        if (parentFrame_ != nullptr) {
+            window = detail::windowOf(parentFrame_->frameHandle());
+        } else {
+            size_t classFlags = 0, styleFlags = 0, exStyleFlags = 0;
+            preCreateHints(classFlags, styleFlags, exStyleFlags);
+            detail::WaylandWindow* owner = detail::windowOf(externalParentHandle_);
+            if ((styleFlags & detail::kTopLevelPopupStyle) == 0 || owner == nullptr) {
+                return false;
+            }
+            popup = true;
+            window = new detail::WaylandWindow(owner);
+            window->placePopup(bounds_, Rect());
+            // The compositor ended it (a click outside, or its owner went): as losing the keyboard does on Windows.
+            window->onPopupDone = [this]() {
+                if (auto* tool = dynamic_cast<PopupTool*>(this)) {
+                    tool->dismiss();
+                }
+            };
+        }
         if (window == nullptr) {
             return false;
         }
@@ -63,6 +86,11 @@ namespace newui {
 
         postCreate();
 
+        if (popup && !window->showPopup()) {
+            // Refused: dismissed, as one the compositor ends at once would be.
+            window->onPopupDone();
+        }
+
         return View::initialize();
     }
 
@@ -76,8 +104,11 @@ namespace newui {
             return;
         }
         auto* view = static_cast<detail::WaylandView*>(viewHandle_);
-        if (view->window != nullptr) {
-            view->window->detachView(view);
+        if (detail::WaylandWindow* window = view->window) {
+            window->detachView(view);
+            if (window->isBare()) {
+                window->destroyOwned();   // a PopupTool's window is its view's
+            }
         }
         delete view;
         viewHandle_ = nullptr;
@@ -139,7 +170,8 @@ namespace newui {
 
             void present(const newui::Rect& dirty) override {
                 if (detail::WaylandWindow* window = detail::windowOf(this->window())) {
-                    if (isValid()) {
+                    // A PopupTool presents its composed image itself (presentPopupToolImage), not the view's.
+                    if (isValid() && !window->isBare()) {
                         window->present(image_, dirty);
                     }
                 }

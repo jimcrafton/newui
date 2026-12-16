@@ -29,7 +29,8 @@ bool isInFront(const RootView& root) {
     }
     WaylandConnection* connection = WaylandConnection::existing();
     WaylandWindow* focus = connection != nullptr ? connection->keyboardWindow() : nullptr;
-    return window->toplevel() == (focus != nullptr ? focus : WaylandWindow::injectionTarget());
+    WaylandWindow* front = focus != nullptr ? focus->toplevel() : WaylandWindow::injectionTarget();
+    return window->toplevel() == front;
 }
 
 double inputScale(const RootView&) {

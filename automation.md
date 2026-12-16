@@ -722,8 +722,9 @@ project's `CLAUDE.md` or its permission settings; do not rely on the skill text 
 `build\unittests\Debug\newui_tests.exe --gtest_filter="Automation*"`. The socket round trip: `test_automation_macos.mm`,
 `test_automation_linux.cpp` (with the `input` command's checks); `newui_tests --gtest_filter="*Automation*"`.
 
-A GUI suite that runs on Linux: `examples/tests/gui/test_mvc1_gui.py --exe <build>/mvc1` (the ListView and the
-DropDownList's popup; mvc1 has the server built in on Linux).
+GUI suites that run on Linux: `examples/tests/gui/test_mvc1_gui.py --exe <build>/mvc1` (the ListView and the
+DropDownList's popup) and `test_popuptool1_gui.py --exe <build>/popuptool1` (PopupTool and CalloutTool). Those examples
+have the server built in on Linux.
 
 ## Code
 

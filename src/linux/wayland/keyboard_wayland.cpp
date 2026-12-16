@@ -408,7 +408,7 @@ namespace newui {
 
         // The keyboard moving to or from one of the focused toplevel's popups is no change of focus.
         void WaylandConnection::keyboardEntered(WaylandWindow* window) {
-            WaylandWindow* target = window != nullptr ? window->toplevel() : nullptr;
+            WaylandWindow* target = window != nullptr ? window->keyboardTarget() : nullptr;
             if (keyboardLeavePending_) {
                 keyboardLeavePending_ = false;
                 if (target == keyboardFocus_) {
@@ -542,8 +542,15 @@ namespace newui {
 
         }
 
-        void WaylandConnection::injectKey(std::uint32_t vk, bool pressed) {
+        // The window with the keyboard, else the newest toplevel; there, a popup that takes the keyboard (a PopupTool),
+        // which the compositor would have given it, had the popup been opened by real input.
+        WaylandWindow* WaylandConnection::injectedKeyWindow() const {
             WaylandWindow* window = keyboardFocus_ != nullptr ? keyboardFocus_ : WaylandWindow::injectionTarget();
+            return window != nullptr ? window->toplevel()->injectedKeyTarget() : nullptr;
+        }
+
+        void WaylandConnection::injectKey(std::uint32_t vk, bool pressed) {
+            WaylandWindow* window = injectedKeyWindow();
             if (const std::uint32_t bit = modifierBit(vk)) {
                 injectedKeys_ = pressed ? (injectedKeys_ | bit) : (injectedKeys_ & ~bit);
             }
@@ -566,7 +573,7 @@ namespace newui {
                 const std::size_t length = lead < 0x80 ? 1 : (lead & 0xE0) == 0xC0 ? 2 : (lead & 0xF0) == 0xE0 ? 3 : 4;
                 const std::string character = text.substr(i, length);
                 i += length;
-                WaylandWindow* window = keyboardFocus_ != nullptr ? keyboardFocus_ : WaylandWindow::injectionTarget();
+                WaylandWindow* window = injectedKeyWindow();
                 if (window == nullptr) {
                     return;
                 }

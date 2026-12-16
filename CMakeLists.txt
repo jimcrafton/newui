@@ -359,8 +359,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
             "src/linux/wayland/rootview_wayland.cpp"
             "src/linux/wayland/popupframe_wayland.cpp"
             "src/linux/wayland/controls_wayland.cpp"
+            "src/linux/wayland/popuptool_wayland.cpp"
             "src/common/menus_stub.cpp"
-            "src/common/popuptool_stub.cpp"
             "src/common/dialogs_stub.cpp"
             "src/common/clipboardmgr_inprocess.cpp"
             "src/linux/wayland/cursor_wayland.cpp"
@@ -535,13 +535,19 @@ endif()
 
 # The examples that run on Linux (Wayland) so far: plan section 8, Phase 1, and Phase 2a as it goes.
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NEWUI_WAYLAND)
-    foreach(example example1 layout1 animation1 controls1 mvc1)
+    foreach(example example1 layout1 animation1 controls1 mvc1 popuptool1)
         add_executable(${example} examples/${example}.cpp)
         target_link_libraries(${example} PRIVATE newui)
     endforeach()
     # GUI automation (automation.md): `mvc1 --automation <name>` serves it to the test driver (examples/tests/gui).
-    target_link_libraries(mvc1 PRIVATE newui_automation)
-    target_compile_definitions(mvc1 PRIVATE NEWUI_EXAMPLE_AUTOMATION)
+    foreach(example mvc1 popuptool1)
+        target_link_libraries(${example} PRIVATE newui_automation)
+        target_compile_definitions(${example} PRIVATE NEWUI_EXAMPLE_AUTOMATION)
+    endforeach()
+    # popuptool1's card, in Resources/ beside the program, where Bundle looks.
+    add_custom_command(TARGET popuptool1 POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/examples/popup-card.svg"
+                "$<TARGET_FILE_DIR:popuptool1>/Resources/popup-card.svg")
 endif()
 
 # GoogleTest - Testing Framework

@@ -37,6 +37,9 @@
 #include "newui/underlay.h"
 #include "newui/view.h"
 #include "newui/viewstyle.h"
+#ifdef NEWUI_EXAMPLE_AUTOMATION
+#include "newui/automation.h"
+#endif
 
 #include <cstdio>
 #include <functional>
@@ -78,6 +81,9 @@ namespace {
             delete popup;
             return nullptr;
         }
+#ifdef NEWUI_EXAMPLE_AUTOMATION
+        newui::Automation::expose(*popup);   // forgotten again when it is freed
+#endif
 
         return popup;
     }
@@ -89,12 +95,14 @@ namespace {
     // itself drew (PopupTool::present()'s own comment, popuptool.h).
     void AddDemoControls(newui::PopupTool& popup) {
         auto* label = new newui::Label();
+        label->setName("popupLabel");
         label->setVisible(true);
         label->setText("A real Label + Button, composited over the Underlay");
         label->setBounds(newui::Rect(24.0f, 24.0f, kPopupWidth - 48.0f, 36.0f));
         popup.addChild(label);
 
         auto* closeButton = new newui::Button();
+        closeButton->setName("popupClose");
         closeButton->setVisible(true);
         closeButton->setText("Close");
         closeButton->setBounds(newui::Rect(24.0f, kPopupHeight - 56.0f, 100.0f, 28.0f));
@@ -149,7 +157,7 @@ namespace {
 
 }
 
-int main() {
+int main(int argc, char** argv) {
     printf("newui %s - PopupTool/Underlay example\n", newui::version());
     printf("Two buttons, two ways to shape the same transparent popup window:\n");
     printf("an SVG file (Underlay::loadImageFile()) or code (Underlay::shapeLayer()).\n");
@@ -176,6 +184,7 @@ int main() {
     root.setLayout(std::move(rootLayout));
 
     auto* svgButton = new newui::Button();
+    svgButton->setName("svgButton");
     svgButton->setVisible(true);
     svgButton->setText("SVG Popup");
     svgButton->setDesiredSize(newui::Size(0.0f, 28.0f));
@@ -187,6 +196,7 @@ int main() {
     root.addChild(svgButton);
 
     auto* shapeButton = new newui::Button();
+    shapeButton->setName("shapeButton");
     shapeButton->setVisible(true);
     shapeButton->setText("Shape Popup");
     shapeButton->setDesiredSize(newui::Size(0.0f, 28.0f));
@@ -197,7 +207,22 @@ int main() {
         }));
     root.addChild(shapeButton);
 
+#ifdef NEWUI_EXAMPLE_AUTOMATION
+    // `popuptool1 --automation <name>` serves the window to a GUI test driver (automation.md; examples/tests/gui).
+    for (int i = 1; i + 1 < argc; ++i) {
+        if (std::string(argv[i]) == "--automation") {
+            newui::Automation::expose(root);
+            newui::Automation::start(argv[i + 1], app.runLoop());
+        }
+    }
+#else
+    (void)argc;
+    (void)argv;
+#endif
     app.run();
+#ifdef NEWUI_EXAMPLE_AUTOMATION
+    newui::Automation::stop();
+#endif
 
     return 0;
 }

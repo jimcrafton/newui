@@ -6,7 +6,8 @@
 // WaylandWindow: one per Frame: a wl_surface with an xdg_toplevel, the decorations newui draws itself (title bar,
 //   border, resize margin), shared-memory buffers and frame pacing. Its RootView's image is copied into the buffer
 //   below the title bar. A PopupFrame's is an xdg_popup instead (plan 7.12): a border, rounded corners and a shadow,
-//   placed by the compositor next to its parent window, and only there (a surface) while shown.
+//   placed by the compositor next to its parent window, and only there (a surface) while shown. A PopupTool's has no
+//   frame: a bare popup showing the image it is handed (transparent, no border or shadow), which takes the keyboard.
 // WaylandView: a RootView's view handle.
 //
 // Units. The compositor talks in logical units (surface coordinates); newui in device pixels, logical × scale (plan 7.4:
@@ -146,6 +147,7 @@ namespace newui {
             void injectKey(std::uint32_t vk, bool pressed);
             void injectText(const std::string& text);
             WaylandWindow* keyboardWindow() const { return keyboardFocus_; }
+            WaylandWindow* injectedKeyWindow() const;
 
             // Shows cursor while the pointer is over a window's client area (views call it as the pointer moves): a
             // custom one's image, else its kind.
@@ -263,8 +265,11 @@ namespace newui {
         class WaylandWindow : public WaylandHandle {
         public:
             explicit WaylandWindow(Frame& frame);
-            // A popup of parent (a toplevel or another popup), with no surface until it is shown.
+            // A popup of parent (a toplevel or another popup), with no surface until it is shown. A PopupFrame's.
             WaylandWindow(Frame& frame, WaylandWindow* parent);
+            // A bare popup of parent with no frame (a PopupTool's): it shows the image presented to it as it is, takes
+            // the keyboard, and belongs to its view, which deletes it (destroyOwned()).
+            explicit WaylandWindow(WaylandWindow* parent);
             ~WaylandWindow();
 
             WaylandWindow(const WaylandWindow&) = delete;
@@ -274,11 +279,17 @@ namespace newui {
             // a default). False if the compositor refuses.
             bool create(const std::string& title, const std::string& appId, const Size& size);
 
-            Frame& frame() const { return frame_; }
+            Frame* frame() const { return frame_; }
             wl_surface* surface() const { return surface_; }
             static WaylandWindow* fromSurface(wl_surface* surface);
 
             bool isPopup() const { return popupRole_; }
+            bool isBare() const { return frame_ == nullptr; }
+            // The window whose view gets the keys while this one has the keyboard: itself, or for a popup that doesn't
+            // take the keyboard (a PopupFrame's, non-activating as on Windows) its parent's.
+            WaylandWindow* keyboardTarget();
+            // A bare window: its popups, surface and itself go.
+            void destroyOwned();
             WaylandWindow* parent() const { return parent_; }
             // The toplevel at the root of a chain of popups (this window, if it is one).
             WaylandWindow* toplevel();
@@ -304,6 +315,8 @@ namespace newui {
             // A press at window (null: none of ours) dismisses the shown popups that have no grab (opened by injected
             // input) and aren't window or under it, as the compositor would. Whether any was.
             static bool dismissUngrabbedPopups(WaylandWindow* window);
+            // For injected keys, on a toplevel: its newest shown popup that takes the keyboard, else itself.
+            WaylandWindow* injectedKeyTarget();
             // A shown popup was dismissed by the compositor (a click outside it, or its grab refused); called on a later
             // turn of the run loop.
             std::function<void()> onPopupDone;
@@ -374,6 +387,8 @@ namespace newui {
             xdg_positioner* makePositioner() const;
             void createSurface();      // the wl_surface, with its viewport and fractional scale
             void destroySurface();     // and the role, buffers and frame callback with it
+            void destroyPopups();      // before this window goes: framed popups destroyed, bare ones orphaned
+            void orphan();             // a bare popup whose parent goes: hidden, and dismissed on a later turn
             void configureSurface(std::uint32_t serial);
             void applyConfigure();
             void frameDone();
@@ -415,7 +430,7 @@ namespace newui {
             int captionButtons(Area (&buttons)[3]) const;
             std::uint32_t keys() const;   // the modifiers held now, as a newui key mask
 
-            Frame& frame_;
+            Frame* const frame_;                // null: a bare popup (see above)
             const bool popupRole_ = false;
             WaylandWindow* parent_ = nullptr;   // a popup's
             WaylandView* view_ = nullptr;

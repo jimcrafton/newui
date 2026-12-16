@@ -10,7 +10,31 @@ and what's open. Claude doesn't commit; changes stay in the working tree.
 
 ## Status
 
-### Phase 2a, step 1 (DropDownList popups) and GUI automation on Linux (2026-12-15): not yet built on Windows or the Mac
+### Phase 2a, step 2 (PopupTool and CalloutTool) (2026-12-15): not yet built on Windows or the Mac
+
+* A PopupTool (and CalloutTool) has no Frame: its window is a "bare" popup (`WaylandWindow(WaylandWindow* parent)`,
+  `frame_` null): no margin, border, corners or shadow, and the image it is handed shown as it is (transparent where the
+  Underlay is). `RootView::initialize()` (`rootview_wayland.cpp`) makes it when there is no frame and `preCreateHints()`
+  asks for `kTopLevelPopupStyle`, on the owner's window (`externalParentHandle_`), and shows it at once; the view owns
+  it (`releaseWindow()` → `destroyOwned()`). `src/linux/wayland/popuptool_wayland.cpp` replaces `popuptool_stub.cpp`:
+  place (positioner, slid onto the screen, never shortened), present (the composed image; the view's own surface
+  `present()` is ignored for a bare window), return focus (nothing: the compositor does it).
+* It takes the keyboard (`keyboardTarget()`: a bare popup is its own target; a PopupFrame's popup is still its
+  parent's), so Escape and lost focus work as on Windows. `popup_done` (a click outside, or the grab refused) and its
+  owner window going (`orphan()`) dismiss it, as on the Mac. A PopupTool with `dismissOnFocusLost` false is still
+  closed by a click outside: a grabbing popup can't stay.
+* Injected keys go to the newest shown bare popup of the toplevel (`injectedKeyTarget()`), which the compositor would
+  have given the keyboard.
+* `popuptool1` joins the Linux examples, with `--automation` (its popups are exposed while open) and names;
+  `popup-card.svg` is copied to `Resources/` beside the programs. `examples/tests/gui/test_popuptool1_gui.py`: 5 tests
+  (SVG popup's controls, Close, Escape, click outside, reopening each kind). Pass on WSLg and nested GNOME 46, as do
+  mvc1's 8. Looked at on WSLg: both popups transparent, the callout's tail and the card's corners showing the desktop.
+* Tooltips: newui has none yet (only a Fluent style token), so nothing to port.
+* GCC 842, Clang 842, pregen 842, headless 811. wincheck clean: `examples/popuptool1.cpp`.
+* Shared files for the Windows and Mac builds: `examples/popuptool1.cpp`, `CMakeLists.txt` (Linux block only).
+* Still owed from step 1: the hand test of the real grab on GNOME.
+
+### Phase 2a, step 1 (DropDownList popups) and GUI automation on Linux (2026-12-15): committed (b042fff)
 
 * `PopupFrame` on Wayland (`src/linux/wayland/popupframe_wayland.cpp`): a `WaylandWindow` with a popup role, an
   `xdg_popup` on the owner's window (`window_wayland.cpp`). Placed by an `xdg_positioner`: below (or above) the anchor,

@@ -280,16 +280,72 @@ namespace newui {
             }
         };
 
-        WaylandWindow::WaylandWindow(Frame& frame) : WaylandHandle(Kind::Window), frame_(frame) {
+        WaylandWindow::WaylandWindow(Frame& frame) : WaylandHandle(Kind::Window), frame_(&frame) {
             allWindows().push_back(this);
         }
 
         WaylandWindow::WaylandWindow(Frame& frame, WaylandWindow* parent)
-            : WaylandHandle(Kind::Window), frame_(frame), popupRole_(true), parent_(parent) {
+            : WaylandHandle(Kind::Window), frame_(&frame), popupRole_(true), parent_(parent) {
             allWindows().push_back(this);
             // A popup is drawn as an active window's, and starts at its parent's scale.
             activated_ = pendingActivated_ = true;
             scale120_ = parent->scale120_;
+        }
+
+        WaylandWindow::WaylandWindow(WaylandWindow* parent)
+            : WaylandHandle(Kind::Window), frame_(nullptr), popupRole_(true), parent_(parent) {
+            allWindows().push_back(this);
+            activated_ = pendingActivated_ = true;
+            scale120_ = parent->scale120_;
+        }
+
+        WaylandWindow* WaylandWindow::keyboardTarget() {
+            WaylandWindow* window = this;
+            while (window->popupRole_ && !window->isBare() && window->parent_ != nullptr) {
+                window = window->parent_;
+            }
+            return window;
+        }
+
+        WaylandWindow* WaylandWindow::injectedKeyTarget() {
+            const auto& windows = allWindows();
+            for (auto it = windows.rbegin(); it != windows.rend(); ++it) {
+                if ((*it)->isBare() && (*it)->isShown() && (*it)->toplevel() == this) {
+                    return *it;
+                }
+            }
+            return this;
+        }
+
+        void WaylandWindow::destroyPopups() {
+            for (;;) {
+                const auto& windows = allWindows();
+                auto child = std::find_if(windows.begin(), windows.end(), [this](WaylandWindow* w) { return w->parent_ == this; });
+                if (child == windows.end()) {
+                    break;
+                }
+                if ((*child)->isBare()) {
+                    (*child)->orphan();
+                } else {
+                    (*child)->destroy();
+                }
+            }
+        }
+
+        // As the Mac does when a PopupTool's owner closes: it is dismissed (and frees itself, and this window with it).
+        void WaylandWindow::orphan() {
+            hidePopup();
+            parent_ = nullptr;
+            RunLoop::current().post(this, [this]() {
+                if (onPopupDone) {
+                    onPopupDone();
+                }
+            });
+        }
+
+        void WaylandWindow::destroyOwned() {
+            destroyPopups();
+            delete this;
         }
 
         WaylandWindow::~WaylandWindow() {
@@ -342,7 +398,11 @@ namespace newui {
                 if (child == windows.end()) {
                     break;
                 }
-                (*child)->hidePopup();
+                if ((*child)->isBare()) {
+                    (*child)->orphan();   // a PopupTool is dismissed with what it was opened on
+                } else {
+                    (*child)->hidePopup();
+                }
             }
             if (frameCallback_ != nullptr) {
                 wl_callback_destroy(frameCallback_);
@@ -446,6 +506,9 @@ namespace newui {
 
         // Screen rectangles to logical units in the parent's geometry.
         void WaylandWindow::placePopup(const Rect& bounds, const Rect& anchor) {
+            if (parent_ == nullptr) {
+                return;
+            }
             const float s = parent_->scale();
             const Point origin = parent_->screenOrigin();
             popupRect_ = BLRectI(int(std::lround((bounds.left() - origin.x) / s)), int(std::lround((bounds.top() - origin.y) / s)),
@@ -497,9 +560,11 @@ namespace newui {
                 xdg_positioner_set_anchor(positioner, XDG_POSITIONER_ANCHOR_TOP_LEFT);
                 xdg_positioner_set_gravity(positioner, XDG_POSITIONER_GRAVITY_BOTTOM_RIGHT);
             }
-            xdg_positioner_set_constraint_adjustment(positioner, XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_FLIP_Y |
-                                                                 XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_SLIDE_X |
-                                                                 XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_RESIZE_Y);
+            // A bare popup shows an image of a fixed size: slid onto the screen, never shortened.
+            xdg_positioner_set_constraint_adjustment(positioner, isBare()
+                ? XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_SLIDE_X | XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_SLIDE_Y
+                : XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_FLIP_Y | XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_SLIDE_X |
+                  XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_RESIZE_Y);
             if (connection->wmBaseVersion >= XDG_POSITIONER_SET_REACTIVE_SINCE_VERSION) {
                 xdg_positioner_set_reactive(positioner);   // placed again if the parent moves or resizes
             }
@@ -658,10 +723,16 @@ namespace newui {
         }
 
         int WaylandWindow::margin() const {
+            if (isBare()) {
+                return 0;
+            }
             return serverDecorations_ || maximized_ || fullscreen_ || tiled_ ? 0 : kResizeMargin;
         }
 
         int WaylandWindow::border() const {
+            if (isBare()) {
+                return 0;
+            }
             return serverDecorations_ || maximized_ || fullscreen_ ? 0 : kBorder;
         }
 
@@ -696,7 +767,7 @@ namespace newui {
         }
 
         double WaylandWindow::cornerRadius() const {
-            const bool floating = !serverDecorations_ && !maximized_ && !fullscreen_ && !tiled_;
+            const bool floating = !isBare() && !serverDecorations_ && !maximized_ && !fullscreen_ && !tiled_;
             return floating ? double(px(kCornerRadius)) : 0.0;
         }
 
@@ -781,10 +852,12 @@ namespace newui {
             if (view_ != nullptr && view_->owner != nullptr) {
                 view_->owner->refreshDisplayMetrics();
             }
-            inConfigure_ = true;
-            WaylandAccess::sizeChange(frame_, geometrySize());
-            WaylandAccess::updateViewBounds(frame_);
-            inConfigure_ = false;
+            if (frame_ != nullptr) {
+                inConfigure_ = true;
+                WaylandAccess::sizeChange(*frame_, geometrySize());
+                WaylandAccess::updateViewBounds(*frame_);
+                inConfigure_ = false;
+            }
             scheduleCommit(true);
         }
 
@@ -896,12 +969,16 @@ namespace newui {
                 wl_region_destroy(region);
                 popupX_ = pendingPopupX_;
                 popupY_ = pendingPopupY_;
-                frame_.setBounds(Rect(screenOrigin(), geometrySize()));
+                if (frame_ != nullptr) {
+                    frame_->setBounds(Rect(screenOrigin(), geometrySize()));
+                }
             } else {
-                WaylandAccess::sizeChange(frame_, geometrySize());
+                WaylandAccess::sizeChange(*frame_, geometrySize());
             }
             // Always: the client area changes with the decorations even when the window size doesn't.
-            WaylandAccess::updateViewBounds(frame_);
+            if (frame_ != nullptr) {
+                WaylandAccess::updateViewBounds(*frame_);
+            }
             inConfigure_ = false;
 
             scheduleCommit(true);
@@ -1062,6 +1139,15 @@ namespace newui {
             BLContext ctx(buffer.image);
             ctx.clip_to_rect(BLRectI(area.x, area.y, area.w, area.h));
             ctx.set_comp_op(BL_COMP_OP_SRC_COPY);
+            if (isBare()) {
+                // The image as it is, transparency and all (a PopupTool draws its own shape and shadow).
+                ctx.fill_rect(BLRectI(area.x, area.y, area.w, area.h), BLRgba32(0));
+                if (image_ != nullptr && !image_->is_empty()) {
+                    ctx.blit_image(BLPointI(client.x, client.y), *image_);
+                }
+                ctx.end();
+                return;
+            }
             const BLRgba32 background = rgba(UIColorManager::colorFor(UIColorRole::WindowBackground));
             if (cornerRadius() > 0) {
                 // Through the rounded shape: the client area's bottom corners keep the border and shadow drawn there.
@@ -1531,7 +1617,7 @@ namespace newui {
             // Not from inside the event that asked: closing can free this window and its frame.
             RunLoop::current().post(this, [this]() {
                 closing_ = false;
-                Frame& frame = frame_;
+                Frame& frame = *frame_;
                 bool canClose = true;
                 {
                     FrameDispatchScope dispatching(&frame);
@@ -1550,17 +1636,14 @@ namespace newui {
         // As Win32's WM_DESTROY: the frame's views go, the application ends if this was its window, an owned frame
         // frees itself on the next turn; then the native window.
         void WaylandWindow::destroy() {
-            // Popups go first, as Windows destroys owned windows before their owner (the popup's frame stays, without a
-            // window, for its owner to free).
-            for (;;) {
-                const auto& windows = allWindows();
-                auto child = std::find_if(windows.begin(), windows.end(), [this](WaylandWindow* w) { return w->parent_ == this; });
-                if (child == windows.end()) {
-                    break;
-                }
-                (*child)->destroy();
+            // Popups go first, as Windows destroys owned windows before their owner (a popup's frame stays, without a
+            // window, for its owner to free; a PopupTool is dismissed).
+            destroyPopups();
+            if (frame_ == nullptr) {
+                delete this;
+                return;
             }
-            Frame& frame = frame_;
+            Frame& frame = *frame_;
             WaylandAccess::setWindowGoing(frame);
             {
                 FrameDispatchScope dispatching(&frame);
