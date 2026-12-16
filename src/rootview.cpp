@@ -17,6 +17,7 @@
 #include <cstdio>
 #include <cmath>
 #include <cstring>
+#include "newui/glassstyle.h"
 
 namespace {
 
@@ -397,6 +398,9 @@ namespace newui {
 	}
 
 	void RootView::paintTree(BLImage& image, const newui::Rect& region, bool clip) {
+		// Tells glass styles (glassstyle.h) which part of the buffer is being redrawn this pass, so they only
+		// re-blur their backdrop when everything under them is fresh - never their own last-frame pixels.
+		newui::glass::RepaintRegionScope glassRegion(region);
 		BLContext ctx(image);
 
 		// The clip is set once, here, and every phase below stays inside it: View::paintChildren()'s

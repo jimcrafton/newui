@@ -31,10 +31,13 @@
 #include "newui/uicolormanager.h"
 #include "newui/view.h"
 #include "newui/viewstyle.h"
+#include "newui/nextstyle.h"
+#include "newui/glassstyle.h"
 #include "newui/dialogs.h"
 
 #include <chrono>
 #include <cstdio>
+#include <cstring>
 #include <functional>
 #include <iostream>
 #include <memory>
@@ -46,6 +49,95 @@
 newui::SyncReturn FrameClosed(newui::Frame& frame) {
     printf("Frame (%p, hwnd: %p) closed, exiting application.\n", &frame, frame.frameHandle());
     return newui::SyncReturn::Handled;
+}
+
+// ---------------------------------------------------------------------------
+// Look selection: run with --next or --glass (default: the native/themed look).
+//   controls1 --next    NeXT-inspired styles (nextstyle.h)
+//   controls1 --glass   Liquid-Glass-inspired styles (glassstyle.h): the rows sit
+//                       in a GlassPanelStyle panel over a gradient wallpaper, so
+//                       there is something behind the glass to blur.
+// Every Style*() helper below is a no-op for the native look, so the rest of
+// main() reads the same either way.
+// ---------------------------------------------------------------------------
+enum class Look { Native, Next, Glass };
+static Look g_look = Look::Native;
+
+// Root background for --glass: colour blobs plus some shapes, so the blur has detail to work on.
+class WallpaperStyle : public newui::ViewStyle {
+public:
+    void paint(BLContext& ctx, const newui::Size& size, bool /*highlighted*/, newui::Rect& clientBounds) const override {
+        clientBounds = computeClientBounds(size);
+        const bool dark = newui::UIColorManager::isDarkMode();
+        ctx.save();
+        ctx.set_fill_style(dark ? BLRgba32(18, 18, 22) : BLRgba32(244, 240, 235));
+        ctx.fill_rect(BLRect(0.0, 0.0, size.width, size.height));
+        struct Blob { double fx, fy, r; uint32_t rgb; } blobs[] = {
+            {0.15, 0.12, 0.70, 0xFF7A59}, {0.85, 0.20, 0.75, 0x7B61FF}, {0.30, 0.85, 0.70, 0x18C3A6}, {0.95, 0.80, 0.60, 0xFFC247}};
+        for (const auto& b : blobs) {
+            const double cx = b.fx * size.width, cy = b.fy * size.height, r = b.r * size.width;
+            const uint32_t a = dark ? 140u : 190u;
+            BLGradient g(BLRadialGradientValues(cx, cy, cx, cy, r));
+            g.add_stop(0.0, BLRgba32((b.rgb >> 16) & 255, (b.rgb >> 8) & 255, b.rgb & 255, a));
+            g.add_stop(1.0, BLRgba32((b.rgb >> 16) & 255, (b.rgb >> 8) & 255, b.rgb & 255, 0));
+            ctx.set_fill_style(g);
+            ctx.fill_rect(BLRect(0.0, 0.0, size.width, size.height));
+        }
+        for (int i = 0; i < 9; ++i) {
+            ctx.set_fill_style(BLRgba32(255, 255, 255, dark ? 40 : 110));
+            ctx.fill_circle(BLCircle(size.width * (0.1 + 0.1 * i), size.height * (0.15 + 0.09 * ((i * 7) % 9)), 18.0 + (i % 3) * 14.0));
+        }
+        ctx.restore();
+    }
+};
+
+void StyleButton(newui::Button* b) {
+    if (g_look == Look::Next) b->setStyle(std::make_unique<newui::NextButtonStyle>());
+    if (g_look == Look::Glass) b->setStyle(std::make_unique<newui::GlassButtonStyle>());
+}
+
+// Call *after* setRadioStyle(): that call rebuilds the Toggle's style from scratch.
+void StyleToggle(newui::Toggle* t) {
+    if (g_look == Look::Next) {
+        if (t->isRadioStyle()) t->setStyle(std::make_unique<newui::NextRadioButtonStyle>());
+        else t->setStyle(std::make_unique<newui::NextCheckBoxStyle>());
+    }
+    if (g_look == Look::Glass) {
+        if (t->isRadioStyle()) t->setStyle(std::make_unique<newui::GlassRadioButtonStyle>());
+        else t->setStyle(std::make_unique<newui::GlassCheckBoxStyle>());
+    }
+}
+
+// Call *before* setHorizontal()/setFillState(): those push their value into whatever
+// styles are installed at the time (and skip the push when the value doesn't change).
+void StyleProgress(newui::Progress* p) {
+    if (g_look == Look::Next) {
+        p->setStyle(std::make_unique<newui::NextProgressBarTrackStyle>());
+        p->fill()->setStyle(std::make_unique<newui::NextProgressBarFillStyle>());
+    }
+    if (g_look == Look::Glass) {
+        p->setStyle(std::make_unique<newui::GlassProgressBarTrackStyle>());
+        p->fill()->setStyle(std::make_unique<newui::GlassProgressBarFillStyle>());
+    }
+}
+
+// Same ordering rule as StyleProgress() for setHorizontal(). Ticks keep the themed style.
+void StyleSlider(newui::Slider* s) {
+    if (g_look == Look::Next) {
+        s->setStyle(std::make_unique<newui::NextTrackbarTrackStyle>());
+        s->thumb()->setStyle(std::make_unique<newui::NextTrackbarThumbStyle>());
+    }
+    if (g_look == Look::Glass) {
+        s->setStyle(std::make_unique<newui::GlassTrackbarTrackStyle>());
+        s->thumb()->setStyle(std::make_unique<newui::GlassTrackbarThumbStyle>());
+    }
+}
+
+// setEditStyle(), not setStyle(): text controls cache a pointer to their edit style.
+template <class TextLike>
+void StyleTextControl(TextLike* t) {
+    if (g_look == Look::Next) t->setEditStyle(std::make_unique<newui::NextEditStyle>());
+    if (g_look == Look::Glass) t->setEditStyle(std::make_unique<newui::GlassEditStyle>());
 }
 
 newui::SubView* MakeLabel(const std::string& text) {
@@ -68,7 +160,9 @@ newui::SubView* MakeLabel(const std::string& text) {
     // from thickening on repeated repaints - no longer needed for that,
     // RootView::repaint() now starts every repaint from a blank buffer; the
     // plain newui::Label controls further down have no such fill.)
-    style->setBackgroundColor( newui::UIColorManager::colorFor(newui::UIColorRole::WindowBackground) );
+    if (g_look == Look::Native) {
+        style->setBackgroundColor( newui::UIColorManager::colorFor(newui::UIColorRole::WindowBackground) );
+    }
     label->setStyle(std::move(style));
     label->setDesiredSize(newui::Size(150.0f, 24.0f));
     return label;
@@ -90,13 +184,18 @@ newui::Progress* AddProgressRow(newui::View* parent, const std::string& labelTex
 
     auto* progress = new newui::Progress();
     progress->setVisible(true);
+    StyleProgress(progress);
     progress->setLayoutParams(std::make_unique<newui::FlexLayoutParams>(1.0f));
     row->addChild(progress);
 
     return progress;
 }
 
-int main() {
+int main(int argc, char** argv) {
+    for (int i = 1; i < argc; ++i) {
+        if (std::strcmp(argv[i], "--next") == 0) g_look = Look::Next;
+        if (std::strcmp(argv[i], "--glass") == 0) g_look = Look::Glass;
+    }
     std::cout << "newui " << newui::version() << " - controls example\n";
     std::cout << "Progress: fixed values, Error/Paused fill states, a vertical bar,\n";
     std::cout << "and a live bar counting up and wrapping via RunLoop idle time.\n";
@@ -129,7 +228,13 @@ int main() {
     // hardcoded white background here, with the OS in Dark mode, produced
     // an unreadable near-black-on-near-black Button - its native chrome
     // correctly went dark to match the OS, its text color didn't).
-    root.style().setBackgroundColor( newui::UIColorManager::colorFor(newui::UIColorRole::WindowBackground) );
+    if (g_look == Look::Glass) {
+        root.setStyle(std::make_unique<WallpaperStyle>());
+    } else if (g_look == Look::Next) {
+        root.style().setBackgroundColor(newui::NextPalette::current().window);
+    } else {
+        root.style().setBackgroundColor( newui::UIColorManager::colorFor(newui::UIColorRole::WindowBackground) );
+    }
 
     /*
     root.onMouseMove += [](newui::View&, const newui::Point& pt, std::uint32_t, std::uint32_t) -> newui::SyncReturn { 
@@ -159,6 +264,22 @@ int main() {
     // comment (viewstyle.h) describes.
     auto* toolbar = new newui::Toolbar();
     root.addChild(toolbar);
+
+    // Where the demo rows go: straight on the root, or for --glass inside one floating
+    // glass panel (its drop shadow comes from GlassPanelStyle's elevation).
+    newui::View* content = &root;
+    if (g_look == Look::Glass) {
+        auto* panel = new newui::SubView();
+        panel->setVisible(true);
+        panel->setStyle(std::make_unique<newui::GlassPanelStyle>());
+        panel->setLayoutParams(std::make_unique<newui::FlexLayoutParams>(1.0f));
+        auto panelLayout = std::make_unique<newui::FlexLayout>(newui::Orientation::Vertical);
+        panelLayout->setSpacing(10.0f);
+        panelLayout->setPadding(16.0f);
+        panel->setLayout(std::move(panelLayout));
+        root.addChild(panel);
+        content = panel;
+    }
 
 
     
@@ -215,14 +336,14 @@ int main() {
         }));
     toolbar->addChild(italicButton);
 
-    AddProgressRow(&root, "25%")->setValue(0.25f);
-    AddProgressRow(&root, "75%")->setValue(0.75f);
+    AddProgressRow(content, "25%")->setValue(0.25f);
+    AddProgressRow(content, "75%")->setValue(0.75f);
 
-    auto* errorBar = AddProgressRow(&root, "Error state");
+    auto* errorBar = AddProgressRow(content, "Error state");
     errorBar->setValue(1.0f);
     errorBar->setFillState(newui::ThemedProgressBarFillStyle::FillState::Error);
 
-    auto* pausedBar = AddProgressRow(&root, "Paused state");
+    auto* pausedBar = AddProgressRow(content, "Paused state");
     pausedBar->setValue(0.6f);
     pausedBar->setFillState(newui::ThemedProgressBarFillStyle::FillState::Paused);
 
@@ -234,12 +355,13 @@ int main() {
     auto verticalRowLayout = std::make_unique<newui::FlexLayout>(newui::Orientation::Vertical);
     verticalRowLayout->setSpacing(6.0f);
     verticalRow->setLayout(std::move(verticalRowLayout));
-    root.addChild(verticalRow);
+    content->addChild(verticalRow);
 
     verticalRow->addChild(MakeLabel("Vertical, 70%"));
 
     auto* verticalBar = new newui::Progress();
     verticalBar->setVisible(true);
+    StyleProgress(verticalBar);
     verticalBar->setHorizontal(false);
     verticalBar->setValue(0.7f);
     verticalBar->setLayoutParams(std::make_unique<newui::FlexLayoutParams>(1.0f));
@@ -262,7 +384,7 @@ int main() {
 
 
     
-    auto* liveBar = AddProgressRow(&root, "Live (counts up)");
+    auto* liveBar = AddProgressRow(content, "Live (counts up)");
 
     /*
     app.runLoop().postIdle([liveBar, lastTick = std::chrono::steady_clock::now()]() mutable {
@@ -289,9 +411,10 @@ int main() {
     auto buttonRowLayout = std::make_unique<newui::FlexLayout>(newui::Orientation::Horizontal);
     buttonRowLayout->setSpacing(12.0f);
     buttonRow->setLayout(std::move(buttonRowLayout));
-    root.addChild(buttonRow);
+    content->addChild(buttonRow);
 
     auto* clickButton = new newui::Button();
+    StyleButton(clickButton);
     clickButton->setText("Click Me");
     clickButton->setDesiredSize(newui::Size(100.0f, 28.0f));
     clickButton->onClick.add(std::function<newui::SyncReturn(newui::Control&)>(
@@ -304,6 +427,7 @@ int main() {
     buttonRow->addChild(clickButton);
 
     auto* toggleButton = new newui::Button();
+    StyleButton(toggleButton);
     toggleButton->setText("Toggle");
     toggleButton->setToggleButton(true);
     toggleButton->setDesiredSize(newui::Size(100.0f, 28.0f));
@@ -325,7 +449,7 @@ int main() {
     auto labelRowLayout = std::make_unique<newui::FlexLayout>(newui::Orientation::Horizontal);
     labelRowLayout->setSpacing(12.0f);
     labelRow->setLayout(std::move(labelRowLayout));
-    root.addChild(labelRow);
+    content->addChild(labelRow);
 
     auto* enabledLink = new newui::Label();
     enabledLink->setText("Visit our website");
@@ -357,9 +481,10 @@ int main() {
     auto toggleRowLayout = std::make_unique<newui::FlexLayout>(newui::Orientation::Horizontal);
     toggleRowLayout->setSpacing(6.0f);
     toggleRow->setLayout(std::move(toggleRowLayout));
-    root.addChild(toggleRow);
+    content->addChild(toggleRow);
 
     auto* checkToggle = new newui::Toggle();
+    StyleToggle(checkToggle);
     checkToggle->setDesiredSize(newui::Size(16.0f, 16.0f));
     checkToggle->onCheckedChanged.add(std::function<newui::SyncReturn(newui::Toggle&)>(
         [](newui::Toggle& sender) -> newui::SyncReturn {
@@ -375,6 +500,7 @@ int main() {
 
     auto* radioToggle = new newui::Toggle();
     radioToggle->setRadioStyle(true);
+    StyleToggle(radioToggle);
     radioToggle->setDesiredSize(newui::Size(16.0f, 16.0f));
     radioToggle->onCheckedChanged.add(std::function<newui::SyncReturn(newui::Toggle&)>(
         [](newui::Toggle& sender) -> newui::SyncReturn {
@@ -398,7 +524,7 @@ int main() {
     auto intSliderRowLayout = std::make_unique<newui::FlexLayout>(newui::Orientation::Horizontal);
     intSliderRowLayout->setSpacing(12.0f);
     intSliderRow->setLayout(std::move(intSliderRowLayout));
-    root.addChild(intSliderRow);
+    content->addChild(intSliderRow);
 
     auto* intValueLabel = new newui::Label();
     intValueLabel->setText("Int: 50");
@@ -406,6 +532,7 @@ int main() {
     intSliderRow->addChild(intValueLabel);
 
     auto* intSlider = new newui::Slider();
+    StyleSlider(intSlider);
     intSlider->setInteger(true);
     intSlider->setRange(0.0f, 100.0f);
     intSlider->setValue(50.0f);
@@ -435,7 +562,7 @@ int main() {
     auto floatSliderRowLayout = std::make_unique<newui::FlexLayout>(newui::Orientation::Horizontal);
     floatSliderRowLayout->setSpacing(12.0f);
     floatSliderRow->setLayout(std::move(floatSliderRowLayout));
-    root.addChild(floatSliderRow);
+    content->addChild(floatSliderRow);
 
     auto* floatValueLabel = new newui::Label();
     floatValueLabel->setText("Float: 5.00");
@@ -443,6 +570,7 @@ int main() {
     floatSliderRow->addChild(floatValueLabel);
 
     auto* floatSlider = new newui::Slider();
+    StyleSlider(floatSlider);
     floatSlider->setRange(0.0f, 10.0f);
     floatSlider->setValue(5.0f);
     floatSlider->setDesiredSize(newui::Size(0.0f, 24.0f));
@@ -467,7 +595,7 @@ int main() {
     auto stepperRowLayout = std::make_unique<newui::FlexLayout>(newui::Orientation::Horizontal);
     stepperRowLayout->setSpacing(12.0f);
     stepperRow->setLayout(std::move(stepperRowLayout));
-    root.addChild(stepperRow);
+    content->addChild(stepperRow);
 
     auto* stepperValueLabel = new newui::Label();
     stepperValueLabel->setText("Stepper: 5");
@@ -499,7 +627,7 @@ int main() {
     auto textFieldRowLayout = std::make_unique<newui::FlexLayout>(newui::Orientation::Horizontal);
     textFieldRowLayout->setSpacing(12.0f);
     textFieldRow->setLayout(std::move(textFieldRowLayout));
-    root.addChild(textFieldRow);
+    content->addChild(textFieldRow);
 
     auto* textFieldLabel = new newui::Label();
     textFieldLabel->setText("TextField:");
@@ -507,6 +635,7 @@ int main() {
     textFieldRow->addChild(textFieldLabel);
 
     auto* textField = new newui::TextField();
+    StyleTextControl(textField);
     textField->setLayoutParams(std::make_unique<newui::FlexLayoutParams>(1.0f));
     textField->setText(L"Hello, DirectWrite!");
     textFieldRow->addChild(textField);
@@ -547,7 +676,7 @@ int main() {
     auto textControlRowLayout = std::make_unique<newui::FlexLayout>(newui::Orientation::Horizontal);
     textControlRowLayout->setSpacing(12.0f);
     textControlRow->setLayout(std::move(textControlRowLayout));
-    root.addChild(textControlRow);
+    content->addChild(textControlRow);
 
     auto* textControlLabel = new newui::Label();
     textControlLabel->setText("TextControl:");
@@ -559,6 +688,7 @@ int main() {
     textControlRow->addChild(textControlScrollView);
 
     auto* textControl = new newui::TextControl();
+    StyleTextControl(textControl);
     textControl->setText(
         L"This is a multi-line TextControl.\n"
         L"It word-wraps automatically, and Enter starts a new paragraph.\n"

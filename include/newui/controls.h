@@ -2035,6 +2035,11 @@ namespace newui {
         TextField();
         virtual ~TextField() {}
 
+        // Replaces this control's edit-frame style (e.g. with a NextEditStyle or
+        // GlassEditStyle) and keeps the cached editStyle_ pointer in step - use this
+        // instead of setStyle(), which would leave that pointer dangling.
+        void setEditStyle(std::unique_ptr<ThemedEditStyle> style);
+
         // Like Button: the height is always the font's (Font::controlHeight()); only the width can be set.
         Size desiredSize() const override;
 
@@ -2194,6 +2199,11 @@ namespace newui {
     public:
         TextControl();
         virtual ~TextControl() { modelChangedConnection_.disconnect(); }
+
+        // Replaces this control's edit-frame style (e.g. with a NextEditStyle or
+        // GlassEditStyle) and keeps the cached editStyle_ pointer in step - use this
+        // instead of setStyle(), which would leave that pointer dangling.
+        void setEditStyle(std::unique_ptr<ThemedEditStyle> style);
 
         // Direct access to the owned TextController itself - see
         // TextField::controller()'s own doc comment (same idea).

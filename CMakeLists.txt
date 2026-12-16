@@ -128,6 +128,8 @@ add_library(newui STATIC
     "include/newui/animationframe.h" 
     "include/newui/curveinterpolation.h" 
     "src/viewstyle.cpp" 
+    "include/newui/nextstyle.h" "src/nextstyle.cpp"
+    "include/newui/glassstyle.h" "src/glassstyle.cpp"
     "include/newui/layout.h" 
     "src/layout.cpp"
     "include/newui/bundle.h" "src/bundle.cpp"

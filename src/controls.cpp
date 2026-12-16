@@ -3712,6 +3712,20 @@ namespace newui {
         return Size(width, resolvedFont().controlHeight(effectiveControlSize()));
     }
 
+    void TextField::setEditStyle(std::unique_ptr<ThemedEditStyle> style) {
+        if (!style) {
+            return;
+        }
+        // Carry the live state over; the controller re-sets focused on the next focus change anyway.
+        style->enabled = isEnabled();
+        if (editStyle_ != nullptr) {
+            style->focused = editStyle_->focused;
+            style->readOnly = editStyle_->readOnly;
+        }
+        editStyle_ = style.get();
+        setStyle(std::move(style));
+    }
+
     TextField::TextField() : controller_(createOwned<TextController>(*this)) {
         setVisible(true);
         setAcceptsFocus(true);
@@ -3792,6 +3806,20 @@ namespace newui {
     // -----------------------------------------------------------------
     // TextControl
     // -----------------------------------------------------------------
+
+    void TextControl::setEditStyle(std::unique_ptr<ThemedEditStyle> style) {
+        if (!style) {
+            return;
+        }
+        // Carry the live state over; the controller re-sets focused on the next focus change anyway.
+        style->enabled = isEnabled();
+        if (editStyle_ != nullptr) {
+            style->focused = editStyle_->focused;
+            style->readOnly = editStyle_->readOnly;
+        }
+        editStyle_ = style.get();
+        setStyle(std::move(style));
+    }
 
     TextControl::TextControl() : controller_(createOwned<TextController>(*this)) {
         setVisible(true);
