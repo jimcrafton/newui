@@ -94,7 +94,7 @@ it once for its own helpers: see `D:\code\newui-demos\demos\sketch\tests\gui\tes
 | Input | `click(target)`, `double_click`, `click_at(point, to_front=True, settle=True, button="left")`, `type(text)`, `key("ctrl+shift+z")` (names in `keys.py`: letters, digits, f1-f12, the named keys, `[` and `]` on a US layout), `wheel(target, notches)` (+ is up), `drag(start, end, steps=10)`, `drag_by(name, dx, dy)`. A target is a view name or an `(x, y)` screen point. Every call ends by waiting for `idle`. |
 | Controls | `click_segment`, `click_row`, `double_click_row`, `toggle_row`, `reveal(name, scroller)` (scrolls a half-clipped control into view) |
 | Menus | `open_menu(bar, menu)`, `choose_menu(bar, "Object", "Clipping Mask", "Make")` (nested), `close_menu()` |
-| Dialogs | `wait_for_dialog()`, `type_raw(text)`, `key_raw(keys)` for a native file dialog, which is a separate top-level window |
+| Dialogs | `wait_for_dialog()`, `type_raw(text)`, `key_raw(keys)` for a native file dialog, which is a separate top-level window; both refuse to send unless the foreground window is the app's (they wait `FOREGROUND_TIMEOUT` for it) |
 | Window | `bring_to_front()`, `foreground_class()` |
 
 `ScreenShot` (from `app.screenshot()`) reads the BMP itself: `pixel(x, y)` in **screen** coordinates, `count(x0, y0, x1, y1, test)`,
