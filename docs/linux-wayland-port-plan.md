@@ -468,7 +468,8 @@ the fork's Windows backend; Linux follows. The subsurface route (1) doesn't need
 * Test machine: Fedora Workstation on the 2012 Mac Pro (section 12). Record its GNOME version once installed: it decides
   fractional-scale, cursor-shape and xdg-dialog support.
 * When to replace the GTX 970 with an AMD card (section 12).
-* UI font for the Fluent look on Linux: system `sans-serif` or a bundled font.
+* ~~UI font for the Fluent look on Linux: system `sans-serif` or a bundled font.~~ Decided 2026-12-15: Selawik, bundled
+  (`3rdparty/selawik`), for Segoe UI's metrics; GNOME's text-scaling factor on top later.
 * Should the in-window title bar be customisable by apps from Phase 1 (curvy's shell), or later?
 * Colour emoji: accept monochrome/missing, or FreeType for emoji only.
 * GPU Blend2D fork: D3D11 or D3D12, compute-based or not, and what it renders into (a `BLImage`/`BLContext` on a GPU

@@ -315,7 +315,7 @@ namespace newui {
                     pointerFocus_ = nullptr;
                 }
             }
-            // TODO(linuxport): the keyboard (next step: xkbcommon, repeat).
+            seatKeyboard((caps & WL_SEAT_CAPABILITY_KEYBOARD) != 0);
         }
 
         void WaylandConnection::dispatchPointerFrame() {
@@ -374,6 +374,10 @@ namespace newui {
         void WaylandConnection::forgetWindow(WaylandWindow* window) {
             if (pointerFocus_ == window) {
                 pointerFocus_ = nullptr;
+            }
+            if (keyboardFocus_ == window) {
+                stopRepeat();
+                keyboardFocus_ = nullptr;
             }
             if (pending_.enterWindow == window) {
                 pending_.enterWindow = nullptr;

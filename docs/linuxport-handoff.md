@@ -10,6 +10,42 @@ and what's open. Claude doesn't commit; changes stay in the working tree.
 
 ## Status
 
+### Phase 1, step 2 (keyboard) and the Selawik UI font: done, not yet built on Windows or the Mac
+
+* `src/linux/wayland/xkbkeyboard.h` + `keyboard_wayland.cpp`: `XkbKeyboard` (no Wayland in it, so it is unit-tested)
+  holds the xkbcommon keymap, modifier state and compose state. Virtual keys: named keys by keysym (NumLock decides
+  keypad keys; Shift/Ctrl/Alt keys report vkShift/vkCtrl/vkAlt as on Windows); letters, digits and punctuation by the
+  key's unshifted character in the active layout (shortcuts follow the layout: German QWERTZ's Z key is vkLetterZ);
+  a non-Latin layout takes the letter from another layout in the keymap, else from the key's US QWERTY position
+  (Ctrl+C on Russian is copy, as on Windows). Text: `xkb_state_key_get_utf8`, through the locale's compose table
+  (`LC_ALL`/`LC_CTYPE`/`LANG`, else en_US.UTF-8: WSL's `C.UTF-8` has none) for dead keys and compose sequences.
+  Modifiers: Shift, Control → kmCtrl, Mod1 → kmAlt; AltGr (level 3) is none of them, so it types.
+* Wayland side: `wl_keyboard` keymap (mmap'd fd), modifiers, enter/leave (focus: `gotFocus`/`lostFocus`, replacing
+  the activated-state stand-in from step 1; a half-typed compose sequence is dropped on leave), repeat (client-side:
+  `repeat_info` rate/delay, a RunLoop `postDelayed` chain; only keys the keymap says repeat).
+  `WaylandWindow::keyDown`: `RunLoop::dispatchHotkey` first, then keKeyDown (ASCII character or 0, as the Mac), then a
+  keKeyPress per UTF-16 unit of the text unless Ctrl or Alt is held; Delete (0x7F) types nothing. keKeyUp on release.
+  Mouse events now carry the key mask; `currentKeyModifiers()` returns it.
+* `unittests/test_xkbkeyboard_linux.cpp` (Linux, `NEWUI_WAYLAND` only; skips without xkb data): 10 tests: US text and
+  named keys, modifier mask, repeat flags, German QWERTZ shortcuts, AltGr+Q = "@" without kmAlt/kmCtrl, dead ´ + e =
+  é, reset on focus loss, Russian (alone and as "us,ru") Ctrl+C, French AZERTY.
+* UI font: Selawik (`3rdparty/selawik/`, OFL 1.1, Microsoft's metric-compatible Segoe UI stand-in; plan section 10's
+  open question, decided 2026-12-15). Five faces (Regular, Semilight, Light, Semibold, Bold, 44 KB each) compiled into
+  libnewui with `.incbin` (`src/linux/bundledfonts_linux.cpp`), handed to FontManager ahead of the installed fonts as
+  sealed memfds (`/proc/self/fd/N` paths, so the path-based loading is unchanged). `getSystemFont()` → Selawik 12px
+  (the desktop's sans-serif only if the bundled copy can't load). Before it, WSL's only sans-serif, DejaVu Sans, made
+  everything look oversized. Latin only; no italic faces (synthesized).
+* Examples: `controls1` added (it runs; it has a TextField and a TextControl for typing).
+* Verified: GCC and Clang build; `newui_tests` 819 pass / 4 skip (809 + the 10 keyboard tests) with both; headless
+  build; new files clean under `-Wall -Wextra`; all five Selawik faces resolve by name and `listFonts()` lists them;
+  screenshots retaken with Selawik (`docs/screenshots/wayland-{example1,layout1,controls1}.png`).
+* Not verified: typing into a real window (Claude can't type into WSLg): keys, text, repeat, dead keys, hotkeys,
+  focus changes. No shared-code changes in this step.
+* Open: the user finds things still look larger than on Windows (2026-12-15), even with Selawik. Compare
+  `controls1` side by side with the Windows build at 100%. Also in the `controls1` screenshot, possibly bugs, possibly
+  the example: the "Vertical, 70%" progress bar is drawn horizontally across the full width, and the checkbox is a
+  clipped tall rectangle.
+
 ### Phase 1, step 1 (first Wayland window: toplevel, present, decorations, pointer): done, not yet built on Windows or the Mac
 
 * Hand test on WSLg so far, not GNOME: WSLg's Weston offers `wl_compositor` v4, `xdg_wm_base` v1, `wl_seat` v7,

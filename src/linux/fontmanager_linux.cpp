@@ -87,7 +87,11 @@ namespace {
 
 namespace detail {
 
+    // bundledfonts_linux.cpp: the fonts compiled into libnewui (Selawik).
+    void enumerateBundledFonts(std::vector<SystemFontCandidate>& candidates);
+
     void enumerateSystemFonts(std::vector<SystemFontCandidate>& candidates) {
+        enumerateBundledFonts(candidates);
         if (!FcInit()) {
             return;
         }
@@ -147,11 +151,13 @@ namespace detail {
 
 }  // namespace detail
 
-    // Sizes are pixels, as on Windows: 12px is Windows' 9pt message font at 100%, which the Fluent look's metrics expect.
-    // TODO(linuxport): the desktop's own UI font and size (GNOME: org.gnome.desktop.interface font-name, through the
-    // settings portal), once a window shows text.
+    // Selawik, bundled (3rdparty/selawik): Segoe UI's metrics, so the Fluent look comes out the size it is on Windows.
+    // Sizes are pixels, as on Windows: 12px is Windows' 9pt message font at 100%. The desktop's sans-serif only if the
+    // bundled copy couldn't be loaded.
+    // TODO(linuxport): GNOME's text-scaling-factor (settings portal, Phase 2a) on top.
     Font FontManager::getSystemFont(SystemUIFont) {
-        return Font(uiFontFamily(), 12.0f);
+        static const std::string family = FontManager::isAvailable("Selawik") ? std::string("Selawik") : uiFontFamily();
+        return Font(family, 12.0f);
     }
 
 }

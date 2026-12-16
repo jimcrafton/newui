@@ -9,6 +9,7 @@
 #include "wayland.h"
 #include "newui/application.h"
 #include "newui/fontmanager.h"
+#include "newui/keyboard_constants.h"
 #include "newui/runloop.h"
 #include "newui/uicolormanager.h"
 #include "../../controls_platform.h"
@@ -83,6 +84,43 @@ namespace newui {
             }
 
             BLRgba32 rgba(const Color& color) { return color.toBLRgba32(); }
+
+            // UTF-8 to UTF-16; a malformed sequence is skipped.
+            std::u16string utf16(const std::string& text) {
+                std::u16string out;
+                std::size_t i = 0;
+                while (i < text.size()) {
+                    const unsigned char lead = static_cast<unsigned char>(text[i]);
+                    std::size_t extra = 0;
+                    std::uint32_t cp = 0;
+                    if (lead < 0x80) { cp = lead; }
+                    else if ((lead & 0xE0) == 0xC0) { cp = lead & 0x1Fu; extra = 1; }
+                    else if ((lead & 0xF0) == 0xE0) { cp = lead & 0x0Fu; extra = 2; }
+                    else if ((lead & 0xF8) == 0xF0) { cp = lead & 0x07u; extra = 3; }
+                    else { ++i; continue; }
+                    if (i + extra >= text.size()) {
+                        break;   // a sequence cut short at the end
+                    }
+                    bool ok = true;
+                    for (std::size_t k = 1; k <= extra; ++k) {
+                        const unsigned char next = static_cast<unsigned char>(text[i + k]);
+                        ok = ok && (next & 0xC0) == 0x80;
+                        cp = (cp << 6) | (next & 0x3Fu);
+                    }
+                    i += extra + 1;
+                    if (!ok) {
+                        continue;
+                    }
+                    if (cp >= 0x10000) {
+                        cp -= 0x10000;
+                        out.push_back(char16_t(0xD800 + (cp >> 10)));
+                        out.push_back(char16_t(0xDC00 + (cp & 0x3FF)));
+                    } else {
+                        out.push_back(char16_t(cp));
+                    }
+                }
+                return out;
+            }
 
         }
 
@@ -347,7 +385,6 @@ namespace newui {
             const bool decorChanged = pendingMaximized_ != maximized_ || pendingFullscreen_ != fullscreen_ ||
                                       pendingActivated_ != activated_ || pendingTiled_ != tiled_ ||
                                       pendingServerDecorations_ != serverDecorations_;
-            const bool activationChanged = pendingActivated_ != activated_;
             maximized_ = pendingMaximized_;
             fullscreen_ = pendingFullscreen_;
             activated_ = pendingActivated_;
@@ -369,16 +406,6 @@ namespace newui {
             // Always: the client area changes with the decorations even when the window size doesn't.
             WaylandAccess::updateViewBounds(frame_);
             inConfigure_ = false;
-
-            // TODO(linuxport): keyboard focus from wl_keyboard enter/leave (the keyboard step); until then the activated
-            // state stands in for it.
-            if (activationChanged && view_ != nullptr && view_->owner != nullptr) {
-                if (activated_) {
-                    WaylandAccess::gotFocus(*view_->owner);
-                } else {
-                    WaylandAccess::lostFocus(*view_->owner);
-                }
-            }
 
             scheduleCommit(true);
         }
@@ -678,7 +705,7 @@ namespace newui {
                 const Area was = hover_;
                 hover_ = area;
                 if (was == Area::Client && root != nullptr) {
-                    WaylandAccess::mouseLeft(*root, clientPoint(x, y), buttonsDown_, 0);
+                    WaylandAccess::mouseLeft(*root, clientPoint(x, y), buttonsDown_, keys());
                 }
                 const auto isButton = [](Area a) { return a == Area::Minimize || a == Area::Maximize || a == Area::Close; };
                 if (isButton(was) || isButton(area)) {
@@ -713,7 +740,7 @@ namespace newui {
 
         void WaylandWindow::pointerLeave() {
             if (hover_ == Area::Client && view_ != nullptr && view_->owner != nullptr) {
-                WaylandAccess::mouseLeft(*view_->owner, clientPoint(pointerX_, pointerY_), buttonsDown_, 0);
+                WaylandAccess::mouseLeft(*view_->owner, clientPoint(pointerX_, pointerY_), buttonsDown_, keys());
             }
             const bool buttonHover = hover_ == Area::Minimize || hover_ == Area::Maximize || hover_ == Area::Close;
             hover_ = Area::None;
@@ -732,7 +759,7 @@ namespace newui {
             if (grab_ == Grab::Client) {
                 // Implicit grab: the view keeps getting the moves, wherever the pointer is.
                 if (root != nullptr) {
-                    WaylandAccess::mouseMove(*root, clientPoint(x, y), buttonsDown_, 0);
+                    WaylandAccess::mouseMove(*root, clientPoint(x, y), buttonsDown_, keys());
                 }
                 return;
             }
@@ -740,7 +767,7 @@ namespace newui {
             const Area area = hitTest(x, y, edges);
             setHover(area, x, y);
             if (area == Area::Client && root != nullptr && grab_ == Grab::None) {
-                WaylandAccess::mouseMove(*root, clientPoint(x, y), buttonsDown_, 0);
+                WaylandAccess::mouseMove(*root, clientPoint(x, y), buttonsDown_, keys());
             }
         }
 
@@ -757,7 +784,7 @@ namespace newui {
                 buttonsDown_ |= mask;
                 if (!first) {
                     if (grab_ == Grab::Client && root != nullptr) {
-                        WaylandAccess::mouseDown(*root, clientPoint(pointerX_, pointerY_), mask, 0);
+                        WaylandAccess::mouseDown(*root, clientPoint(pointerX_, pointerY_), mask, keys());
                     }
                     return;
                 }
@@ -813,9 +840,9 @@ namespace newui {
                         lastClickPos_ = pt;
                         lastWasDouble_ = isDouble;
                         if (isDouble) {
-                            WaylandAccess::mouseDblClick(*root, pt, mask, 0);
+                            WaylandAccess::mouseDblClick(*root, pt, mask, keys());
                         } else {
-                            WaylandAccess::mouseDown(*root, pt, mask, 0);
+                            WaylandAccess::mouseDown(*root, pt, mask, keys());
                         }
                         return;
                     }
@@ -829,7 +856,7 @@ namespace newui {
             switch (grab_) {
                 case Grab::Client:
                     if (root != nullptr) {
-                        WaylandAccess::mouseUp(*root, clientPoint(pointerX_, pointerY_), mask, 0);
+                        WaylandAccess::mouseUp(*root, clientPoint(pointerX_, pointerY_), mask, keys());
                     }
                     break;
                 case Grab::Button:
@@ -873,6 +900,60 @@ namespace newui {
             const float s = float(scale_);
             const Point scaled = precise ? Point(amount.x * s, amount.y * s) : amount;
             WaylandAccess::mouseScroll(*view_->owner, clientPoint(pointerX_, pointerY_), scaled, precise, 40.0f * s);
+        }
+
+        std::uint32_t WaylandWindow::keys() const {
+            WaylandConnection* connection = WaylandConnection::get();
+            return connection != nullptr ? connection->keyMask() : 0;
+        }
+
+        void WaylandWindow::keyboardEnter() {
+            if (view_ != nullptr && view_->owner != nullptr) {
+                WaylandAccess::gotFocus(*view_->owner);
+            }
+        }
+
+        void WaylandWindow::keyboardLeave() {
+            if (view_ != nullptr && view_->owner != nullptr) {
+                WaylandAccess::lostFocus(*view_->owner);
+            }
+        }
+
+        void WaylandWindow::keyDown(std::uint32_t vk, std::uint32_t keys, const std::string& text, bool) {
+            if (view_ == nullptr || view_->owner == nullptr) {
+                return;
+            }
+            WaylandView* view = view_;
+            // A registered Action's hotkey is taken before the view, its controls or the menu bar see the key, as on
+            // Windows and the Mac. TODO(linuxport): not while something modal is up (Phase 2a).
+            if (RunLoop::current().dispatchHotkey(view->owner, vk, keys)) {
+                return;
+            }
+            const std::u16string typed = utf16(text);
+            const int first = typed.empty() ? 0 : typed[0];
+            WaylandAccess::keyEvent(*view->owner, keKeyDown, keys, first < 0x80 ? first : 0, 1, vk);
+
+            // Shortcuts don't type.
+            if ((keys & (kmCtrl | kmAlt)) != 0) {
+                return;
+            }
+            for (char16_t unit : typed) {
+                // The handlers may have taken the view away.
+                if (view_ != view || view->owner == nullptr) {
+                    return;
+                }
+                if (unit == 0x7F) {
+                    continue;   // Delete: a key, not a character (Windows sends no WM_CHAR for it)
+                }
+                WaylandAccess::keyEvent(*view->owner, keKeyPress, keys, int(unit), 1,
+                                        unit < 0x80 ? characterVirtualKey(unit) : std::uint32_t(vkUndefined));
+            }
+        }
+
+        void WaylandWindow::keyUp(std::uint32_t vk, std::uint32_t keys) {
+            if (view_ != nullptr && view_->owner != nullptr) {
+                WaylandAccess::keyEvent(*view_->owner, keKeyUp, keys, 0, 1, vk);
+            }
         }
 
         void WaylandWindow::toggleMaximized() {

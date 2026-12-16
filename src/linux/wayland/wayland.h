@@ -20,6 +20,7 @@
 #include "newui/presentsurface.h"
 #include "newui/rootview.h"
 #include "../displaysource.h"
+#include "xkbkeyboard.h"
 
 #include <blend2d/blend2d.h>
 #include <wayland-client.h>
@@ -64,6 +65,9 @@ namespace newui {
         // The window of a frame or view handle; null for anything else.
         WaylandWindow* windowOf(NativeWindowHandle handle);
 
+        // newui's virtual key for a printable ASCII character, or vkUndefined (keyboard_wayland.cpp).
+        std::uint32_t characterVirtualKey(std::uint32_t ch);
+
         // A rectangle of whole buffer pixels; empty when either side is <= 0.
         struct PixelRect {
             int x = 0, y = 0, w = 0, h = 0;
@@ -107,8 +111,11 @@ namespace newui {
             // Shows a cursor from the theme by name (the first of names the theme has), for the decorations.
             void setNamedCursor(const char* const* names);
 
-            // A window going away: forget it as the pointer's focus.
+            // A window going away: forget it as the pointer's and the keyboard's focus.
             void forgetWindow(WaylandWindow* window);
+
+            // newui's key mask (kmShift, kmCtrl, kmAlt) for the modifiers held now.
+            std::uint32_t keyMask() const { return xkb_.keyMask(); }
 
             // The registry's and the seat's listeners (connection_wayland.cpp).
             void bindGlobal(std::uint32_t name, const char* interface, std::uint32_t version);
@@ -116,6 +123,8 @@ namespace newui {
 
             // The pointer listener's entry points (connection_wayland.cpp).
             struct PointerEvents;
+            // The keyboard's (keyboard_wayland.cpp).
+            struct KeyboardEvents;
 
         private:
             WaylandConnection() = default;
@@ -145,6 +154,19 @@ namespace newui {
             wl_surface* cursorSurface_ = nullptr;
             const char* shownCursor_ = nullptr;   // the theme name last shown, while focus stays put
             void showCursor(const char* const* names);
+
+            // Keyboard (keyboard_wayland.cpp).
+            void seatKeyboard(bool present);   // the seat gained or lost its keyboard
+            void releaseKeyboard();
+            void handleKey(std::uint32_t keycode, bool pressed, bool repeat);
+            void stopRepeat();
+            wl_keyboard* keyboard_ = nullptr;
+            WaylandWindow* keyboardFocus_ = nullptr;
+            XkbKeyboard xkb_;
+            std::int32_t repeatRate_ = 25;      // keys a second; 0: no repeat
+            std::int32_t repeatDelay_ = 600;    // ms
+            std::uint32_t repeatKey_ = 0;       // xkb keycode repeating, 0: none
+            std::uintptr_t repeatTimer_ = 0;    // RunLoop::TimerHandle
         };
 
         class WaylandWindow : public WaylandHandle {
@@ -192,6 +214,13 @@ namespace newui {
             void pointerMotion(double x, double y, std::uint32_t time);
             void pointerButton(std::uint32_t button, bool pressed, std::uint32_t serial, std::uint32_t time);
             void pointerScroll(const Point& amount, bool precise);
+
+            // Keyboard input (keyboard_wayland.cpp calls these). text: what the key typed, UTF-8 (after compose; empty for
+            // none).
+            void keyboardEnter();
+            void keyboardLeave();
+            void keyDown(std::uint32_t vk, std::uint32_t keys, const std::string& text, bool repeat);
+            void keyUp(std::uint32_t vk, std::uint32_t keys);
             bool pointerInClient() const { return hover_ == Area::Client || grab_ == Grab::Client; }
 
             // The listener's entry points (window_wayland.cpp).
@@ -234,6 +263,7 @@ namespace newui {
             void setHover(Area area, double x, double y);
             Point clientPoint(double x, double y) const;
             void toggleMaximized();
+            std::uint32_t keys() const;   // the modifiers held now, as a newui key mask
 
             Frame& frame_;
             WaylandView* view_ = nullptr;
@@ -292,6 +322,9 @@ namespace newui {
             static void mouseLeft(RootView& v, const Point& pt, std::uint32_t buttons, std::uint32_t keys) { v.mouseLeft(pt, buttons, keys); }
             static void mouseScroll(RootView& v, const Point& pt, const Point& amount, bool precise, float pixelsPerNotch) {
                 v.mouseScroll(pt, amount, precise, pixelsPerNotch);
+            }
+            static void keyEvent(RootView& v, int type, std::uint32_t keys, int character, int repeat, std::uint32_t vk) {
+                v.keyEvent(type, keys, character, repeat, vk);
             }
             static void gotFocus(RootView& v) { v.gotFocus(); }
             static void lostFocus(RootView& v) { v.lostFocus(); }

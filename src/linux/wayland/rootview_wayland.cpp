@@ -103,8 +103,10 @@ namespace newui {
         return rootToLocal(pt);
     }
 
-    // TODO(linuxport): the keyboard step (xkb modifier state).
-    std::uint32_t currentKeyModifiers() { return 0; }
+    std::uint32_t currentKeyModifiers() {
+        detail::WaylandConnection* connection = detail::WaylandConnection::get();
+        return connection != nullptr ? connection->keyMask() : 0;
+    }
 
     DisplayMetrics DisplayMetrics::forWindow(NativeWindowHandle handle) {
         detail::WaylandWindow* window = detail::windowOf(handle);

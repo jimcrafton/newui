@@ -317,7 +317,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     find_package(PkgConfig REQUIRED)
 
     if(NEWUI_WAYLAND)
-        pkg_check_modules(WAYLAND REQUIRED IMPORTED_TARGET wayland-client wayland-cursor)
+        pkg_check_modules(WAYLAND REQUIRED IMPORTED_TARGET wayland-client wayland-cursor xkbcommon)
         find_program(WAYLAND_SCANNER wayland-scanner REQUIRED)
 
         # Client header and marshalling code for each vendored protocol (3rdparty/wayland-protocols/README.md).
@@ -342,6 +342,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
             "src/linux/wayland/wayland.h"
             "src/linux/wayland/connection_wayland.cpp"
             "src/linux/wayland/window_wayland.cpp"
+            "src/linux/wayland/keyboard_wayland.cpp"
             "src/linux/wayland/frame_wayland.cpp"
             "src/linux/wayland/rootview_wayland.cpp"
             "src/common/menus_stub.cpp"
@@ -374,7 +375,13 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         "src/linux/uicolormanager_linux.cpp"
         "src/linux/filewatcher_linux.cpp"
         "src/linux/themedstyles_fluent.cpp"
+        "src/linux/bundledfonts_linux.cpp"
         "src/linux/displaysource.h")
+    # The UI font, compiled in (3rdparty/selawik/README.md).
+    file(GLOB newui_selawik_files "${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/selawik/*.ttf")
+    set_source_files_properties(src/linux/bundledfonts_linux.cpp PROPERTIES
+        COMPILE_DEFINITIONS "NEWUI_SELAWIK_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/selawik\""
+        OBJECT_DEPENDS "${newui_selawik_files}")
     pkg_check_modules(FONTCONFIG REQUIRED IMPORTED_TARGET fontconfig)
     target_link_libraries(newui PUBLIC Threads::Threads PRIVATE PkgConfig::FONTCONFIG)
     # svgandme's maths.h brace-initializes floats from sin()/cos(). With libc++ (the Mac) those calls pick the float
@@ -516,7 +523,7 @@ endif()
 
 # The examples that run on Linux (Wayland) so far: plan section 8, Phase 1.
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NEWUI_WAYLAND)
-    foreach(example example1 layout1 animation1)
+    foreach(example example1 layout1 animation1 controls1)
         add_executable(${example} examples/${example}.cpp)
         target_link_libraries(${example} PRIVATE newui)
     endforeach()
