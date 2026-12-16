@@ -320,6 +320,9 @@ namespace newui {
             // Windows does: those opened by injected input have no grab for the compositor to end, and a grab lets
             // presses on the app's own windows through. Whether any was.
             static bool dismissPopupsOutside(WaylandWindow* window);
+            // Run loop over with windows still open (the app called quit()): they are torn down as if closed, newest
+            // first, so their frames and views are freed as on Windows' WM_DESTROY rather than left with a dead window.
+            static void destroyToplevels();
             // For injected keys, on a toplevel: its newest shown popup that takes the keyboard, else itself.
             WaylandWindow* injectedKeyTarget();
             // A shown popup was dismissed by the compositor (a click outside it, or its grab refused); called on a later

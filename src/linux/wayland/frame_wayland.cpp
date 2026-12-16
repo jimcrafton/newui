@@ -26,8 +26,11 @@ namespace newui {
         }
 
         // The connection stays open for the life of the process: other frames, and anything the app still shows after
-        // run() returns, may use it.
-        void stopPlatform() {}
+        // run() returns, may use it. Windows still open (the app quit the loop without closing them) go, so a frame
+        // on the stack isn't left with a live window when it is destroyed.
+        void stopPlatform() {
+            WaylandWindow::destroyToplevels();
+        }
 
         void destroyDummyWindow(NativeWindowHandle) {}
 

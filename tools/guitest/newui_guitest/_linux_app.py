@@ -86,8 +86,7 @@ class LinuxApp(App):
     def close(self):
         """Closes the app's popups and menus, then the socket, and kills the app. Safe to call twice."""
         if getattr(self, "_socket", None) is not None:
-            # A popup still open when its app dies can take GNOME 46's compositor down with it (mutter frees the parent
-            # surface first, then touches it in meta_wayland_xdg_popup_unmap): a press beyond every window ends them all.
+            # A press beyond every window ends the app's popups and menus first, so it goes as a user would leave it.
             try:
                 self.ask("input", check=False, events=[{"type": "move", "x": -100000, "y": -100000},
                                                         {"type": "down", "button": "left"}, {"type": "up", "button": "left"}])

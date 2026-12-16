@@ -10,6 +10,43 @@ and what's open. Claude doesn't commit; changes stay in the working tree.
 
 ## Status
 
+### Clean quit with windows open; GNOME 46 popup crash (2026-12-15): not yet committed
+
+* `RunLoop::quit()` with a frame's window still open (command1's File > Exit off Windows) aborted: `~Frame` throws
+  "root view not destroyed". Wayland's `stopPlatform()` now destroys the toplevels still open
+  (`WaylandWindow::destroyToplevels()`), as a close would. `test_command1_gui.py` checks File > Exit returns 0.
+* GNOME 46 (mutter 46.2, Ubuntu 24.04) sometimes crashes when an app that has used a popup disconnects:
+  `meta_wayland_xdg_popup_unmap()` → `g_signal_handler_disconnect` on a freed parent surface, from `wl_client_destroy`.
+  It is mutter issue 3501 (a Qt app, Recoll, crashes GNOME on every File > Quit), fixed in mutter 47 by MR 3783
+  ("Send unmapped signal when the surface goes away"); Ubuntu 24.04 is not patched. A WAYLAND_DEBUG log of a crashing
+  run shows our client destroying everything in order (popup unmapped and destroyed long before the toplevel, which
+  is then unmapped and destroyed), so there is no client-side fix; unmapping before destroying was tried and did not
+  help. Qt does nothing about it either. Effect on testing: a nested GNOME 46 session running the GUI suites dies now
+  and then (a few runs in ten); run them again in a fresh session. WSLg (Weston) is unaffected.
+* Kept from chasing it: a dismissed popup's surface goes at once (its owner hears on a later turn); the Linux loop
+  flushes Wayland requests after its posted tasks and timers (`DisplaySource::flush()`), so nothing it did waits behind
+  idle work such as an automation reply; the Linux test driver closes the app's popups before killing it.
+
+### Phase 2a, step 3 (context menus) (2026-12-15): committed (0ff296b)
+
+* `ContextMenu::show()` on Wayland (`src/linux/wayland/menus_wayland.cpp`) runs a menu newui draws itself:
+  `src/common/menupopup.h/.cpp` (shared C++, built on Linux only for now). One `PopupFrame` per open level; the root
+  level takes the keyboard (`WaylandWindow::setTakesKeyboard`) and hands keys to the innermost level. Rows, separators,
+  check marks and radio dots, shortcut text, submenus (hover after 300 ms, click, Right), owner-drawn items
+  (`onMeasure`/`onDraw`), arrows/Home/End/Enter/Space/Escape/Left, mnemonics (else first letters). Runs in
+  `RunLoop::runModal()`; the chosen item is dispatched after the menu is gone, as with `TPM_RETURNCMD`. The "native
+  menu" handle is the `MenuItem` a level lists.
+* Submenus are placed beside their row (positioner "beside" mode, flipped on X). A press outside every popup chain now
+  dismisses popups for real input too (`dismissPopupsOutside`), and is swallowed with its release, as on Windows.
+  Hotkeys don't fire in a menu. A popup shown resets double-click tracking.
+* Automation: `popupMenu` answers from a snapshot of the innermost level (it is served on the socket thread); injected
+  events are now one posted task each, so an event that opens a menu doesn't hold up the reply; the Linux driver uses
+  the shared `open_menu`/`choose_menu`/`close_menu`; `bring_to_front` waits for a configured window.
+* `command1` joins the Linux examples (automation, names, a right-click context menu per note with Copy/Paste, Lock
+  and an Insert submenu). `examples/tests/gui/test_command1_gui.py` (11 tests); `unittests/test_menus_linux.cpp` (7).
+* Shared bug found, not fixed: `MenuBar` accepts focus (`src/menus.cpp:281`), so clicking it takes the focus from the
+  document and Edit > Copy/Paste from the bar are always disabled, on every platform.
+
 ### Phase 2a, step 2 (PopupTool and CalloutTool) (2026-12-15): committed (927914b)
 
 * A PopupTool (and CalloutTool) has no Frame: its window is a "bare" popup (`WaylandWindow(WaylandWindow* parent)`,

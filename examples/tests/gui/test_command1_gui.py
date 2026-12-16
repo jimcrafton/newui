@@ -126,6 +126,15 @@ class MenuTests(AppTestCase):
         self.app.click_at((900, 700), False, False)       # beyond the window: another app
         self.wait_closed()
 
+    def test_file_exit_quits_cleanly(self):
+        try:
+            self.app.choose_menu("menuBar", "File", "Exit")
+        except Exception:
+            pass                        # the app is gone before the driver's idle wait: expected
+        process = self.app._process
+        process.wait(5)
+        self.assertEqual(process.returncode, 0)
+
 
 if __name__ == "__main__":
     main()

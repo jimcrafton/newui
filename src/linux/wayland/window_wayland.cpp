@@ -647,9 +647,8 @@ namespace newui {
                 return;
             }
             dismissing_ = true;
-            // The compositor's popup goes at once, so none is left behind for a later turn (an app killed meanwhile
-            // with a popup up can crash GNOME 46: see linuxport-handoff.md). Its owner hears on a later turn, not from
-            // inside the event: it may free the popup.
+            // The compositor's popup goes at once, so none is left behind for a later turn. Its owner hears on a later
+            // turn, not from inside the event: it may free the popup.
             hidePopup();
             RunLoop::current().post(this, [this]() {
                 dismissing_ = false;
@@ -699,6 +698,17 @@ namespace newui {
             const Point origin = screenOrigin();
             const float s = scale();
             return Point((screen.x - origin.x) / s + float(margin()), (screen.y - origin.y) / s + float(margin()));
+        }
+
+        void WaylandWindow::destroyToplevels() {
+            for (;;) {
+                const auto& windows = allWindows();
+                auto it = std::find_if(windows.rbegin(), windows.rend(), [](WaylandWindow* w) { return !w->popupRole_; });
+                if (it == windows.rend()) {
+                    return;
+                }
+                (*it)->destroy();
+            }
         }
 
         bool WaylandWindow::dismissPopupsOutside(WaylandWindow* window) {
