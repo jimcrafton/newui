@@ -174,7 +174,7 @@ namespace newui {
         void paint(BLContext& ctx, const Size& size, bool highlighted, Rect& clientBounds) const override;
         Rect computeClientBounds(const Size& size) const override;
         ThemedEditStyle() : ThemedViewStyle("EDIT") {}
-        // Apple only: a list-like control (list, tree, table): content runs to the 1px border instead of sitting in text padding.
+        // Apple and Linux: a list-like control (list, tree, table): content runs to the 1px border instead of sitting in text padding.
         bool listLike = false;
         bool focused = false;
         bool readOnly = false;

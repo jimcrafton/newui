@@ -321,7 +321,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         find_program(WAYLAND_SCANNER wayland-scanner REQUIRED)
 
         # Client header and marshalling code for each vendored protocol (3rdparty/wayland-protocols/README.md).
-        set(newui_wayland_protocols xdg-shell viewporter fractional-scale-v1 xdg-decoration-unstable-v1)
+        set(newui_wayland_protocols xdg-shell viewporter fractional-scale-v1 xdg-decoration-unstable-v1 cursor-shape-v1 tablet-v2)
         set(newui_wayland_generated_dir "${CMAKE_CURRENT_BINARY_DIR}/wayland-protocols")
         file(MAKE_DIRECTORY "${newui_wayland_generated_dir}")
         set(newui_wayland_generated)
@@ -351,7 +351,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
             "src/common/popuptool_stub.cpp"
             "src/common/dialogs_stub.cpp"
             "src/common/clipboardmgr_inprocess.cpp"
-            "src/common/cursor_stub.cpp"
+            "src/linux/wayland/cursor_wayland.cpp"
             "src/common/uiinputmanager_stub.cpp"
             "src/common/toolframe_stub.cpp")
         target_include_directories(newui PRIVATE "${newui_wayland_generated_dir}")

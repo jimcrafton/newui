@@ -7,12 +7,16 @@
 #include "viewporter-client-protocol.h"
 #include "fractional-scale-v1-client-protocol.h"
 #include "xdg-decoration-unstable-v1-client-protocol.h"
+#include "cursor-shape-v1-client-protocol.h"
 
 #include <wayland-cursor.h>
 #include <linux/input-event-codes.h>
+#include <sys/mman.h>
+#include <unistd.h>
 
 #include <algorithm>
 #include <cerrno>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -90,6 +94,40 @@ namespace newui {
                 }
             }
 
+            // The cursor-shape protocol's shape for a theme name (the CSS names, which come first in every list above
+            // and in window_wayland.cpp's); 0 for none.
+            std::uint32_t cursorShape(const char* name) {
+                static const struct { const char* name; std::uint32_t shape; } shapes[] = {
+                    { "default", WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_DEFAULT },
+                    { "text", WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_TEXT },
+                    { "wait", WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_WAIT },
+                    { "progress", WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_PROGRESS },
+                    { "crosshair", WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_CROSSHAIR },
+                    { "pointer", WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_POINTER },
+                    { "help", WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_HELP },
+                    { "move", WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_MOVE },
+                    { "not-allowed", WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_NOT_ALLOWED },
+                    { "ns-resize", WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_NS_RESIZE },
+                    { "ew-resize", WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_EW_RESIZE },
+                    { "nwse-resize", WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_NWSE_RESIZE },
+                    { "nesw-resize", WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_NESW_RESIZE },
+                    { "n-resize", WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_N_RESIZE },
+                    { "s-resize", WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_S_RESIZE },
+                    { "e-resize", WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_E_RESIZE },
+                    { "w-resize", WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_W_RESIZE },
+                    { "ne-resize", WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_NE_RESIZE },
+                    { "nw-resize", WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_NW_RESIZE },
+                    { "se-resize", WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_SE_RESIZE },
+                    { "sw-resize", WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_SW_RESIZE },
+                };
+                for (const auto& s : shapes) {
+                    if (std::strcmp(s.name, name) == 0) {
+                        return s.shape;
+                    }
+                }
+                return 0;
+            }
+
         }
 
         // The listeners. Members are set by name: which events a listener struct has depends on the libwayland version.
@@ -97,7 +135,10 @@ namespace newui {
             static void enter(void* data, wl_pointer*, std::uint32_t serial, wl_surface* surface, wl_fixed_t x, wl_fixed_t y) {
                 auto* c = static_cast<WaylandConnection*>(data);
                 c->enterSerial_ = serial;
+                // A new enter needs the cursor set again, with its serial.
+                c->stopCursorAnimation();
                 c->shownCursor_ = nullptr;
+                c->shownImage_ = nullptr;
                 c->pending_.entered = true;
                 c->pending_.enterWindow = surface != nullptr ? WaylandWindow::fromSurface(surface) : nullptr;
                 c->pending_.x = x;
@@ -110,6 +151,7 @@ namespace newui {
 
             static void leave(void* data, wl_pointer*, std::uint32_t, wl_surface*) {
                 auto* c = static_cast<WaylandConnection*>(data);
+                c->stopCursorAnimation();
                 c->pending_.left = true;
                 if (c->seatVersion < WL_POINTER_FRAME_SINCE_VERSION) {
                     c->dispatchPointerFrame();
@@ -209,7 +251,9 @@ namespace newui {
         namespace {
 
             void registryGlobal(void* data, wl_registry*, std::uint32_t name, const char* interface, std::uint32_t version);
-            void registryGlobalRemove(void*, wl_registry*, std::uint32_t) {}
+            void registryGlobalRemove(void* data, wl_registry*, std::uint32_t name) {
+                static_cast<WaylandConnection*>(data)->removeGlobal(name);
+            }
             const wl_registry_listener registryListener = { &registryGlobal, &registryGlobalRemove };
 
             void wmBasePing(void*, xdg_wm_base* base, std::uint32_t serial) { xdg_wm_base_pong(base, serial); }
@@ -231,6 +275,87 @@ namespace newui {
                 static_cast<WaylandConnection*>(data)->seatCapabilities(caps);
             }
 
+        }
+
+        struct WaylandConnection::OutputEvents {
+            static void geometry(void*, wl_output*, std::int32_t, std::int32_t, std::int32_t, std::int32_t, std::int32_t,
+                                 const char*, const char*, std::int32_t) {}
+            static void mode(void*, wl_output*, std::uint32_t, std::int32_t, std::int32_t, std::int32_t) {}
+            static void done(void* data, wl_output* output) { static_cast<WaylandConnection*>(data)->outputDone(output); }
+            static void scale(void* data, wl_output* output, std::int32_t factor) {
+                static_cast<WaylandConnection*>(data)->outputScaleEvent(output, factor);
+            }
+            static void name(void*, wl_output*, const char*) {}
+            static void description(void*, wl_output*, const char*) {}
+
+            static const wl_output_listener* listener() {
+                static const wl_output_listener l = { &geometry, &mode, &done, &scale, &name, &description };
+                return &l;
+            }
+        };
+
+        int WaylandConnection::forcedScale120() {
+            static const int forced = [] {
+                const char* text = std::getenv("NEWUI_SCALE");
+                if (text == nullptr || *text == '\0') {
+                    return 0;
+                }
+                const double value = std::strtod(text, nullptr);
+                return value >= 0.5 && value <= 8.0 ? int(std::lround(value * 120.0)) : 0;
+            }();
+            return forced;
+        }
+
+        int WaylandConnection::outputScale(wl_output* output) const {
+            for (const Output& o : outputs_) {
+                if (o.output == output) {
+                    return o.scale;
+                }
+            }
+            return 1;
+        }
+
+        void WaylandConnection::outputScaleEvent(wl_output* output, int scale) {
+            for (Output& o : outputs_) {
+                if (o.output == output) {
+                    o.pendingScale = std::max(1, scale);
+                }
+            }
+        }
+
+        void WaylandConnection::outputDone(wl_output* output) {
+            for (Output& o : outputs_) {
+                if (o.output == output && o.pendingScale != o.scale) {
+                    o.scale = o.pendingScale;
+                    WaylandWindow::outputChanged(output, false);
+                }
+            }
+        }
+
+        void WaylandConnection::removeGlobal(std::uint32_t name) {
+            for (auto it = outputs_.begin(); it != outputs_.end(); ++it) {
+                if (it->name == name) {
+                    wl_output* output = it->output;
+                    outputs_.erase(it);
+                    WaylandWindow::outputChanged(output, true);
+                    if (wl_output_get_version(output) >= WL_OUTPUT_RELEASE_SINCE_VERSION) {
+                        wl_output_release(output);
+                    } else {
+                        wl_output_destroy(output);
+                    }
+                    return;
+                }
+            }
+        }
+
+        void WaylandConnection::windowScaleChanged(WaylandWindow* window) {
+            if (pointerFocus_ == window) {
+                shownCursor_ = nullptr;
+            }
+        }
+
+        WaylandConnection* WaylandConnection::existing() {
+            return theConnection;
         }
 
         WaylandConnection* WaylandConnection::get() {
@@ -275,9 +400,16 @@ namespace newui {
                 return wl_registry_bind(registry, name, type, std::min(version, highest));
             };
             if (std::strcmp(interface, wl_compositor_interface.name) == 0) {
-                // v4: damage_buffer. TODO(linuxport): v6 (preferred_buffer_scale) with the scale step.
-                compositorVersion = std::min(version, 4u);
-                compositor = static_cast<wl_compositor*>(bind(&wl_compositor_interface, 4));
+                // v4: damage_buffer; v6: wl_surface.preferred_buffer_scale.
+                compositorVersion = std::min(version, 6u);
+                compositor = static_cast<wl_compositor*>(bind(&wl_compositor_interface, 6));
+            } else if (std::strcmp(interface, wl_output_interface.name) == 0) {
+                // For the scale of the outputs a window is on, where the compositor doesn't say what it prefers.
+                Output output;
+                output.output = static_cast<wl_output*>(bind(&wl_output_interface, 4));
+                output.name = name;
+                wl_output_add_listener(output.output, OutputEvents::listener(), this);
+                outputs_.push_back(output);
             } else if (std::strcmp(interface, wl_shm_interface.name) == 0) {
                 shm = static_cast<wl_shm*>(bind(&wl_shm_interface, 1));
             } else if (std::strcmp(interface, xdg_wm_base_interface.name) == 0) {
@@ -293,6 +425,8 @@ namespace newui {
                 viewporter = static_cast<wp_viewporter*>(bind(&wp_viewporter_interface, 1));
             } else if (std::strcmp(interface, wp_fractional_scale_manager_v1_interface.name) == 0) {
                 fractionalScale = static_cast<wp_fractional_scale_manager_v1*>(bind(&wp_fractional_scale_manager_v1_interface, 1));
+            } else if (std::strcmp(interface, wp_cursor_shape_manager_v1_interface.name) == 0) {
+                cursorShapeManager = static_cast<wp_cursor_shape_manager_v1*>(bind(&wp_cursor_shape_manager_v1_interface, 1));
             } else if (std::strcmp(interface, zxdg_decoration_manager_v1_interface.name) == 0) {
                 decorationManager = static_cast<zxdg_decoration_manager_v1*>(bind(&zxdg_decoration_manager_v1_interface, 1));
             }
@@ -301,21 +435,39 @@ namespace newui {
         void WaylandConnection::seatCapabilities(std::uint32_t caps) {
             const bool hasPointer = (caps & WL_SEAT_CAPABILITY_POINTER) != 0;
             if (hasPointer && pointer == nullptr) {
-                pointer = wl_seat_get_pointer(seat);
-                wl_pointer_add_listener(pointer, PointerEvents::listener(), this);
+                createPointer();
             } else if (!hasPointer && pointer != nullptr) {
-                if (seatVersion >= WL_POINTER_RELEASE_SINCE_VERSION) {
-                    wl_pointer_release(pointer);
-                } else {
-                    wl_pointer_destroy(pointer);
-                }
-                pointer = nullptr;
-                if (pointerFocus_ != nullptr) {
-                    pointerFocus_->pointerLeave();
-                    pointerFocus_ = nullptr;
-                }
+                releasePointer();
             }
             seatKeyboard((caps & WL_SEAT_CAPABILITY_KEYBOARD) != 0);
+        }
+
+        void WaylandConnection::createPointer() {
+            pointer = wl_seat_get_pointer(seat);
+            wl_pointer_add_listener(pointer, PointerEvents::listener(), this);
+            if (cursorShapeManager != nullptr) {
+                shapeDevice_ = wp_cursor_shape_manager_v1_get_pointer(cursorShapeManager, pointer);
+            }
+        }
+
+        void WaylandConnection::releasePointer() {
+            stopCursorAnimation();
+            if (shapeDevice_ != nullptr) {
+                wp_cursor_shape_device_v1_destroy(shapeDevice_);
+                shapeDevice_ = nullptr;
+            }
+            if (seatVersion >= WL_POINTER_RELEASE_SINCE_VERSION) {
+                wl_pointer_release(pointer);
+            } else {
+                wl_pointer_destroy(pointer);
+            }
+            pointer = nullptr;
+            shownCursor_ = nullptr;
+            shownImage_ = nullptr;
+            if (pointerFocus_ != nullptr) {
+                pointerFocus_->pointerLeave();
+                pointerFocus_ = nullptr;
+            }
         }
 
         void WaylandConnection::dispatchPointerFrame() {
@@ -384,9 +536,14 @@ namespace newui {
             }
         }
 
-        void WaylandConnection::setPointerCursor(CursorKind kind) {
-            if (pointerFocus_ != nullptr && pointerFocus_->pointerInClient()) {
-                showCursor(cursorNames(kind));
+        void WaylandConnection::setPointerCursor(const Cursor& cursor) {
+            if (pointerFocus_ == nullptr || !pointerFocus_->pointerInClient()) {
+                return;
+            }
+            if (cursor.kind() == CursorKind::Custom && cursor.handle() != nullptr) {
+                showImage(static_cast<WaylandCursorImage*>(cursor.handle()));
+            } else {
+                showCursor(cursorNames(cursor.kind() == CursorKind::Custom ? CursorKind::Arrow : cursor.kind()));
             }
         }
 
@@ -394,14 +551,45 @@ namespace newui {
             showCursor(names);
         }
 
+        void WaylandConnection::forgetCursorImage(WaylandCursorImage* image) {
+            if (shownImage_ == image) {
+                shownImage_ = nullptr;
+                // Off the image before its buffer goes; the view sets the cursor it has now on the next move.
+                const char* const* arrow = cursorNames(CursorKind::Arrow);
+                showCursor(arrow);
+            }
+        }
+
+        void WaylandConnection::stopCursorAnimation() {
+            if (animationTimer_ != RunLoop::kInvalidTimerHandle) {
+                RunLoop::current().cancelDelayed(animationTimer_);
+                animationTimer_ = RunLoop::kInvalidTimerHandle;
+            }
+            animated_ = nullptr;
+        }
+
         void WaylandConnection::showCursor(const char* const* names) {
             if (pointer == nullptr || pointerFocus_ == nullptr || names == nullptr || names[0] == nullptr) {
                 return;
             }
-            if (shownCursor_ == names[0]) {
+            if (shownCursor_ == names[0] && shownImage_ == nullptr) {
                 return;
             }
-            const int scale = std::max(1, int(pointerFocus_->scale()));
+            stopCursorAnimation();
+            shownImage_ = nullptr;
+
+            // The compositor's own cursor where it offers shapes: drawn at the output's scale, animated, themed as
+            // the desktop's.
+            if (shapeDevice_ != nullptr) {
+                if (const std::uint32_t shape = cursorShape(names[0]); shape != 0) {
+                    wp_cursor_shape_device_v1_set_shape(shapeDevice_, enterSerial_, shape);
+                    shownCursor_ = names[0];
+                    return;
+                }
+            }
+
+            // A cursor theme comes in whole sizes: at a fractional scale the next one up, shown at its logical size.
+            const int scale = std::max(1, int(std::ceil(pointerFocus_->scale() - 0.01f)));
             if (cursorTheme_ == nullptr || cursorThemeScale_ != scale) {
                 if (cursorTheme_ != nullptr) {
                     wl_cursor_theme_destroy(cursorTheme_);
@@ -427,12 +615,25 @@ namespace newui {
             if (cursor == nullptr || cursor->image_count == 0) {
                 return;
             }
-            // TODO(linuxport): animated cursors (wait, progress) show their first frame.
-            wl_cursor_image* image = cursor->images[0];
+            animated_ = cursor;
+            animationFrame_ = 0;
+            showThemeFrame();
+            shownCursor_ = names[0];
+        }
+
+        // Shows animated_'s current frame; one with more frames to come (wait, progress) steps on after the frame's
+        // delay, while it is still the cursor shown.
+        void WaylandConnection::showThemeFrame() {
+            wl_cursor* cursor = animated_;
+            if (cursor == nullptr || pointer == nullptr) {
+                return;
+            }
+            wl_cursor_image* image = cursor->images[animationFrame_ % cursor->image_count];
             wl_buffer* buffer = wl_cursor_image_get_buffer(image);
             if (buffer == nullptr) {
                 return;
             }
+            const int scale = std::max(1, cursorThemeScale_);
             if (cursorSurface_ == nullptr) {
                 cursorSurface_ = wl_compositor_create_surface(compositor);
             }
@@ -444,7 +645,70 @@ namespace newui {
             wl_surface_attach(cursorSurface_, buffer, 0, 0);
             wl_surface_damage(cursorSurface_, 0, 0, std::int32_t(image->width), std::int32_t(image->height));
             wl_surface_commit(cursorSurface_);
-            shownCursor_ = names[0];
+
+            if (cursor->image_count > 1 && image->delay > 0) {
+                animationTimer_ = RunLoop::current().postDelayed(this, std::chrono::milliseconds(image->delay), [this, cursor]() {
+                    animationTimer_ = RunLoop::kInvalidTimerHandle;
+                    if (animated_ == cursor) {
+                        ++animationFrame_;
+                        showThemeFrame();
+                    }
+                    return false;   // one frame; showThemeFrame() starts the next
+                });
+            } else {
+                animated_ = nullptr;   // a still cursor: nothing more to do
+            }
+        }
+
+        void WaylandConnection::showImage(WaylandCursorImage* image) {
+            if (pointer == nullptr || pointerFocus_ == nullptr || image == nullptr) {
+                return;
+            }
+            if (shownImage_ == image) {
+                return;
+            }
+            stopCursorAnimation();
+            if (image->buffer == nullptr) {
+                const int width = image->image.width(), height = image->image.height();
+                const int stride = width * 4;
+                const std::size_t bytes = std::size_t(stride) * std::size_t(height);
+                const int fd = memfd_create("newui-cursor", MFD_CLOEXEC);
+                if (fd < 0) {
+                    return;
+                }
+                void* data = ftruncate(fd, off_t(bytes)) == 0 ? mmap(nullptr, bytes, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0)
+                                                              : MAP_FAILED;
+                if (data == MAP_FAILED) {
+                    close(fd);
+                    return;
+                }
+                BLImageData pixels{};
+                image->image.get_data(&pixels);
+                for (int y = 0; y < height; ++y) {
+                    std::memcpy(static_cast<std::uint8_t*>(data) + std::size_t(y) * std::size_t(stride),
+                                static_cast<const std::uint8_t*>(pixels.pixel_data) + std::intptr_t(y) * pixels.stride,
+                                std::size_t(stride));
+                }
+                wl_shm_pool* pool = wl_shm_create_pool(shm, fd, std::int32_t(bytes));
+                image->buffer = wl_shm_pool_create_buffer(pool, 0, width, height, stride, WL_SHM_FORMAT_ARGB8888);
+                wl_shm_pool_destroy(pool);
+                close(fd);
+                image->data = data;
+                image->bytes = bytes;
+            }
+            if (cursorSurface_ == nullptr) {
+                cursorSurface_ = wl_compositor_create_surface(compositor);
+            }
+            const int scale = std::max(1, image->bufferScale);
+            if (compositorVersion >= WL_SURFACE_SET_BUFFER_SCALE_SINCE_VERSION) {
+                wl_surface_set_buffer_scale(cursorSurface_, scale);
+            }
+            wl_pointer_set_cursor(pointer, enterSerial_, cursorSurface_, image->hotspotX, image->hotspotY);
+            wl_surface_attach(cursorSurface_, image->buffer, 0, 0);
+            wl_surface_damage(cursorSurface_, 0, 0, image->image.width(), image->image.height());
+            wl_surface_commit(cursorSurface_);
+            shownImage_ = image;
+            shownCursor_ = nullptr;
         }
 
         void WaylandConnection::roundtrip() {

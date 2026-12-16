@@ -8,7 +8,8 @@
 //   below the title bar.
 // WaylandView: a RootView's view handle.
 //
-// Units. The compositor talks in logical units (surface coordinates); newui in device pixels, logical × scale. A
+// Units. The compositor talks in logical units (surface coordinates); newui in device pixels, logical × scale (plan 7.4:
+// integer through wl_surface.set_buffer_scale, fractional through wp_fractional_scale_v1 and a wp_viewport). A
 // window's "geometry" is what the compositor treats as the window (xdg_surface.set_window_geometry): the border, title
 // bar and client area, without the transparent resize margin around them. Frame bounds are the geometry in device
 // pixels; "screen" coordinates are geometry coordinates in device pixels (plan 7.11: a toplevel has no position).
@@ -34,10 +35,15 @@ struct xdg_wm_base;
 struct xdg_surface;
 struct xdg_toplevel;
 struct wp_viewporter;
+struct wp_viewport;
 struct wp_fractional_scale_manager_v1;
+struct wp_fractional_scale_v1;
 struct zxdg_decoration_manager_v1;
 struct zxdg_toplevel_decoration_v1;
 struct wl_cursor_theme;
+struct wl_cursor;
+struct wp_cursor_shape_manager_v1;
+struct wp_cursor_shape_device_v1;
 
 namespace newui {
 
@@ -68,6 +74,19 @@ namespace newui {
         // newui's virtual key for a printable ASCII character, or vkUndefined (keyboard_wayland.cpp).
         std::uint32_t characterVirtualKey(std::uint32_t ch);
 
+        // A custom Cursor's native handle (cursor_wayland.cpp builds it): its image, shown on the pointer's cursor surface.
+        // The image is bufferScale pixels per logical unit (2 for SVG art, rendered sharp for high-DPI screens); the
+        // hotspot is logical. The wl_buffer is made the first time it is shown.
+        struct WaylandCursorImage {
+            BLImage image;
+            int hotspotX = 0, hotspotY = 0;
+            int bufferScale = 1;
+            wl_buffer* buffer = nullptr;
+            void* data = nullptr;
+            std::size_t bytes = 0;
+            ~WaylandCursorImage();
+        };
+
         // A rectangle of whole buffer pixels; empty when either side is <= 0.
         struct PixelRect {
             int x = 0, y = 0, w = 0, h = 0;
@@ -81,6 +100,9 @@ namespace newui {
             // Connects on the first call (and installs itself in the calling thread's run loop). Null if there is no
             // compositor to talk to, or it lacks wl_compositor, wl_shm or xdg_wm_base.
             static WaylandConnection* get();
+
+            // The connection if get() has made one; never connects.
+            static WaylandConnection* existing();
 
             int prepare(bool& wantWrite) override;
             void finish(bool readable) override;
@@ -101,12 +123,17 @@ namespace newui {
             wp_viewporter* viewporter = nullptr;
             wp_fractional_scale_manager_v1* fractionalScale = nullptr;
             zxdg_decoration_manager_v1* decorationManager = nullptr;
+            wp_cursor_shape_manager_v1* cursorShapeManager = nullptr;
 
             // The serial of the latest pointer press: moving, resizing and the window menu need a recent one.
             std::uint32_t lastPressSerial = 0;
 
-            // Shows the cursor of kind while the pointer is over a window's client area (views call it as the pointer moves).
-            void setPointerCursor(CursorKind kind);
+            // Shows cursor while the pointer is over a window's client area (views call it as the pointer moves): a
+            // custom one's image, else its kind.
+            void setPointerCursor(const Cursor& cursor);
+
+            // A custom cursor's image is going away: stop showing it.
+            void forgetCursorImage(WaylandCursorImage* image);
 
             // Shows a cursor from the theme by name (the first of names the theme has), for the decorations.
             void setNamedCursor(const char* const* names);
@@ -119,7 +146,21 @@ namespace newui {
 
             // The registry's and the seat's listeners (connection_wayland.cpp).
             void bindGlobal(std::uint32_t name, const char* interface, std::uint32_t version);
+            void removeGlobal(std::uint32_t name);
             void seatCapabilities(std::uint32_t caps);
+
+            // An output's integer scale (wl_output.scale; 1 if unknown).
+            int outputScale(wl_output* output) const;
+
+            // A window's scale changed: its cursor is reloaded at the new size the next time it is set.
+            void windowScaleChanged(WaylandWindow* window);
+
+            // NEWUI_SCALE (as GDK_SCALE, QT_SCALE_FACTOR): a scale to use whatever the compositor prefers, in 120ths
+            // ("2" → 240, "1.5" → 180); 0 when unset. For testing scales a desktop isn't set to.
+            static int forcedScale120();
+
+            // The wl_output listener's entry points (connection_wayland.cpp).
+            struct OutputEvents;
 
             // The pointer listener's entry points (connection_wayland.cpp).
             struct PointerEvents;
@@ -149,11 +190,32 @@ namespace newui {
             std::uint32_t enterSerial_ = 0;
             double pointerX_ = 0, pointerY_ = 0;   // surface-local logical units
 
+            struct Output {
+                wl_output* output = nullptr;
+                std::uint32_t name = 0;       // the registry's
+                int scale = 1, pendingScale = 1;   // pendingScale takes effect on wl_output.done
+            };
+            std::vector<Output> outputs_;
+            void outputScaleEvent(wl_output* output, int scale);
+            void outputDone(wl_output* output);
+
+            // Cursors: by shape (wp_cursor_shape_v1, the compositor draws it), else from the theme (wayland-cursor) or a
+            // custom image, on cursorSurface_.
             wl_cursor_theme* cursorTheme_ = nullptr;
             int cursorThemeScale_ = 0;
             wl_surface* cursorSurface_ = nullptr;
+            wp_cursor_shape_device_v1* shapeDevice_ = nullptr;
             const char* shownCursor_ = nullptr;   // the theme name last shown, while focus stays put
+            WaylandCursorImage* shownImage_ = nullptr;   // or the custom image
+            wl_cursor* animated_ = nullptr;       // a theme cursor with several frames, being stepped through
+            unsigned animationFrame_ = 0;
+            std::uintptr_t animationTimer_ = 0;   // RunLoop::TimerHandle
             void showCursor(const char* const* names);
+            void showImage(WaylandCursorImage* image);
+            void showThemeFrame();
+            void stopCursorAnimation();
+            void createPointer();
+            void releasePointer();
 
             // Keyboard (keyboard_wayland.cpp).
             void seatKeyboard(bool present);   // the seat gained or lost its keyboard
@@ -189,7 +251,11 @@ namespace newui {
             void start();
 
             void setTitle(const std::string& title);
-            float scale() const { return float(scale_); }
+            // Device pixels per logical unit: 1, 2, or fractional (1.25, 1.5, ...).
+            float scale() const { return float(scale120_) / 120.0f; }
+
+            // An output's scale changed, or it went away (gone): windows on it work out their scale again.
+            static void outputChanged(wl_output* output, bool gone);
             Size geometrySize() const;   // device pixels
             Size clientSize() const;     // device pixels
             Point clientOrigin() const;  // device pixels, in the geometry
@@ -250,7 +316,16 @@ namespace newui {
             int margin() const;                 // logical: the transparent resize band around the geometry
             int border() const;                 // logical
             int titleBar() const;               // logical
+            // A logical distance from the surface's top-left corner, in buffer pixels. Every edge goes through it, so
+            // at a fractional scale neighbouring parts meet without gaps or overlaps.
+            int px(int logical) const;
             PixelRect clientBufferRect() const; // where the client area is in the buffer
+
+            // Scale: what the compositor (or NEWUI_SCALE) asks for, and taking it on.
+            int wantedScale120() const;
+            void updateScale();
+            void surfaceEnter(wl_output* output);
+            void surfaceLeave(wl_output* output);
 
             void scheduleCommit(bool now = false);
             void commit();
@@ -274,9 +349,15 @@ namespace newui {
             xdg_toplevel* toplevel_ = nullptr;
             zxdg_toplevel_decoration_v1* decoration_ = nullptr;
             wl_callback* frameCallback_ = nullptr;
+            wp_viewport* viewport_ = nullptr;   // set: buffers are any size, shown at the logical size (fractional)
+            wp_fractional_scale_v1* fractionalScale_ = nullptr;
 
             std::string title_;
-            int scale_ = 1;
+            int scale120_ = 120;                // the scale, in 120ths (wp_fractional_scale_v1's unit)
+            int bufferScale_ = 1;               // without a viewport: what wl_surface.set_buffer_scale was told
+            int preferredScale120_ = 0;         // wp_fractional_scale_v1.preferred_scale; 0: not sent
+            int preferredBufferScale_ = 0;      // wl_surface.preferred_buffer_scale (v6); 0: not sent
+            std::vector<wl_output*> outputs_;   // the outputs the surface is on
             int width_ = 0, height_ = 0;        // geometry, logical
             int pendingWidth_ = 0, pendingHeight_ = 0;
             bool maximized_ = false, fullscreen_ = false, activated_ = false, tiled_ = false, resizing_ = false;

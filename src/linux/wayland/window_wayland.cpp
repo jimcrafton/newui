@@ -16,6 +16,8 @@
 
 #include "xdg-shell-client-protocol.h"
 #include "xdg-decoration-unstable-v1-client-protocol.h"
+#include "viewporter-client-protocol.h"
+#include "fractional-scale-v1-client-protocol.h"
 
 #include <linux/input-event-codes.h>
 #include <sys/mman.h>
@@ -164,6 +166,39 @@ namespace newui {
                 static_cast<WaylandWindow*>(data)->bufferReleased(buffer);
             }
 
+            static void surfaceEnter(void* data, wl_surface*, wl_output* output) {
+                static_cast<WaylandWindow*>(data)->surfaceEnter(output);
+            }
+
+            static void surfaceLeave(void* data, wl_surface*, wl_output* output) {
+                static_cast<WaylandWindow*>(data)->surfaceLeave(output);
+            }
+
+            static void preferredBufferScale(void* data, wl_surface*, std::int32_t factor) {
+                auto* w = static_cast<WaylandWindow*>(data);
+                w->preferredBufferScale_ = std::max(1, factor);
+                w->updateScale();
+            }
+
+            static void preferredBufferTransform(void*, wl_surface*, std::uint32_t) {}
+
+            static void preferredScale(void* data, wp_fractional_scale_v1*, std::uint32_t scale) {
+                auto* w = static_cast<WaylandWindow*>(data);
+                w->preferredScale120_ = int(scale);
+                w->updateScale();
+            }
+
+            static const wl_surface_listener* wlSurface() {
+                static const wl_surface_listener l = { &surfaceEnter, &surfaceLeave, &preferredBufferScale,
+                                                       &preferredBufferTransform };
+                return &l;
+            }
+
+            static const wp_fractional_scale_v1_listener* fractional() {
+                static const wp_fractional_scale_v1_listener l = { &preferredScale };
+                return &l;
+            }
+
             static const xdg_surface_listener* surface() {
                 static const xdg_surface_listener l = [] {
                     xdg_surface_listener result{};
@@ -225,6 +260,12 @@ namespace newui {
             if (decoration_ != nullptr) {
                 zxdg_toplevel_decoration_v1_destroy(decoration_);
             }
+            if (fractionalScale_ != nullptr) {
+                wp_fractional_scale_v1_destroy(fractionalScale_);
+            }
+            if (viewport_ != nullptr) {
+                wp_viewport_destroy(viewport_);
+            }
             if (toplevel_ != nullptr) {
                 xdg_toplevel_destroy(toplevel_);
             }
@@ -251,13 +292,28 @@ namespace newui {
                 return false;
             }
 
-            width_ = size.width >= 1.0f ? int(std::lround(size.width / float(scale_))) : kDefaultWidth;
-            height_ = size.height >= 1.0f ? int(std::lround(size.height / float(scale_))) : kDefaultHeight;
+            title_ = title;
+            surface_ = wl_compositor_create_surface(connection->compositor);
+            wl_surface_add_listener(surface_, Events::wlSurface(), this);
+            // A viewport where the compositor has fractional scales (or NEWUI_SCALE asks for one): the buffer is then
+            // any size, and the viewport shows it at the logical size. Otherwise integer scales, set_buffer_scale.
+            const int forced = WaylandConnection::forcedScale120();
+            if (connection->viewporter != nullptr && (connection->fractionalScale != nullptr || forced % 120 != 0)) {
+                viewport_ = wp_viewporter_get_viewport(connection->viewporter, surface_);
+                if (connection->fractionalScale != nullptr) {
+                    fractionalScale_ = wp_fractional_scale_manager_v1_get_fractional_scale(connection->fractionalScale, surface_);
+                    wp_fractional_scale_v1_add_listener(fractionalScale_, Events::fractional(), this);
+                }
+            }
+            scale120_ = wantedScale120();
+
+            // The size asked for is device pixels at the scale known now (NEWUI_SCALE, else 1: the compositor says
+            // which outputs the window is on only once it is shown); from then on the logical size is kept.
+            width_ = size.width >= 1.0f ? int(std::lround(size.width / scale())) : kDefaultWidth;
+            height_ = size.height >= 1.0f ? int(std::lround(size.height / scale())) : kDefaultHeight;
             width_ = std::max(width_, kMinWidth);
             height_ = std::max(height_, kMinHeight);
-            title_ = title;
 
-            surface_ = wl_compositor_create_surface(connection->compositor);
             xdgSurface_ = xdg_wm_base_get_xdg_surface(connection->wmBase, surface_);
             xdg_surface_add_listener(xdgSurface_, Events::surface(), this);
             toplevel_ = xdg_surface_get_toplevel(xdgSurface_);
@@ -312,24 +368,107 @@ namespace newui {
             return serverDecorations_ || fullscreen_ ? 0 : kTitleBar;
         }
 
+        int WaylandWindow::px(int logical) const {
+            return int((std::int64_t(logical) * scale120_ + 60) / 120);
+        }
+
         Size WaylandWindow::geometrySize() const {
-            return Size(float(width_ * scale_), float(height_ * scale_));
+            const int m = margin();
+            return Size(float(px(m + width_) - px(m)), float(px(m + height_) - px(m)));
         }
 
         Size WaylandWindow::clientSize() const {
-            const int w = std::max(0, width_ - 2 * border());
-            const int h = std::max(0, height_ - 2 * border() - titleBar());
-            return Size(float(w * scale_), float(h * scale_));
+            const PixelRect client = clientBufferRect();
+            return Size(float(client.w), float(client.h));
         }
 
         Point WaylandWindow::clientOrigin() const {
-            return Point(float(border() * scale_), float((border() + titleBar()) * scale_));
+            const PixelRect client = clientBufferRect();
+            return Point(float(client.x - px(margin())), float(client.y - px(margin())));
         }
 
         PixelRect WaylandWindow::clientBufferRect() const {
-            const Size client = clientSize();
-            return PixelRect{ (margin() + border()) * scale_, (margin() + border() + titleBar()) * scale_,
-                              int(client.width), int(client.height) };
+            const int m = margin(), b = border();
+            const int left = px(m + b), top = px(m + b + titleBar());
+            const int right = std::max(left, px(m + width_ - b)), bottom = std::max(top, px(m + height_ - b));
+            return PixelRect{ left, top, right - left, bottom - top };
+        }
+
+        int WaylandWindow::wantedScale120() const {
+            WaylandConnection* connection = WaylandConnection::get();
+            int wanted = WaylandConnection::forcedScale120();
+            if (wanted == 0 && fractionalScale_ != nullptr && preferredScale120_ > 0) {
+                wanted = preferredScale120_;
+            }
+            if (wanted == 0 && preferredBufferScale_ > 0) {
+                wanted = preferredBufferScale_ * 120;
+            }
+            if (wanted == 0) {
+                // The compositor doesn't say: the largest scale of the outputs the window is on.
+                int best = 0;
+                for (wl_output* output : outputs_) {
+                    best = std::max(best, connection != nullptr ? connection->outputScale(output) : 1);
+                }
+                wanted = std::max(1, best) * 120;
+            }
+            if (viewport_ == nullptr) {
+                // set_buffer_scale takes whole numbers only (and needs wl_surface v3).
+                if (connection == nullptr || connection->compositorVersion < WL_SURFACE_SET_BUFFER_SCALE_SINCE_VERSION) {
+                    return 120;
+                }
+                wanted = std::max(1, (wanted + 60) / 120) * 120;
+            }
+            return wanted;
+        }
+
+        // As WM_DPICHANGED: display metrics first (the view's dpiScale), then the frame and view take the new size in
+        // device pixels (the logical size stays), and a buffer of the new size is drawn.
+        void WaylandWindow::updateScale() {
+            const int wanted = wantedScale120();
+            if (wanted == scale120_) {
+                return;
+            }
+            scale120_ = wanted;
+            if (!started_) {
+                return;   // the frame takes its first size, and its views their metrics, from what is set here
+            }
+            if (WaylandConnection* connection = WaylandConnection::get()) {
+                connection->windowScaleChanged(this);
+            }
+            decorationsChanged();
+            if (view_ != nullptr && view_->owner != nullptr) {
+                view_->owner->refreshDisplayMetrics();
+            }
+            inConfigure_ = true;
+            WaylandAccess::sizeChange(frame_, geometrySize());
+            WaylandAccess::updateViewBounds(frame_);
+            inConfigure_ = false;
+            scheduleCommit(true);
+        }
+
+        void WaylandWindow::surfaceEnter(wl_output* output) {
+            if (std::find(outputs_.begin(), outputs_.end(), output) == outputs_.end()) {
+                outputs_.push_back(output);
+            }
+            updateScale();
+        }
+
+        void WaylandWindow::surfaceLeave(wl_output* output) {
+            outputs_.erase(std::remove(outputs_.begin(), outputs_.end(), output), outputs_.end());
+            updateScale();
+        }
+
+        void WaylandWindow::outputChanged(wl_output* output, bool gone) {
+            for (WaylandWindow* window : allWindows()) {
+                if (std::find(window->outputs_.begin(), window->outputs_.end(), output) == window->outputs_.end()) {
+                    continue;
+                }
+                if (gone) {
+                    window->surfaceLeave(output);
+                } else {
+                    window->updateScale();
+                }
+            }
         }
 
         void WaylandWindow::attachView(WaylandView* view) {
@@ -497,8 +636,8 @@ namespace newui {
             if (surface_ == nullptr) {
                 return;
             }
-            const int bufferWidth = (width_ + 2 * margin()) * scale_;
-            const int bufferHeight = (height_ + 2 * margin()) * scale_;
+            const int surfaceWidth = width_ + 2 * margin(), surfaceHeight = height_ + 2 * margin();   // logical
+            const int bufferWidth = px(surfaceWidth), bufferHeight = px(surfaceHeight);
             Buffer* buffer = freeBuffer(bufferWidth, bufferHeight);
             if (buffer == nullptr) {
                 needsCommit_ = true;   // every buffer is with the compositor: the next release commits
@@ -514,11 +653,17 @@ namespace newui {
 
             WaylandConnection* connection = WaylandConnection::get();
             wl_surface_attach(surface_, buffer->buffer, 0, 0);
+            if (viewport_ != nullptr) {
+                wp_viewport_set_destination(viewport_, surfaceWidth, surfaceHeight);
+            } else if (bufferScale_ != scale120_ / 120) {
+                bufferScale_ = scale120_ / 120;
+                wl_surface_set_buffer_scale(surface_, bufferScale_);
+            }
             if (!pendingDamage_.empty()) {
                 if (connection->compositorVersion >= WL_SURFACE_DAMAGE_BUFFER_SINCE_VERSION) {
                     wl_surface_damage_buffer(surface_, pendingDamage_.x, pendingDamage_.y, pendingDamage_.w, pendingDamage_.h);
                 } else {
-                    wl_surface_damage(surface_, 0, 0, bufferWidth / scale_, bufferHeight / scale_);
+                    wl_surface_damage(surface_, 0, 0, surfaceWidth, surfaceHeight);
                 }
             }
             pendingDamage_ = PixelRect{};
@@ -572,31 +717,36 @@ namespace newui {
             BLContext ctx(buffer.image);
             ctx.clear_all();   // the margin stays transparent
 
-            const double s = double(scale_);
-            const double m = margin() * s;
-            const double b = border() * s;
-            const double t = titleBar() * s;
-            const double w = width_ * s;
+            // Edges in buffer pixels, each through px(), so they land on whole pixels at any scale.
+            const double s = double(scale());
+            const int m = margin(), b = border(), t = titleBar();
+            const int left = px(m), top = px(m), right = px(m + width_), bottom = px(m + height_);
             const bool dark = UIColorManager::isDarkMode();
 
             if (b > 0) {
                 const BLRgba32 edge = dark ? BLRgba32(0xFF404040) : (activated_ ? BLRgba32(0xFFA0A0A0) : BLRgba32(0xFFC8C8C8));
-                ctx.fill_rect(BLRect(m, m, w, height_ * s), edge);
+                ctx.fill_rect(BLRectI(left, top, right - left, bottom - top), edge);
             }
             if (t > 0) {
-                const BLRect bar(m + b, m + b, w - 2 * b, t);
+                const int barLeft = px(m + b), barTop = px(m + b), barRight = px(m + width_ - b), barBottom = px(m + b + t);
+                const BLRectI bar(barLeft, barTop, barRight - barLeft, barBottom - barTop);
                 const BLRgba32 barColor = dark ? (activated_ ? BLRgba32(0xFF202020) : BLRgba32(0xFF2B2B2B))
                                                : (activated_ ? BLRgba32(0xFFF3F3F3) : BLRgba32(0xFFFAFAFA));
                 ctx.fill_rect(bar, barColor);
 
-                // Caption buttons, right to left: close, maximize/restore, minimize.
-                const double bw = kCaptionButton * s;
+                // Caption buttons, right to left: close, maximize/restore, minimize. Cells are measured from the bar's
+                // right edge (logical), as hitTest() does.
+                const auto cellEdge = [&](int i) { return barRight - int(std::lround(kCaptionButton * i * s)); };
                 const BLRgba32 glyph = dark ? (activated_ ? BLRgba32(0xFFFFFFFF) : BLRgba32(0xFF8A8A8A))
                                             : (activated_ ? BLRgba32(0xFF1A1A1A) : BLRgba32(0xFF8A8A8A));
+                // Glyph lines: whole pixels wide, centred on pixels (odd widths) or between them (even).
+                const double sw = std::max(1.0, std::round(s));
+                const double g = std::round(10 * s);   // 10 × 10 logical glyphs
                 const Area buttons[3] = { Area::Close, Area::Maximize, Area::Minimize };
                 for (int i = 0; i < 3; ++i) {
                     const Area area = buttons[i];
-                    const BLRect cell(bar.x + bar.w - bw * (i + 1), bar.y, bw, t);
+                    const int cellLeft = cellEdge(i + 1), cellRight = cellEdge(i);
+                    const BLRectI cell(cellLeft, bar.y, cellRight - cellLeft, bar.h);
                     const bool hot = hover_ == area && (pressed_ == Area::None || pressed_ == area);
                     const bool down = pressed_ == area && hover_ == area;
                     BLRgba32 ink = glyph;
@@ -609,29 +759,28 @@ namespace newui {
                             ctx.fill_rect(cell, dark ? BLRgba32((alpha << 24) | 0xFFFFFF) : BLRgba32(alpha << 24));
                         }
                     }
-                    // 10 × 10 glyphs, centred, on the pixel grid.
-                    const double g = std::round(10 * s);
-                    const double x0 = std::round(cell.x + (cell.w - g) / 2) + 0.5 * s;
-                    const double y0 = std::round(cell.y + (cell.h - g) / 2) + 0.5 * s;
-                    ctx.set_stroke_width(s);
+                    const double x0 = std::round(cell.x + (cell.w - g) / 2) + sw / 2;
+                    const double y0 = std::round(cell.y + (cell.h - g) / 2) + sw / 2;
+                    const double x1 = x0 + g - sw, y1 = y0 + g - sw;
+                    ctx.set_stroke_width(sw);
                     ctx.set_stroke_style(ink);
                     if (area == Area::Close) {
-                        ctx.stroke_line(x0, y0, x0 + g - s, y0 + g - s);
-                        ctx.stroke_line(x0 + g - s, y0, x0, y0 + g - s);
+                        ctx.stroke_line(x0, y0, x1, y1);
+                        ctx.stroke_line(x1, y0, x0, y1);
                     } else if (area == Area::Maximize) {
                         if (maximized_) {
-                            const double d = 2 * s;
-                            ctx.stroke_rect(BLRect(x0, y0 + d, g - d - s, g - d - s));
+                            const double d = std::round(2 * s);
+                            ctx.stroke_rect(BLRect(x0, y0 + d, x1 - d - x0, y1 - y0 - d));
                             ctx.stroke_line(x0 + d, y0 + d, x0 + d, y0);
-                            ctx.stroke_line(x0 + d, y0, x0 + g - s, y0);
-                            ctx.stroke_line(x0 + g - s, y0, x0 + g - s, y0 + g - d - s);
-                            ctx.stroke_line(x0 + g - s, y0 + g - d - s, x0 + g - d - s, y0 + g - d - s);
+                            ctx.stroke_line(x0 + d, y0, x1, y0);
+                            ctx.stroke_line(x1, y0, x1, y1 - d);
+                            ctx.stroke_line(x1, y1 - d, x1 - d, y1 - d);
                         } else {
-                            ctx.stroke_rect(BLRect(x0, y0, g - s, g - s));
+                            ctx.stroke_rect(BLRect(x0, y0, x1 - x0, y1 - y0));
                         }
                     } else {
-                        const double y = std::round(cell.y + cell.h / 2) + 0.5 * s;
-                        ctx.stroke_line(x0, y, x0 + g - s, y);
+                        const double y = std::round(cell.y + cell.h / 2.0) + sw / 2;
+                        ctx.stroke_line(x0, y, x1, y);
                     }
                 }
 
@@ -642,10 +791,10 @@ namespace newui {
                         BLFont font;
                         font.create_from_face(base->face(), float(12.0 * s));
                         const BLFontMetrics& metrics = font.metrics();
-                        const double baseline = std::round(bar.y + (t + metrics.ascent - metrics.descent) / 2);
+                        const double baseline = std::round(bar.y + (bar.h + metrics.ascent - metrics.descent) / 2);
                         ctx.save();
-                        ctx.clip_to_rect(BLRect(bar.x, bar.y, std::max(0.0, bar.w - 3 * bw - 8 * s), t));
-                        ctx.fill_utf8_text(BLPoint(bar.x + 12 * s, baseline), font, title_.c_str(), title_.size(),
+                        ctx.clip_to_rect(BLRect(bar.x, bar.y, std::max(0.0, cellEdge(3) - bar.x - 8 * s), bar.h));
+                        ctx.fill_utf8_text(BLPoint(bar.x + std::round(12 * s), baseline), font, title_.c_str(), title_.size(),
                                            dark ? (activated_ ? BLRgba32(0xFFFFFFFF) : BLRgba32(0xFF8A8A8A))
                                                 : (activated_ ? BLRgba32(0xFF1A1A1A) : BLRgba32(0xFF8A8A8A)));
                         ctx.restore();
@@ -696,7 +845,8 @@ namespace newui {
         }
 
         Point WaylandWindow::clientPoint(double x, double y) const {
-            return Point(float((x - margin() - border()) * scale_), float((y - margin() - border() - titleBar()) * scale_));
+            const PixelRect client = clientBufferRect();
+            return Point(float(x * scale() - client.x), float(y * scale() - client.y));
         }
 
         void WaylandWindow::setHover(Area area, double x, double y) {
@@ -720,7 +870,7 @@ namespace newui {
             if (area == Area::Resize && hitTest(x, y, edges) == Area::Resize) {
                 connection->setNamedCursor(resizeCursor(edges));
             } else if (area == Area::Client && root != nullptr) {
-                connection->setPointerCursor(WaylandAccess::cursorTargetAt(*root, clientPoint(x, y))->cursor().kind());
+                connection->setPointerCursor(WaylandAccess::cursorTargetAt(*root, clientPoint(x, y))->cursor());
             } else {
                 connection->setNamedCursor(arrowCursor());
             }
@@ -831,7 +981,7 @@ namespace newui {
                         const Point pt = clientPoint(pointerX_, pointerY_);
                         // Down, up, double-click, up: the order Windows reports a double-click in, which the shared
                         // code expects.
-                        const float slop = 4.0f * float(scale_);
+                        const float slop = 4.0f * scale();
                         const bool isDouble = !lastWasDouble_ && mask == lastClickButton_ &&
                             time - lastClickTime_ <= doubleClickMilliseconds() &&
                             std::abs(pt.x - lastClickPos_.x) <= slop && std::abs(pt.y - lastClickPos_.y) <= slop;
@@ -897,7 +1047,7 @@ namespace newui {
             }
             // Precise amounts come in logical units; newui's are device pixels. 40 logical units make a notch for
             // listeners that only understand notches, as on the Mac.
-            const float s = float(scale_);
+            const float s = scale();
             const Point scaled = precise ? Point(amount.x * s, amount.y * s) : amount;
             WaylandAccess::mouseScroll(*view_->owner, clientPoint(pointerX_, pointerY_), scaled, precise, 40.0f * s);
         }

@@ -115,8 +115,21 @@ namespace newui {
         paintAs<FluentButtonStyle>(*this, ctx, size, highlighted, clientBounds);
     }
 
+    // The box is a square of at most 16px centred in whatever the view gives it, as Windows' native box (13px) and the Mac's
+    // (14pt) are: FluentCheckBoxStyle fills its whole size, so a Toggle stretched by its row came out a tall rectangle. Drawn
+    // half a pixel in, one smaller, so Fluent's 1px border lands inside the box instead of half clipped at its edge.
     void ThemedCheckBoxStyle::paint(BLContext& ctx, const Size& size, bool highlighted, Rect& clientBounds) const {
-        paintAs<FluentCheckBoxStyle>(*this, ctx, size, highlighted, clientBounds);
+        clientBounds = computeClientBounds(size);
+        const float side = std::min({ size.width, size.height, 16.0f });
+        if (side <= 1.0f) {
+            return;
+        }
+        const float x = std::floor((size.width - side) * 0.5f), y = std::floor((size.height - side) * 0.5f);
+        ctx.save();
+        ctx.translate(x + 0.5f, y + 0.5f);
+        Rect ignored;
+        paintAs<FluentCheckBoxStyle>(*this, ctx, Size(side - 1.0f, side - 1.0f), highlighted, ignored);
+        ctx.restore();
     }
 
     void ThemedRadioButtonStyle::paint(BLContext& ctx, const Size& size, bool highlighted, Rect& clientBounds) const {
@@ -140,8 +153,13 @@ namespace newui {
 
     // As on Windows (whose themed edit doesn't override it): lists and tables share this style and lay out to its edge;
     // text controls add their own padding.
+    // Text sits in the Fluent field's own padding (FluentEditStyle: clear of the border and the focus underline); a list's rows
+    // run to the 1px border.
     Rect ThemedEditStyle::computeClientBounds(const Size& size) const {
-        return ViewStyle::computeClientBounds(size);
+        if (listLike) {
+            return Rect(0.0f, 0.0f, size.width, size.height).deflate(1.0f, 1.0f, 1.0f, 1.0f);
+        }
+        return FluentEditStyle().computeClientBounds(size);
     }
 
     void ThemedEditStyle::paint(BLContext& ctx, const Size& size, bool highlighted, Rect& clientBounds) const {

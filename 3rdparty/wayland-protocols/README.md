@@ -10,6 +10,8 @@ own copyright and licence text). CMake runs `wayland-scanner` on them at build t
 | `viewporter.xml`                  | `stable/viewporter`        | fractional scale (buffer → surface size)  |
 | `fractional-scale-v1.xml`         | `staging/fractional-scale` | the compositor's preferred fractional scale |
 | `xdg-decoration-unstable-v1.xml`  | `unstable/xdg-decoration`  | server-side decorations where offered     |
+| `cursor-shape-v1.xml`             | `staging/cursor-shape`     | standard pointer shapes by name (the compositor draws them) |
+| `tablet-v2.xml`                   | `stable/tablet`            | only because cursor-shape refers to `zwp_tablet_tool_v2`; not used |
 
 To update: copy the newer files from `/usr/share/wayland-protocols` (or the upstream repository) over these.
 Every optional global is checked when it is bound; the code works without each one.

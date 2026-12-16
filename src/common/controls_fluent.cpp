@@ -57,7 +57,12 @@ namespace newui::detail {
         ctx.restore();
     }
 
-    void styleAsListEdit(ThemedEditStyle&) {}
+    // Linux's Fluent styles read listLike (src/linux/themedstyles_fluent.cpp); Windows' ThemedEditStyle has no such field.
+    void styleAsListEdit([[maybe_unused]] ThemedEditStyle& style) {
+#if !defined(_WIN32)
+        style.listLike = true;
+#endif
+    }
 
     TextEditKey textEditKey(std::uint32_t, std::uint32_t) { return TextEditKey::None; }
 

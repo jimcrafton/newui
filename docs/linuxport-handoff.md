@@ -10,6 +10,61 @@ and what's open. Claude doesn't commit; changes stay in the working tree.
 
 ## Status
 
+### Phase 1, step 4 (cursors): done, not yet built on Windows or the Mac
+
+* Standard shapes through `wp_cursor_shape_v1` where the compositor has it (GNOME 46+, KDE, wlroots): the compositor
+  draws them, themed, animated and at the output's scale. The CSS cursor names (first in every name list) map to
+  shapes, the decorations' resize edges included. Protocols vendored: `cursor-shape-v1.xml`, plus `tablet-v2.xml` only
+  because cursor-shape refers to `zwp_tablet_tool_v2` (wayland-protocols 1.45, as the others).
+* Otherwise the theme (`libwayland-cursor`, `XCURSOR_THEME`/`XCURSOR_SIZE`) as before; a cursor with several frames
+  (wait, progress) now animates: each frame's delay is a one-shot `postDelayed`, stopped on leave, enter, or any other
+  cursor.
+* Custom cursors (`Cursor::setImage`, `loadPath`, `setPath`): `src/linux/wayland/cursor_wayland.cpp` replaces
+  `cursor_stub.cpp` in the Wayland build (headless keeps the stub). The handle is a `WaylandCursorImage` the Cursor
+  owns: the image, a logical hotspot (clamped inside), and a buffer scale; the wl_buffer is made the first time it is
+  shown, on the pointer's cursor surface. Loading as on the Mac: the path, else the Bundle's `Resources/Cursors/`; SVG
+  rendered at 2× and shown at buffer scale 2; PNG and the rest 1:1; `maxSize` and `MaxCursorSize` as Windows/the Mac.
+  Freeing a shown custom cursor switches the pointer to the arrow first. `WaylandConnection::existing()` (new) gives
+  the connection without connecting, for destructors.
+* `setPointerCursor` takes the whole `Cursor` (rootview `applyCursor`, the window's hover).
+* `unittests/test_cursor_linux.cpp` (new, Wayland build): 5 tests mirroring the Mac's (image, hotspot, too big/empty,
+  PNG and SVG files, back to the kind on an empty path).
+* Verified: GCC and Clang 826 pass / 4 skip; headless 811; new code warning-free; controls1 runs.
+* Not verified: anything on screen. WSLg has no cursor-shape (so the theme path is what runs there), screenshots don't
+  show the pointer, and the pointer can't be moved from here. To check by hand: hover text fields (I-beam), links
+  (hand), the window edges (resize arrows), a wait cursor (animates), on WSLg and on GNOME (shapes).
+
+### Phase 1, step 3 (display scale): done, not yet built on Windows or the Mac
+
+* Plan 7.4. `WaylandWindow` keeps its scale in 120ths (`scale120_`, wp_fractional_scale_v1's unit); `scale()` is
+  what `DisplayMetrics::forWindow` reads (dpiScale). Sources, first that applies: `NEWUI_SCALE` (new, as `GDK_SCALE`
+  / `QT_SCALE_FACTOR`: "2", "1.5"); `wp_fractional_scale_v1.preferred_scale`; `wl_surface.preferred_buffer_scale`
+  (wl_compositor now bound at v6); the largest `wl_output.scale` of the outputs the surface has entered (outputs are
+  bound, tracked through `done`, and dropped on `global_remove`).
+* Fractional: a `wp_viewport` (created when the compositor has fractional-scale, or `NEWUI_SCALE` isn't whole); the
+  buffer is round(logical × scale) and the viewport's destination is the logical surface size. Integer, without a
+  viewport: `wl_surface.set_buffer_scale`.
+* Every logical-to-buffer conversion goes through `px()` (rounded from the surface origin), so the border, title bar,
+  caption cells and client area meet without gaps at 1.25/1.5/1.75. Caption glyph strokes are whole pixels.
+  Pointer → client: logical × scale − the client rect's buffer origin. Cursors load at ceil(scale).
+* A scale change, like WM_DPICHANGED / the Mac's viewDidChangeBackingProperties: `refreshDisplayMetrics()`, then
+  `sizeChange` + `updateViewBounds` (the logical size stays, so the device-pixel size changes), new buffers.
+* The size a Frame asks for at creation is device pixels at the scale known then (`NEWUI_SCALE`, else 1: the
+  compositor names the window's outputs only once it is mapped), as on Windows (per-monitor DPI aware: device pixels).
+* Verified on WSLg (100% outputs, viewporter, no fractional-scale, wl_compositor v4): `NEWUI_SCALE=2` (integer path)
+  and `1.5` (viewport path) draw the decorations at the same on-screen size and sharp, edges meeting; the default 1×
+  capture is byte-identical to before the change. GCC and Clang 821 pass / 4 skip; headless 811; new code warning-free.
+* Not verified: a compositor that sends a real scale (GNOME at 200% or fractional; WSLg can't, and running an
+  unpacked Weston nested at `--scale=2` was not allowed); pointer hit-testing at a scale (no clicking into WSLg);
+  moving a window between outputs of different scales.
+* Design note written for the user's decision, to be done on its own branch: `docs/logical-units-plan.md` (logical
+  units for the whole View model, the scale applied once at the RootView).
+* Found, for the user to decide (shared model, not Linux-specific): newui content is device pixels, so at 2× an app's
+  literal sizes (controls1's 24px rows, the 12px UI font) come out half as big on screen, the same as Windows (per-
+  monitor DPI aware) and the Mac (pixel-sized views). Windows' UI font does follow the system DPI
+  (SPI_GETNONCLIENTMETRICS), Linux's doesn't yet.
+* No shared-code changes in this step.
+
 ### Phase 1, step 2 (keyboard) and the Selawik UI font: done, not yet built on Windows or the Mac
 
 * `src/linux/wayland/xkbkeyboard.h` + `keyboard_wayland.cpp`: `XkbKeyboard` (no Wayland in it, so it is unit-tested)
@@ -41,10 +96,24 @@ and what's open. Claude doesn't commit; changes stay in the working tree.
   screenshots retaken with Selawik (`docs/screenshots/wayland-{example1,layout1,controls1}.png`).
 * Not verified: typing into a real window (Claude can't type into WSLg): keys, text, repeat, dead keys, hotkeys,
   focus changes. No shared-code changes in this step.
-* Open: the user finds things still look larger than on Windows (2026-12-15), even with Selawik. Compare
-  `controls1` side by side with the Windows build at 100%. Also in the `controls1` screenshot, possibly bugs, possibly
-  the example: the "Vertical, 70%" progress bar is drawn horizontally across the full width, and the checkbox is a
-  clipped tall rectangle.
+* Text field padding (Linux): `ThemedEditStyle::computeClientBounds` returned the whole control, so TextField and
+  TextControl text touched the border's top-left. It now uses FluentEditStyle's insets (6/4/6/6, the border and the
+  focus underline); ListView/TreeView/TableView set `listLike` (`styleAsListEdit` in `src/common/controls_fluent.cpp`,
+  `#if !defined(_WIN32)`, since Windows' ThemedEditStyle has no such field) and keep their rows at the 1px border.
+  Shared files touched: `src/common/controls_fluent.cpp` (Windows compiles it; wincheck clean) and a comment in
+  `include/newui/common/themedstyles.h`.
+* Open: with Selawik the user finds sizes close to Windows, perhaps 5-10% larger: not chased for now. A TextField
+  stretched past `Font::controlHeight()` (controls1's 32px row; the field's own height is 23px) keeps its line at the
+  top, as TextField does on every platform (`LabelAlignment.TextFieldTextAlignsBothWays` pins that default), so the
+  room goes below the text. Whether single-line fields should centre by default is a shared-code decision for the user.
+  Compared with the user's Windows capture (`docs/screenshots/win32-controls1.png`): Windows' field also keeps the text
+  at the top of the stretched row, and the "Vertical, 70%" bar is horizontal and full-width there too (the example, not
+  a bug). Text and control sizes match closely.
+* Checkbox (Linux): `ThemedCheckBoxStyle` painted FluentCheckBoxStyle over the Toggle's whole size, so controls1's
+  16x24 toggle was a tall rounded rect with its border half clipped. It now draws a square of at most 16px, centred,
+  half a pixel in so the border is whole (as Windows' native 13px box and the Mac's 14pt one). The shared
+  FluentCheckBoxStyle is unchanged: `LabelAlignment.ToggleGlyphIsPlacedInsideTheView` pins its fill-the-view default.
+  `unittests/test_themedstyles_linux.cpp` (new, Linux only): 2 tests.
 
 ### Phase 1, step 1 (first Wayland window: toplevel, present, decorations, pointer): done, not yet built on Windows or the Mac
 

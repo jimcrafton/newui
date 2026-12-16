@@ -17,7 +17,7 @@ namespace newui {
 
         void applyCursor(const Cursor& cursor) {
             if (WaylandConnection* connection = WaylandConnection::get()) {
-                connection->setPointerCursor(cursor.kind());
+                connection->setPointerCursor(cursor);
             }
         }
 

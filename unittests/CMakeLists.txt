@@ -38,10 +38,10 @@ if(NOT WIN32)
         target_sources(newui_tests PRIVATE test_bundle_apple.cpp)
     endif()
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-        target_sources(newui_tests PRIVATE test_bundle_linux.cpp test_filewatcher.cpp)
+        target_sources(newui_tests PRIVATE test_bundle_linux.cpp test_filewatcher.cpp test_themedstyles_linux.cpp)
         if(NEWUI_WAYLAND)
-            # The Wayland backend's xkbcommon half (src/linux/wayland/xkbkeyboard.h): needs no compositor.
-            target_sources(newui_tests PRIVATE test_xkbkeyboard_linux.cpp)
+            # Wayland backend pieces that need no compositor: xkbcommon keys (xkbkeyboard.h), custom cursor images.
+            target_sources(newui_tests PRIVATE test_xkbkeyboard_linux.cpp test_cursor_linux.cpp)
             target_include_directories(newui_tests PRIVATE "${CMAKE_SOURCE_DIR}/src/linux/wayland")
         endif()
     endif()
