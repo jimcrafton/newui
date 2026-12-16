@@ -481,6 +481,12 @@ Same as the Mac port (see [macport-handoff.md](macport-handoff.md)): Claude does
 the working tree. Shared-code changes need a Windows build (user) and a Mac build after each step. Claude runs inside the Linux
 environment (section 12) and builds and tests there; you do the hand tests on GNOME. Say what was and wasn't verified.
 
+Screenshots: when a step changes what the examples look like (a new window feature, an example that runs for the first
+time, a new phase), take a screenshot of the affected apps and save it to `docs/screenshots/` as
+`wayland-<app>.png`, replacing the older one. Under WSLg, Claude can capture the real window from the Windows desktop with
+PowerShell (find the window by title, copy its screen rectangle, crop off the transparent resize margin). On the GNOME
+machine, use GNOME's screenshot tool or `gnome-screenshot -w`.
+
 ## 12. Development setup (driven from Windows)
 
 The Windows 11 PC stays the main machine. Linux runs beside it in two places. Claude runs inside the Linux

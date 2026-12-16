@@ -66,6 +66,12 @@ and what's open. Claude doesn't commit; changes stay in the working tree.
   `dialogs_stub.cpp`: clean.
 * Not verified: any pointer interaction (Claude can't drive the WSLg pointer): move, resize, caption buttons,
   double-click, hover, cursors, scrolling; GNOME at all.
+* Fix found by the Windows test run (`ReflectionDefaults.FreshInstanceOfEveryRegisteredClassWritesOnlyItsType`:
+  Frame, Dialog and PopupFrame wrote `rootView` from a fresh instance): `macport` 2475d3c put `View::asRootView()`
+  between `rootView()` and its `//@reflect ignore=true`, so reflectgen registered `View::rootView` as a property. A
+  RootView's `rootView` is itself; the default snapshot recursed to its depth limit and left the deepest property
+  (`Fill.gradient`) untracked, which never compares as default. `include/newui/view.h`: `asRootView()` moved above
+  the comment. `macport` has the same bug; the Mac and Linux test lists don't run `test_reflection_defaults.cpp`.
 * Left for later Phase 1 steps: keyboard (xkbcommon, compose, repeat; focus follows the activated state until then),
   integer and fractional scale (scale is fixed at 1), cursor-shape-v1, animated cursors, shadows/rounded corners,
   `wm_capabilities`, back/forward buttons, a pre-generated protocol fallback.
@@ -265,7 +271,7 @@ hunk); summary:
 
 ## Files changed (need Windows and Mac builds)
 
-Phase 1 step 1: `include/newui/frame.h`, `include/newui/rootview.h`, `include/newui/application.h` (a friend
+Phase 1 step 1: `include/newui/view.h` (`asRootView()` moved: reflection fix), `include/newui/frame.h`, `include/newui/rootview.h`, `include/newui/application.h` (a friend
 declaration each), `include/newui/platform.h` (comment), `CMakeLists.txt` (Linux block only). Any Windows and Mac build
 of the library covers them.
 
