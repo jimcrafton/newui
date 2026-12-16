@@ -547,6 +547,9 @@ namespace newui {
                 keyboardFocus_ = nullptr;
                 keyboardLeavePending_ = false;
             }
+            if (injectedKeyFocus_ == window) {
+                injectedKeyFocus_ = nullptr;
+            }
             if (pending_.enterWindow == window) {
                 pending_.enterWindow = nullptr;
             }
@@ -824,6 +827,9 @@ namespace newui {
                     swallowedButtons_ &= ~bit;
                 }
                 return;
+            }
+            if (pressed) {
+                injectedKeyFocus_ = pointerFocus_->toplevel()->keyboardTarget();
             }
             pending_ = PendingPointer{};
             pending_.hasButton = true;

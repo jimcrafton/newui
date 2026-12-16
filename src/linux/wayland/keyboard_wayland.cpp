@@ -409,6 +409,7 @@ namespace newui {
         // The keyboard moving to or from one of the focused toplevel's popups is no change of focus.
         void WaylandConnection::keyboardEntered(WaylandWindow* window) {
             WaylandWindow* target = window != nullptr ? window->keyboardTarget() : nullptr;
+            injectedKeyFocus_ = nullptr;
             if (keyboardLeavePending_) {
                 keyboardLeavePending_ = false;
                 if (target == keyboardFocus_) {
@@ -542,10 +543,13 @@ namespace newui {
 
         }
 
-        // The window with the keyboard, else the newest toplevel; there, a popup that takes the keyboard (a PopupTool),
-        // which the compositor would have given it, had the popup been opened by real input.
+        // The window an injected press went to (a ToolFrame that activates), else the window with the keyboard, else the
+        // newest toplevel; there, a popup that takes the keyboard (a PopupTool), which the compositor would have given
+        // it, had the popup been opened by real input.
         WaylandWindow* WaylandConnection::injectedKeyWindow() const {
-            WaylandWindow* window = keyboardFocus_ != nullptr ? keyboardFocus_ : WaylandWindow::injectionTarget();
+            WaylandWindow* window = injectedKeyFocus_ != nullptr ? injectedKeyFocus_
+                                  : keyboardFocus_ != nullptr    ? keyboardFocus_
+                                                                 : WaylandWindow::injectionTarget();
             return window != nullptr ? window->toplevel()->injectedKeyTarget() : nullptr;
         }
 

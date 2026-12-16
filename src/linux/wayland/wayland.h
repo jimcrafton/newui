@@ -256,6 +256,9 @@ namespace newui {
             // A leave not yet passed on: the enter that usually follows in the same batch may be for the same toplevel
             // (focus moving to or from one of its popups), and then the toplevel keeps its focus.
             bool keyboardLeavePending_ = false;
+            // Where an injected press would have moved the keyboard (the compositor moves it only for real input): the
+            // window injected keys then go to, until the compositor moves the keyboard itself.
+            WaylandWindow* injectedKeyFocus_ = nullptr;
             XkbKeyboard xkb_;
             std::int32_t repeatRate_ = 25;      // keys a second; 0: no repeat
             std::int32_t repeatDelay_ = 600;    // ms
@@ -279,6 +282,19 @@ namespace newui {
             // Creates the toplevel and waits for its first configure. size: the geometry wanted, in device pixels (empty:
             // a default). False if the compositor refuses.
             bool create(const std::string& title, const std::string& appId, const Size& size);
+
+            // A toplevel made hidden and shown later (a ToolFrame's): prepare() sets it up without a surface; show()
+            // maps it (waiting for the first configure), hide() unmaps it, keeping its size; shown again, it is a new
+            // toplevel to the compositor. owner: the toplevel it belongs to (xdg_toplevel.set_parent: kept above it, and
+            // destroyed with it), or null.
+            void prepare(const std::string& title, const std::string& appId, const Size& size, WaylandWindow* owner);
+            bool showToplevel();
+            void hideToplevel() { hidePopup(); }
+            WaylandWindow* owner() const { return owner_; }
+            // The smallest size the user may make it, in device pixels (no smaller than the title bar's own).
+            void setMinimumSize(const Size& size);
+            // Set: the window's close button calls this instead of closing it (a ToolFrame hides).
+            std::function<void()> onCloseRequested;
 
             Frame* frame() const { return frame_; }
             wl_surface* surface() const { return surface_; }
@@ -308,11 +324,17 @@ namespace newui {
             // Unmaps it: the surface goes, the window (and its frame and view) stays.
             void hidePopup();
             bool isShown() const { return surface_ != nullptr && configured_; }
-            // Where this window's geometry is in screen coordinates: the origin for a toplevel.
+            // Where this window's geometry is in screen coordinates: the origin for a toplevel. A compositor never says
+            // where a toplevel is (plan 7.11), so an owned one (a ToolFrame) is given a place of its own beside its
+            // owner, after the owner's other shown ones: its views then have screen coordinates of their own, for
+            // automation and injected input, and the screen conversions round-trip.
             Point screenOrigin() const;
+            // The window an owned toplevel belongs to, through any number of owners; this window if it has none.
+            const WaylandWindow* ownerRoot() const;
 
-            // For injected input. The newest toplevel that is shown; in a toplevel, the window under a screen point (its
-            // newest popup there, else itself); a screen point in this window's surface coordinates (logical).
+            // For injected input. The newest toplevel that is shown and owned by none; in it, the window under a screen
+            // point (the newest of its popups and owned toplevels there, else itself); a screen point in this window's
+            // surface coordinates (logical).
             static WaylandWindow* injectionTarget();
             WaylandWindow* windowAt(const Point& screen);
             Point surfacePoint(const Point& screen) const;
@@ -455,6 +477,11 @@ namespace newui {
             wp_fractional_scale_v1* fractionalScale_ = nullptr;
 
             std::string title_;
+            std::string appId_;
+            WaylandWindow* owner_ = nullptr;    // a toplevel's owner (prepare())
+            Size minimumSize_;                  // device pixels; empty: the default
+            int minWidth() const;               // logical
+            int minHeight() const;
             int scale120_ = 120;                // the scale, in 120ths (wp_fractional_scale_v1's unit)
             int bufferScale_ = 1;               // without a viewport: what wl_surface.set_buffer_scale was told
             int preferredScale120_ = 0;         // wp_fractional_scale_v1.preferred_scale; 0: not sent

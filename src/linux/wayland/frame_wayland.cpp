@@ -81,10 +81,11 @@ namespace newui {
         return true;
     }
 
-    // A toplevel has no position on Wayland (plan 7.11): the geometry at the origin.
+    // A toplevel has no position on Wayland (plan 7.11): the geometry at the origin (beside its owner for an owned
+    // one: WaylandWindow::screenOrigin()).
     Rect Frame::windowRect() const {
         detail::WaylandWindow* window = detail::windowOf(frameHandle_);
-        return window != nullptr ? Rect(Point(0.0f, 0.0f), window->geometrySize()) : Rect();
+        return window != nullptr ? Rect(window->screenOrigin(), window->geometrySize()) : Rect();
     }
 
     // Nothing delivers native messages on Wayland; events come in through the window (window_wayland.cpp).

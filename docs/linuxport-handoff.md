@@ -10,6 +10,30 @@ and what's open. Claude doesn't commit; changes stay in the working tree.
 
 ## Status
 
+### Phase 2a, step 4 (ToolFrame) (2026-12-15): not yet committed
+
+* `ToolFrame` on Wayland (`src/linux/wayland/toolframe_wayland.cpp`, replacing toolframe_stub in the Wayland list): a
+  toplevel of its own with `xdg_toplevel.set_parent` on its owner's window. Made hidden (`WaylandWindow::prepare()`),
+  mapped by `show()` and unmapped by `hide()` (`showToplevel()`/`hideToplevel()`; shown again, it is a new toplevel to
+  the compositor, with its views and state kept). Its close button hides it and fires `onClosed`
+  (`WaylandWindow::onCloseRequested`); `setMinimumSize` becomes `xdg_toplevel.set_min_size`; no minimize/maximize in our
+  title bar or on a title double-click (a server-drawn frame, as in WSLg, may still offer maximize). It goes when its
+  owner's window does (`destroyPopups()` now takes owned toplevels too).
+* What Wayland can't do: `moveTo()` only sizes it (the compositor places toplevels, plan 7.11); a click always gives it
+  the keyboard, so unless `activatesOnClick()` its keys go to the owner (`keyboardTarget()` follows `owner_`), which is
+  what `WS_EX_NOACTIVATE` gives on Windows.
+* Screen coordinates: an owned toplevel is given a virtual place to the right of its owner (after the owner's other
+  shown ones) in `screenOrigin()`, so its views have coordinates of their own for automation and `windowRect()`, and
+  injected input reaches it (`windowAt()` searches owned toplevels). An injected press also moves where injected keys
+  go (`injectedKeyFocus_`), as a real click moves the keyboard.
+* `popuptool1` (shared example) has a "Tool Window" button that shows/hides a ToolFrame with a counter button and a text
+  field, and a "Tool window: shown/hidden" status line; the main window is 320x220. `test_popuptool1_gui.py` has five
+  `ToolWindowTests` (10 tests in all). Screenshot: `docs/screenshots/wayland-popuptool1-toolwindow.png`.
+* Checked by a scratch program: closing the main window with the tool shown, `RunLoop::quit()` with it shown, and
+  closing the tool then the main window all exit 0.
+* Seen in passing (shared, not changed): two clicks on a `Button` within the double-click time count once; the test
+  waits 0.6 s between toggles.
+
 ### Clean quit with windows open; GNOME 46 popup crash (2026-12-15): not yet committed
 
 * `RunLoop::quit()` with a frame's window still open (command1's File > Exit off Windows) aborted: `~Frame` throws

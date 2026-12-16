@@ -282,6 +282,7 @@ namespace newui {
 
         WaylandWindow::WaylandWindow(Frame& frame) : WaylandHandle(Kind::Window), frame_(&frame) {
             allWindows().push_back(this);
+            takesKeyboard_ = true;
         }
 
         WaylandWindow::WaylandWindow(Frame& frame, WaylandWindow* parent)
@@ -301,8 +302,14 @@ namespace newui {
 
         WaylandWindow* WaylandWindow::keyboardTarget() {
             WaylandWindow* window = this;
-            while (window->popupRole_ && !window->takesKeyboard_ && window->parent_ != nullptr) {
-                window = window->parent_;
+            // A popup that doesn't take the keyboard passes it to its parent, a toplevel to its owner (a ToolFrame that
+            // doesn't activate on a click: Wayland can't keep a click from giving it the keyboard).
+            while (!window->takesKeyboard_) {
+                WaylandWindow* next = window->popupRole_ ? window->parent_ : window->owner_;
+                if (next == nullptr) {
+                    break;
+                }
+                window = next;
             }
             return window;
         }
@@ -320,7 +327,9 @@ namespace newui {
         void WaylandWindow::destroyPopups() {
             for (;;) {
                 const auto& windows = allWindows();
-                auto child = std::find_if(windows.begin(), windows.end(), [this](WaylandWindow* w) { return w->parent_ == this; });
+                auto child = std::find_if(windows.begin(), windows.end(), [this](WaylandWindow* w) {
+                    return w->parent_ == this || w->owner_ == this;
+                });
                 if (child == windows.end()) {
                     break;
                 }
@@ -462,31 +471,67 @@ namespace newui {
         }
 
         bool WaylandWindow::create(const std::string& title, const std::string& appId, const Size& size) {
+            if (WaylandConnection::get() == nullptr) {
+                return false;
+            }
+            prepare(title, appId, size, nullptr);
+            return showToplevel();
+        }
+
+        void WaylandWindow::prepare(const std::string& title, const std::string& appId, const Size& size, WaylandWindow* owner) {
+            title_ = title;
+            appId_ = appId;
+            owner_ = owner;
+            scale120_ = owner != nullptr ? owner->scale120_ : wantedScale120();
+            // The size asked for is device pixels at the scale known now (NEWUI_SCALE, else 1, else the owner's: the
+            // compositor says which outputs the window is on only once it is shown); from then on the logical size is
+            // kept.
+            width_ = size.width >= 1.0f ? int(std::lround(size.width / scale())) : kDefaultWidth;
+            height_ = size.height >= 1.0f ? int(std::lround(size.height / scale())) : kDefaultHeight;
+            width_ = std::max(width_, minWidth());
+            height_ = std::max(height_, minHeight());
+        }
+
+        int WaylandWindow::minWidth() const {
+            return std::max(kMinWidth, int(std::ceil(minimumSize_.width / scale())));
+        }
+
+        int WaylandWindow::minHeight() const {
+            return std::max(kMinHeight, int(std::ceil(minimumSize_.height / scale())));
+        }
+
+        void WaylandWindow::setMinimumSize(const Size& size) {
+            minimumSize_ = size;
+            if (toplevel_ != nullptr) {
+                xdg_toplevel_set_min_size(toplevel_, minWidth(), minHeight());
+            }
+        }
+
+        bool WaylandWindow::showToplevel() {
+            if (surface_ != nullptr) {
+                return configured_;
+            }
             WaylandConnection* connection = WaylandConnection::get();
             if (connection == nullptr) {
                 return false;
             }
-
-            title_ = title;
             createSurface();
-            scale120_ = wantedScale120();
-
-            // The size asked for is device pixels at the scale known now (NEWUI_SCALE, else 1: the compositor says
-            // which outputs the window is on only once it is shown); from then on the logical size is kept.
-            width_ = size.width >= 1.0f ? int(std::lround(size.width / scale())) : kDefaultWidth;
-            height_ = size.height >= 1.0f ? int(std::lround(size.height / scale())) : kDefaultHeight;
-            width_ = std::max(width_, kMinWidth);
-            height_ = std::max(height_, kMinHeight);
+            if (owner_ == nullptr) {
+                scale120_ = wantedScale120();
+            }
 
             xdgSurface_ = xdg_wm_base_get_xdg_surface(connection->wmBase, surface_);
             xdg_surface_add_listener(xdgSurface_, Events::surface(), this);
             toplevel_ = xdg_surface_get_toplevel(xdgSurface_);
             xdg_toplevel_add_listener(toplevel_, Events::toplevel(), this);
-            xdg_toplevel_set_title(toplevel_, title.c_str());
-            if (!appId.empty()) {
-                xdg_toplevel_set_app_id(toplevel_, appId.c_str());
+            xdg_toplevel_set_title(toplevel_, title_.c_str());
+            if (!appId_.empty()) {
+                xdg_toplevel_set_app_id(toplevel_, appId_.c_str());
             }
-            xdg_toplevel_set_min_size(toplevel_, kMinWidth, kMinHeight);
+            if (owner_ != nullptr && owner_->toplevel_ != nullptr) {
+                xdg_toplevel_set_parent(toplevel_, owner_->toplevel_);
+            }
+            xdg_toplevel_set_min_size(toplevel_, minWidth(), minHeight());
 
             if (connection->decorationManager != nullptr) {
                 decoration_ = zxdg_decoration_manager_v1_get_toplevel_decoration(connection->decorationManager, toplevel_);
@@ -658,7 +703,34 @@ namespace newui {
             });
         }
 
+        const WaylandWindow* WaylandWindow::ownerRoot() const {
+            const WaylandWindow* window = this;
+            for (;;) {
+                while (window->parent_ != nullptr) {
+                    window = window->parent_;
+                }
+                if (window->owner_ == nullptr) {
+                    return window;
+                }
+                window = window->owner_;
+            }
+        }
+
         Point WaylandWindow::screenOrigin() const {
+            if (!popupRole_ && owner_ != nullptr) {
+                constexpr float kGap = 32.0f;
+                const Point origin = owner_->screenOrigin();
+                float x = origin.x + owner_->geometrySize().width + kGap;
+                for (WaylandWindow* w : allWindows()) {
+                    if (w == this) {
+                        break;
+                    }
+                    if (w->owner_ == owner_ && !w->popupRole_ && w->isShown()) {
+                        x += w->geometrySize().width + kGap;
+                    }
+                }
+                return Point(x, origin.y);
+            }
             if (!popupRole_ || parent_ == nullptr) {
                 return Point(0.0f, 0.0f);
             }
@@ -670,7 +742,8 @@ namespace newui {
         WaylandWindow* WaylandWindow::injectionTarget() {
             const auto& windows = allWindows();
             for (auto it = windows.rbegin(); it != windows.rend(); ++it) {
-                if (!(*it)->popupRole_ && (*it)->isShown() && (*it)->started_) {   // configured: laid out at its size
+                // configured: laid out at its size. Not a window that belongs to another (a ToolFrame).
+                if (!(*it)->popupRole_ && (*it)->owner_ == nullptr && (*it)->isShown() && (*it)->started_) {
                     return *it;
                 }
             }
@@ -681,7 +754,7 @@ namespace newui {
             const auto& windows = allWindows();
             for (auto it = windows.rbegin(); it != windows.rend(); ++it) {
                 WaylandWindow* w = *it;
-                if (!w->popupRole_ || !w->isShown() || w->toplevel() != this) {
+                if (w == this || !w->isShown() || w->ownerRoot() != this) {
                     continue;
                 }
                 const Point origin = w->screenOrigin();
@@ -959,6 +1032,11 @@ namespace newui {
         // Takes on the configure last acknowledged: states, decorations, size; resizes the frame (and through it the view,
         // which repaints), then commits a buffer of the new size straight away.
         void WaylandWindow::applyConfigure() {
+            // A window that belongs to another (a ToolFrame) is only closed, as a Windows tool window and a Mac utility
+            // panel are: no minimize or maximize buttons, nor a double-click on the title bar.
+            if (owner_ != nullptr) {
+                pendingCanMaximize_ = pendingCanMinimize_ = false;
+            }
             const bool decorChanged = pendingMaximized_ != maximized_ || pendingFullscreen_ != fullscreen_ ||
                                       pendingActivated_ != activated_ || pendingTiled_ != tiled_ ||
                                       pendingServerDecorations_ != serverDecorations_ ||
@@ -974,8 +1052,8 @@ namespace newui {
             canWindowMenu_ = pendingCanWindowMenu_;
             // Zero: the client picks (keep what it has).
             if (pendingWidth_ > 0 && pendingHeight_ > 0) {
-                width_ = popupRole_ ? pendingWidth_ : std::max(pendingWidth_, kMinWidth);
-                height_ = popupRole_ ? pendingHeight_ : std::max(pendingHeight_, kMinHeight);
+                width_ = popupRole_ ? pendingWidth_ : std::max(pendingWidth_, minWidth());
+                height_ = popupRole_ ? pendingHeight_ : std::max(pendingHeight_, minHeight());
             }
 
             inConfigure_ = true;
@@ -1641,6 +1719,10 @@ namespace newui {
             // Not from inside the event that asked: closing can free this window and its frame.
             RunLoop::current().post(this, [this]() {
                 closing_ = false;
+                if (onCloseRequested) {
+                    onCloseRequested();
+                    return;
+                }
                 Frame& frame = *frame_;
                 bool canClose = true;
                 {

@@ -23,6 +23,13 @@
 // Escape (real window-level input - the popup gets focus when shown), the
 // Close button, or clicking its "*Popup" button again, closes whichever
 // popup is open.
+//
+// A third button, "Tool Window", shows and hides a newui::ToolFrame
+// (toolframe.h): an ordinary framed window of its own that belongs to the
+// main one - kept above it and closed with it - with a button that counts
+// its clicks and a text field. Its close button only hides it. It
+// activates on a click (setActivatesOnClick(true)) so the field can be
+// typed into.
 
 #include "newui/newui.h"
 #include "newui/application.h"
@@ -33,6 +40,7 @@
 #include "newui/popuptool.h"
 #include "newui/rootview.h"
 #include "newui/subview.h"
+#include "newui/toolframe.h"
 #include "newui/uicolormanager.h"
 #include "newui/underlay.h"
 #include "newui/view.h"
@@ -150,6 +158,87 @@ namespace {
         popup->present();
     }
 
+    // The tool window: made the first time it is asked for, then shown and
+    // hidden. The main frame owns it (createOwned()), so it goes with it.
+    newui::ToolFrame* toolWindow = nullptr;
+    int toolClicks = 0;
+    newui::Label* toolState = nullptr;     // on the main window: what isVisible() says
+
+    void ShowToolState() {
+        toolState->setText(toolWindow != nullptr && toolWindow->isVisible() ? "Tool window: shown" : "Tool window: hidden");
+    }
+
+    newui::ToolFrame* MakeToolWindow(newui::Frame& frame) {
+        auto* tool = frame.createOwned<newui::ToolFrame>();
+        tool->setTitle("Tool Window");
+        const newui::Rect main = frame.windowRect();
+        tool->setBounds(newui::Rect(main.right() + 16.0f, main.top(), 280.0f, 170.0f));
+        tool->setActivatesOnClick(true);
+        if (!tool->initialize(frame.frameHandle())) {
+            printf("ToolFrame::initialize() failed.\n");
+            tool->free();
+            return nullptr;
+        }
+
+        newui::RootView& root = tool->rootView();
+        root.setName("toolRoot");
+        root.style().setBackgroundColor(newui::UIColorManager::colorFor(newui::UIColorRole::WindowBackground));
+        auto layout = std::make_unique<newui::FlexLayout>(newui::Orientation::Vertical);
+        layout->setSpacing(8.0f);
+        layout->setPadding(12.0f);
+        root.setLayout(std::move(layout));
+
+        auto* label = new newui::Label();
+        label->setName("toolLabel");
+        label->setVisible(true);
+        label->setText("No clicks yet");
+        label->setDesiredSize(newui::Size(0.0f, 24.0f));
+        root.addChild(label);
+
+        auto* button = new newui::Button();
+        button->setName("toolButton");
+        button->setVisible(true);
+        button->setText("Count");
+        button->setDesiredSize(newui::Size(0.0f, 28.0f));
+        button->onClick.add(std::function<newui::SyncReturn(newui::Control&)>(
+            [label](newui::Control&) -> newui::SyncReturn {
+                label->setText("Clicked " + std::to_string(++toolClicks));
+                return newui::SyncReturn::Handled;
+            }));
+        root.addChild(button);
+
+        auto* field = new newui::TextField();
+        field->setName("toolField");
+        field->setVisible(true);
+        field->setDesiredSize(newui::Size(0.0f, 28.0f));
+        root.addChild(field);
+
+        tool->onClosed += [](newui::ToolFrame&) -> newui::SyncReturn {
+            printf("Tool window closed (hidden).\n");
+            ShowToolState();
+            return newui::SyncReturn::Handled;
+        };
+#ifdef NEWUI_EXAMPLE_AUTOMATION
+        newui::Automation::expose(root);
+#endif
+        return tool;
+    }
+
+    void ToggleToolWindow(newui::Frame& frame) {
+        if (toolWindow == nullptr) {
+            toolWindow = MakeToolWindow(frame);
+            if (toolWindow == nullptr) {
+                return;
+            }
+        }
+        if (toolWindow->isVisible()) {
+            toolWindow->hide();
+        } else {
+            toolWindow->show();
+        }
+        ShowToolState();
+    }
+
     newui::SyncReturn FrameClosed(newui::Frame& frame) {
         printf("Frame (%p) closed, exiting application.\n", static_cast<void*>(&frame));
         return newui::SyncReturn::Handled;
@@ -172,7 +261,7 @@ int main(int argc, char** argv) {
     app.setFrame(&frame);
 
     frame.setTitle("PopupTool Example");
-    frame.setBounds(newui::Rect(10, 10, 320, 140));
+    frame.setBounds(newui::Rect(10, 10, 320, 220));
     frame.onClosed += FrameClosed;
 
     newui::RootView& root = frame.rootView();
@@ -206,6 +295,25 @@ int main(int argc, char** argv) {
             return newui::SyncReturn::Handled;
         }));
     root.addChild(shapeButton);
+
+    auto* toolButton = new newui::Button();
+    toolButton->setName("toolWindowButton");
+    toolButton->setVisible(true);
+    toolButton->setText("Tool Window");
+    toolButton->setDesiredSize(newui::Size(0.0f, 28.0f));
+    toolButton->onClick.add(std::function<newui::SyncReturn(newui::Control&)>(
+        [&frame](newui::Control&) -> newui::SyncReturn {
+            ToggleToolWindow(frame);
+            return newui::SyncReturn::Handled;
+        }));
+    root.addChild(toolButton);
+
+    toolState = new newui::Label();
+    toolState->setName("toolState");
+    toolState->setVisible(true);
+    toolState->setDesiredSize(newui::Size(0.0f, 24.0f));
+    root.addChild(toolState);
+    ShowToolState();
 
 #ifdef NEWUI_EXAMPLE_AUTOMATION
     // `popuptool1 --automation <name>` serves the window to a GUI test driver (automation.md; examples/tests/gui).

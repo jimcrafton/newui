@@ -367,7 +367,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
             "src/common/clipboardmgr_inprocess.cpp"
             "src/linux/wayland/cursor_wayland.cpp"
             "src/common/uiinputmanager_stub.cpp"
-            "src/common/toolframe_stub.cpp")
+            "src/linux/wayland/toolframe_wayland.cpp")
         target_include_directories(newui PRIVATE "${newui_wayland_generated_dir}")
         target_link_libraries(newui PRIVATE PkgConfig::WAYLAND)
     else()

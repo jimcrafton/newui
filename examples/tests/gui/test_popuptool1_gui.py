@@ -6,6 +6,7 @@ so they can be found by name while it is open.
 """
 import os
 import sys
+import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
@@ -56,6 +57,56 @@ class PopupToolTests(AppTestCase):
             self.open(button)
             self.app.key("escape")
             self.wait_closed()
+
+
+
+class ToolWindowTests(AppTestCase):
+    """The "Tool Window" button shows and hides a ToolFrame: a framed window of its own that belongs to the main one."""
+
+    def state(self):
+        return self.app.prop("toolState", "text")
+
+    def toggle(self, shown):
+        # Two clicks on the same button within the double-click time are a double click, which a Button doesn't act on.
+        time.sleep(0.6)
+        self.app.click("toolWindowButton")
+        want = "Tool window: shown" if shown else "Tool window: hidden"
+        self.app.wait_until(lambda: self.state() == want, want, timeout=5)
+
+    def test_it_starts_hidden_and_shows_beside_the_main_window(self):
+        self.assertEqual(self.state(), "Tool window: hidden")
+        self.toggle(True)
+        main = self.app.find("toolWindowButton")
+        count = self.app.find("toolButton")
+        self.assertGreater(count.w, 0)
+        self.assertGreaterEqual(count.x, main.x + main.w)
+
+    def test_its_controls_take_clicks(self):
+        self.toggle(True)
+        self.assertEqual(self.app.prop("toolLabel", "text"), "No clicks yet")
+        self.app.click("toolButton")
+        self.app.wait_until(lambda: self.app.prop("toolLabel", "text") == "Clicked 1", "the click to count", timeout=5)
+
+    def test_it_takes_the_keyboard_when_clicked(self):
+        self.toggle(True)
+        self.app.click("toolField")
+        self.app.type("hello")
+        self.app.wait_until(lambda: self.app.text_of("toolField") == "hello", "the text to arrive", timeout=5)
+        self.assertEqual(self.app.focused_name(), "toolField")
+
+    def test_hiding_and_showing_again_keeps_its_state(self):
+        self.toggle(True)
+        self.app.click("toolButton")
+        self.app.wait_until(lambda: self.app.prop("toolLabel", "text") == "Clicked 1", "the click to count", timeout=5)
+        self.toggle(False)
+        self.toggle(True)
+        self.assertEqual(self.app.prop("toolLabel", "text"), "Clicked 1")
+        self.app.click("toolButton")
+        self.app.wait_until(lambda: self.app.prop("toolLabel", "text") == "Clicked 2", "the click to count", timeout=5)
+
+    def test_the_main_window_still_works_with_it_shown(self):
+        self.toggle(True)
+        self.toggle(False)          # the main window's button, clicked with the tool window up
 
 
 if __name__ == "__main__":
