@@ -12,7 +12,9 @@
 #include "wayland.h"
 #include "../../automation_platform.h"
 #include "../../common/menupopup.h"
+#include "../../common/messagebox.h"
 
+#include "newui/automation.h"
 #include "newui/menus.h"
 #include "newui/runloop.h"
 
@@ -60,6 +62,12 @@ bool openPopupMenuItems(std::string& items, std::string& error) {
             ",\"w\":" + std::to_string(int(item.box.width())) + ",\"h\":" + std::to_string(int(item.box.height())) + "}";
     }
     return true;
+}
+
+// A message box's views are the library's, not the app's: exposed as each box comes up, so a GUI test can press its
+// buttons. Installed when this file is linked in (an app built for automation).
+namespace {
+const bool messageBoxesExposed = (setMessageBoxShownHook([](RootView& root) { Automation::expose(root); }), true);
 }
 
 bool injectInput(const std::vector<AutomationInput>& events, std::string& error) {

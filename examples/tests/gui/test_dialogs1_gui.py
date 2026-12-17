@@ -3,7 +3,8 @@ close button end it with a result, and while it is up the main window refuses in
 automation.md. The dialog's views are exposed while it is open, so they can be found by name; the main window's
 "status" label shows what came back.
 
-The message box and file pickers are not tested here (Linux: still to come in Phase 2a).
+MessageBoxTests: the message box (Linux: one newui draws, src/common/messagebox.h, whose views GUI automation exposes
+as it comes up). The file pickers are not tested here (Linux: still to come in Phase 2a).
 
     python test_dialogs1_gui.py --exe ~/build/newui-gcc/dialogs1
 """
@@ -121,6 +122,64 @@ class DialogTests(AppTestCase):
             self.open()
             self.app.key("escape")
             self.wait_result("Cancel")
+
+
+
+class MessageBoxTests(AppTestCase):
+    """dialogs1's "Message box" asks "Save the changes?" with Yes, No and Cancel and a question icon."""
+
+    def is_open(self):
+        try:
+            self.app.find("messageBoxRoot")
+            return True
+        except AutomationError:
+            return False
+
+    def open(self):
+        time.sleep(0.6)
+        self.app.click("messageBoxButton", settle=False)
+        self.app.wait_until(self.is_open, "the message box to open", timeout=5)
+
+    def wait_result(self, result):
+        want = "Message box: " + result
+        self.app.wait_until(lambda: not self.is_open() and self.app.prop("status", "text") == want, want, timeout=5)
+
+    def test_it_shows_the_text_icon_and_buttons(self):
+        self.open()
+        self.assertEqual(self.app.prop("messageBoxLine0", "text"), "Save the changes?")
+        self.assertGreater(self.app.find("messageBoxIcon").w, 0)
+        yes, no, cancel = (self.app.find(n) for n in ("messageBoxYes", "messageBoxNo", "messageBoxCancel"))
+        self.assertLess(yes.x, no.x)
+        self.assertLess(no.x, cancel.x)
+        self.assertEqual(yes.y, cancel.y)
+        self.app.key("escape")
+        self.wait_result("Cancel")
+
+    def test_each_button_gives_its_result(self):
+        for name, result in (("messageBoxYes", "Yes"), ("messageBoxNo", "No"), ("messageBoxCancel", "Cancel")):
+            self.open()
+            self.app.click(name, settle=False)
+            self.wait_result(result)
+
+    def test_enter_chooses_the_first_button(self):
+        self.open()
+        self.app.key("enter")
+        self.wait_result("Yes")
+
+    def test_escape_chooses_cancel(self):
+        self.open()
+        self.app.key("escape")
+        self.wait_result("Cancel")
+
+    def test_the_main_window_ignores_clicks_while_it_is_up(self):
+        self.open()
+        time.sleep(0.6)
+        self.app.click("dialogButton", settle=False)
+        time.sleep(0.5)
+        self.assertTrue(self.is_open())
+        self.assertEqual(self.app.prop("status", "text"), "(nothing yet)")
+        self.app.click("messageBoxNo", settle=False)
+        self.wait_result("No")
 
 
 if __name__ == "__main__":

@@ -43,7 +43,7 @@ if(NOT WIN32)
             # Wayland backend pieces that need no compositor: xkbcommon keys (xkbkeyboard.h), custom cursor images.
             target_sources(newui_tests PRIVATE test_xkbkeyboard_linux.cpp test_cursor_linux.cpp)
             target_sources(newui_tests PRIVATE test_automation.cpp test_automation_linux.cpp)
-            target_sources(newui_tests PRIVATE test_menus_linux.cpp)
+            target_sources(newui_tests PRIVATE test_menus_linux.cpp test_messagebox_linux.cpp)
             target_link_libraries(newui_tests PRIVATE newui_automation)
             target_include_directories(newui_tests PRIVATE "${CMAKE_SOURCE_DIR}/src/linux/wayland")
         endif()

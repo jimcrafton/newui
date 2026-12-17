@@ -503,6 +503,10 @@ namespace newui {
             height_ = std::max(height_, minHeight());
         }
 
+        Size WaylandWindow::decorationExtent(float scale) {
+            return Size(std::ceil(2.0f * kBorder * scale), std::ceil((kTitleBar + 2.0f * kBorder) * scale));
+        }
+
         int WaylandWindow::minWidth() const {
             return std::max(kMinWidth, int(std::ceil(minimumSize_.width / scale())));
         }

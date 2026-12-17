@@ -312,6 +312,9 @@ namespace newui {
             WaylandWindow* owner() const { return owner_; }
             // The smallest size the user may make it, in device pixels (no smaller than the title bar's own).
             void setMinimumSize(const Size& size);
+            // How much bigger than its client area a toplevel's geometry is at scale (the border and title bar newui
+            // draws), in device pixels: for a window made to fit its content (a message box).
+            static Size decorationExtent(float scale);
             // Set: the window's close button calls this instead of closing it (a ToolFrame hides).
             std::function<void()> onCloseRequested;
 

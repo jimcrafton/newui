@@ -8,17 +8,32 @@
 // The compositor places toplevels (plan 7.11): DialogPosition and the dialog's bounds' position are not used; GNOME
 // centres a dialog on its parent. Closing takes down only the window; the views stay until the Dialog is freed.
 //
-// TODO(linuxport): the message box (a newui Dialog) and the portal file chooser are the next steps of Phase 2a; until
-// then they report "cancelled", as on headless Linux.
+// The message box is one newui draws (common/messagebox.h). TODO(linuxport): the portal file chooser is the next step of
+// Phase 2a; until then the pickers report "cancelled", as on headless Linux.
 #include "wayland.h"
 #include "newui/application.h"
 #include "newui/dialogs.h"
 #include "../../dialogs_platform.h"
+#include "../../common/messagebox.h"
 
 namespace newui {
 
-    DialogResult Dialog::showMessageBox(NativeWindowHandle, const std::string&, const std::string&, MessageBoxButtons, MessageBoxIcon, DialogPosition) {
-        return DialogResult::Cancel;
+    // A box newui draws (common/messagebox.h), shown modally over owner. DialogPosition is not used: the compositor
+    // places it (GNOME centres it on owner).
+    DialogResult Dialog::showMessageBox(NativeWindowHandle owner, const std::string& text, const std::string& title,
+                                        MessageBoxButtons buttons, MessageBoxIcon icon, DialogPosition) {
+        if (detail::WaylandConnection::get() == nullptr) {
+            return DialogResult::None;
+        }
+        Dialog dialog;
+        const Size client = detail::buildMessageBox(dialog, text, title, buttons, icon);
+        // The window is the content's size plus the decorations, at the scale it opens at (its owner's).
+        detail::WaylandWindow* ownerWindow = detail::windowOf(owner);
+        const float scale = ownerWindow != nullptr ? ownerWindow->toplevel()->scale() : 1.0f;
+        const Size extra = detail::WaylandWindow::decorationExtent(scale);
+        dialog.setBounds(Rect(0.0f, 0.0f, client.width + extra.width, client.height + extra.height));
+        detail::messageBoxShown(dialog.rootView());
+        return detail::messageBoxResult(buttons, dialog.showModal(owner));
     }
 
     bool Dialog::showOpenFile(NativeWindowHandle, const FileDialogOptions&, std::string&) { return false; }

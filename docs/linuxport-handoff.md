@@ -10,7 +10,35 @@ and what's open. Claude doesn't commit; changes stay in the working tree.
 
 ## Status
 
-### Phase 2a, step 5 (dialogs and modality) (2026-12-16): not yet committed
+### Phase 2a, step 6 (message boxes) (2026-12-16): not yet committed
+
+* `Dialog::showMessageBox()` on Wayland is a box newui draws: `src/common/messagebox.h/.cpp` (shared C++, built on
+  Linux only for now, like menupopup) fills a `Dialog` with an icon, the text and a strip of buttons, and returns the
+  client size it needs; `dialogs_wayland.cpp` adds the decorations (`WaylandWindow::decorationExtent(scale)`, at the
+  owner's scale) and runs it with `showModal(owner)`. `DialogPosition` is not used (GNOME centres it on the owner).
+* Look: Fluent. Content on `ControlBackground` (white / #2D2D2D), buttons right-aligned on a `WindowBackground` strip
+  with a `ControlBorder` line above it. Icons drawn, not themed: Information and Question an accent circle with a white
+  "i" or "?", Warning a yellow triangle with a dark "!", Error a red circle with a white X (lighter colours with dark
+  marks in a dark theme). Text in the UI font (`FontManager::uiFont()`, what labels and buttons use), wrapped at 400 px
+  between words, at line breaks, and between characters inside a word wider than a line (whole UTF-8 sequences); one
+  `Label` per line. Buttons are the standard button height (`Button::desiredSize()`, the font's `controlHeight()`:
+  23 px at 100%), at least 88 px wide. Screenshot: `docs/screenshots/wayland-dialogs1-messagebox-gnome.png`.
+* Behaviour as Windows' MessageBox: buttons in its order; the first is the default (Enter) and has the focus; Escape
+  and the close button give Cancel where there is one, OK on an OK-only box, and do nothing on Yes/No and
+  Abort/Retry/Ignore (the box vetoes `onClosing` until a button is pressed). No mnemonics (Windows takes Y/N keys).
+* Automation: the box's views are the library's, so `automation_wayland.cpp` installs a hook
+  (`detail::setMessageBoxShownHook`) that exposes each box's root as it comes up. Names: `messageBoxRoot`,
+  `messageBoxIcon`, `messageBoxLine0..`, `messageBoxOk`/`Cancel`/`Yes`/`No`/`Retry`/`Abort`/`Ignore`.
+* Bug met on the way: a view that lays out its children in `updateLayout()` must not touch them while it is being taken
+  apart (each `removeChild()` lays the parent out again); `MessageBoxView` checks its child count first.
+* Tests: `unittests/test_messagebox_linux.cpp` (16: choices, dismiss results, wrapping, the views, default/cancel
+  controls, standard button height, sizes, the Yes/No close veto, the hook); `test_dialogs1_gui.py` gains
+  `MessageBoxTests` (5; 14 in all). Pass on WSLg and nested GNOME 46; `newui_tests` 865 pass (GCC and Clang);
+  headless and pre-generated builds clean. Only Linux files changed (and `unittests/CMakeLists.txt`'s Linux block).
+* Seen in passing (shared, not changed): a `Button`'s height is always its font's, so dialogs1's
+  `setDesiredSize(0, 28)` on its buttons only sets their width.
+
+### Phase 2a, step 5 (dialogs and modality) (2026-12-16): committed (89b2c5f)
 
 * `Dialog` on Wayland (`src/linux/wayland/dialogs_wayland.cpp`, replacing dialogs_stub in the Wayland list): a toplevel
   of its own (`WaylandWindow::setDialog()`), fixed in size (min = max size, no resize band) with only a close button,
