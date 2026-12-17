@@ -11,6 +11,7 @@
 // is behind on) and attaches it. While a frame callback is outstanding, commits wait for it, so a burst of repaints
 // becomes one frame per refresh; a configure is answered at once.
 #include "wayland.h"
+#include "textinput_wayland.h"
 #include "newui/application.h"
 #include "newui/fontmanager.h"
 #include "newui/keyboard_constants.h"
@@ -1652,6 +1653,9 @@ namespace newui {
                 return;   // a modal dialog is up (Windows beeps)
             }
             if (pressed) {
+                if (connection != nullptr && connection->textInput != nullptr) {
+                    connection->textInput->finishComposition();   // a click ends a composition where it stands
+                }
                 const bool first = buttonsDown_ == 0;
                 buttonsDown_ |= mask;
                 if (!first) {
@@ -1797,6 +1801,11 @@ namespace newui {
                 return;
             }
             WaylandView* view = view_;
+            // A key the input method left to us, other than a modifier, ends what was being composed where it stands.
+            if (WaylandConnection* connection = WaylandConnection::existing(); connection != nullptr && connection->textInput != nullptr
+                    && vk != vkShift && vk != vkCtrl && vk != vkAlt && (vk != vkUndefined || !text.empty())) {
+                connection->textInput->finishComposition();
+            }
             // Escape asks a modal dialog to close, as runModal() makes it on Windows, unless one of its views uses the
             // key (a focused control, or a Cancel button).
             if (vk == vkEscape && modal_ && !popupRole_) {

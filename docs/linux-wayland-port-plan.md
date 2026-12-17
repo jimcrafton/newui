@@ -255,7 +255,7 @@ GNOME means newui draws the window frame:
 * `zwp_text_input_v3` on the seat: `enable` when a `TextField`/`TextControl` takes focus, `set_cursor_rectangle`
   (surface-local) for candidate placement, `set_surrounding_text`, `commit` after each change.
 * Events: `preedit_string` (with cursor range) → the composed-text path built for the Mac
-  (`textinput_macos.mm`: underlined, one undo step); `commit_string`; `delete_surrounding_text`; applied on `done`.
+  (`src/textcomposition.cpp`, shared: underlined, one undo step); `commit_string`; `delete_surrounding_text`; applied on `done`.
 * Without text-input-v3 (or with an IME that only does XIM): fall back to xkb compose.
 
 ### 7.8 Text engine ⚠⚠ (largest work item)

@@ -15,6 +15,7 @@ own copyright and licence text). CMake runs `wayland-scanner` on them at build t
 | `xdg-dialog-v1.xml`               | `staging/xdg-dialog`       | marking a Dialog's toplevel as a dialog, modal while `showModal()` runs |
 | `xdg-foreign-unstable-v2.xml`     | `unstable/xdg-foreign`     | a handle for a window, so a portal's dialog (another process) can be its child |
 | `primary-selection-unstable-v1.xml` | `unstable/primary-selection` | the primary selection: text selected anywhere, pasted with a middle click |
+| `text-input-unstable-v3.xml`      | `unstable/text-input`      | input methods (IME): composed text, the caret's place for the candidate window |
 
 To update: copy the newer files from `/usr/share/wayland-protocols` (or the upstream repository) over these, then run
 `./regenerate.sh` and commit `generated/` with them.

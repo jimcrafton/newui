@@ -1,6 +1,7 @@
 // The Wayland connection: globals, the seat's pointer and cursors, and the run loop's display source
 // (docs/linux-wayland-port-plan.md sections 6, 7.5). Windows are window_wayland.cpp.
 #include "wayland.h"
+#include "textinput_wayland.h"
 #include "newui/uicolormanager.h"
 #include "newui/runloop.h"
 
@@ -12,6 +13,7 @@
 #include "xdg-dialog-v1-client-protocol.h"
 #include "xdg-foreign-unstable-v2-client-protocol.h"
 #include "primary-selection-unstable-v1-client-protocol.h"
+#include "text-input-unstable-v3-client-protocol.h"
 
 #include <wayland-cursor.h>
 #include <linux/input-event-codes.h>
@@ -403,6 +405,9 @@ namespace newui {
                 return false;
             }
             startClipboard(*this);
+            if (textInputManager != nullptr && seat != nullptr) {
+                textInput = new WaylandTextInput(*this);   // for the connection's life, the process's
+            }
             // The decorations are drawn from the theme's colours; the views follow a change by themselves (RootView).
             UIColorManager::instance().onThemeChanged.add([](UIColorManager&) {
                 WaylandWindow::themeChanged();
@@ -448,6 +453,8 @@ namespace newui {
             } else if (std::strcmp(interface, zwp_primary_selection_device_manager_v1_interface.name) == 0) {
                 primarySelection = static_cast<zwp_primary_selection_device_manager_v1*>(
                     bind(&zwp_primary_selection_device_manager_v1_interface, 1));
+            } else if (std::strcmp(interface, zwp_text_input_manager_v3_interface.name) == 0) {
+                textInputManager = static_cast<zwp_text_input_manager_v3*>(bind(&zwp_text_input_manager_v3_interface, 1));
             } else if (std::strcmp(interface, zxdg_exporter_v2_interface.name) == 0) {
                 exporter = static_cast<zxdg_exporter_v2*>(bind(&zxdg_exporter_v2_interface, 1));
             } else if (std::strcmp(interface, xdg_wm_dialog_v1_interface.name) == 0) {
@@ -561,6 +568,9 @@ namespace newui {
         }
 
         void WaylandConnection::forgetWindow(WaylandWindow* window) {
+            if (textInput != nullptr) {
+                textInput->forgetWindow(window);
+            }
             if (pointerFocus_ == window) {
                 pointerFocus_ = nullptr;
             }
@@ -853,6 +863,10 @@ namespace newui {
                     lost("dispatch");
                     return -1;
                 }
+            }
+            // Everything that happened since the last time is done: what the input method should know now.
+            if (textInput != nullptr) {
+                textInput->update();
             }
             if (wl_display_flush(display) < 0) {
                 if (errno != EAGAIN) {

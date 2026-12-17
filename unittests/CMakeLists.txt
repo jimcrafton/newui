@@ -48,7 +48,7 @@ if(NOT WIN32)
         if(NEWUI_WAYLAND)
             # Wayland backend pieces that need no compositor: xkbcommon keys (xkbkeyboard.h), custom cursor images.
             target_sources(newui_tests PRIVATE test_xkbkeyboard_linux.cpp test_cursor_linux.cpp
-                test_uiinputmanager_linux.cpp)
+                test_uiinputmanager_linux.cpp test_textinput_linux.cpp)
             target_sources(newui_tests PRIVATE test_automation.cpp test_automation_linux.cpp)
             target_sources(newui_tests PRIVATE test_menus_linux.cpp test_messagebox_linux.cpp test_clipboard_linux.cpp)
             target_link_libraries(newui_tests PRIVATE newui_automation)

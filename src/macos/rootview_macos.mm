@@ -19,7 +19,7 @@
 #include "coordinates.h"
 #include "dragndrop.h"
 #include "macaccess.h"
-#include "textinput.h"
+#include "../textcomposition.h"
 
 #import <AppKit/AppKit.h>
 #import <QuartzCore/QuartzCore.h>

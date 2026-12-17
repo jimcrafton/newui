@@ -574,7 +574,7 @@ cursors look and change on hover.
 
 (`themes1` Windows build verified by the user.) `NUIRootView` is an `NSTextInputClient`: for a focused `TextField`/`TextControl`, typing
 goes through `interpretKeyEvents:`, so dead keys, the accent and emoji pickers and input methods work; composed text is inserted
-underlined (`src/macos/textinput_macos.mm`) and is one undo step (on a `HistoryTextModel`). Other views still get plain `keKeyPress`.
+underlined (`src/textcomposition.cpp`) and is one undo step (on a `HistoryTextModel`). Other views still get plain `keKeyPress`.
 Shared change in `controls.cpp`: surrogate pairs are moved over, deleted and overwritten as one character (not full grapheme
 clusters). `controls1` is portable now and builds on the Mac. Mac: build OK, ctest 770.
 Not verified by hand: any real input method or picker (tests call the protocol directly), candidate window placement.

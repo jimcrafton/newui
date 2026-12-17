@@ -10,7 +10,32 @@ and what's open. Claude doesn't commit; changes stay in the working tree.
 
 ## Status
 
-### Phase 2b, step 1 (text engine) (2026-12-17): not yet committed
+### Phase 2b, step 2 (input methods) (2026-12-17): not yet committed
+
+* `textinput_wayland.*`: `text-input-unstable-v3` (vendored with the other protocols). The compositor runs the input
+  method; newui tells it the focused `TextField`/`TextControl`, the text around the caret (at most 4000 bytes; never a
+  password's) and the caret's rectangle for the candidate window, and applies what comes back. `update()` compares that
+  state with what was last sent each time the run loop is about to wait, so no control has to report changes.
+* Composed text is in the control itself, underlined, one undo step: the Mac's `TextComposition`, moved from
+  `src/macos/textinput*` to the shared `src/textcomposition.*` (unchanged but for two accessors, `view()` and `text()`).
+  Committed text is typed as key presses, so a control's own rules hold.
+* A click, a key the input method doesn't take (not a modifier) or focus moving to another control ends a composition
+  where it stands, and the input method is told to start over. GNOME may then commit the same text itself; that one
+  commit is recognized by the request serial and dropped. The window losing the keyboard drops what is composed, as the
+  protocol asks: an input method that keeps it has committed it just before.
+* Without the protocol (WSLg) nothing changes: keys type through xkbcommon's compose.
+* Tests: `test_textinput_linux.cpp` (7). Checked end to end with real key events in a headless GNOME Shell 46
+  (`--headless --virtual-monitor`, keys through Mutter's RemoteDesktop D-Bus interface) and a small ibus engine, in both
+  of ibus's preedit modes: 18 checks each, all pass. Not checked: a real engine (Japanese, Chinese, Korean) by hand, where
+  the candidate window opens, fcitx, KDE.
+* That rig also does what plan Phase 3 wants for end-to-end tests with real input. GNOME 46 itself crashes if an input
+  method asks to delete more text than there is before the caret (an assertion in Mutter); not ours.
+* `newui_tests`: 931 pass with GCC and with Clang, 849 headless. GUI suites on WSLg: command1, popuptool1 and dialogs1
+  pass; mvc1 failed one test once (which one wasn't recorded) and then passed 114 runs in a row, 48 of them four at a time.
+* Left: a range highlighted inside the composed text (the clause being converted) isn't shown; views that aren't text
+  controls get no input method; line breaks in committed text are ignored.
+
+### Phase 2b, step 1 (text engine) (2026-12-17)
 
 * `text_linux.cpp` no longer uses Blend2D's shaping. New `textshaping_linux.*` wraps three libraries, vendored in
   `3rdparty/` (each with a README saying what was taken from which release) and built as `newui_textlibs`, on Linux only:

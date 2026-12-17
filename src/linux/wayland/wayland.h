@@ -55,6 +55,7 @@ struct xdg_wm_dialog_v1;
 struct xdg_dialog_v1;
 struct zxdg_exporter_v2;
 struct zxdg_exported_v2;
+struct zwp_text_input_manager_v3;
 
 namespace newui {
 
@@ -83,6 +84,7 @@ namespace newui {
         WaylandWindow* windowOf(NativeWindowHandle handle);
 
         class WaylandConnection;
+        class WaylandTextInput;
         // Follows the seat's selection from connect() on (clipboard_wayland.cpp).
         void startClipboard(WaylandConnection& connection);
 
@@ -152,6 +154,8 @@ namespace newui {
             zxdg_exporter_v2* exporter = nullptr;   // xdg-foreign-unstable-v2: handles for other programs (portals)
             wl_data_device_manager* dataDeviceManager = nullptr;   // the clipboard (and later drag and drop)
             zwp_primary_selection_device_manager_v1* primarySelection = nullptr;   // middle-click paste (not on WSLg)
+            zwp_text_input_manager_v3* textInputManager = nullptr;   // input methods (not on WSLg)
+            WaylandTextInput* textInput = nullptr;                   // the seat's; null without a manager
 
             // The serial of the latest pointer press: moving, resizing and the window menu need a recent one.
             std::uint32_t lastPressSerial = 0;

@@ -174,6 +174,7 @@ add_library(newui STATIC
     "include/newui/text.h"
     "include/newui/piecetree.h" "src/piecetree.cpp"
     "include/newui/texthistory.h" "src/texthistory.cpp"
+    "src/textcomposition.h" "src/textcomposition.cpp"
     "include/newui/textstyle.h" "src/textstyle.cpp"
     "include/newui/textfolding.h" "src/textfolding.cpp"
     "include/newui/overlay.h" "src/overlay.cpp"
@@ -297,7 +298,6 @@ if(APPLE)
             "src/macos/dialogs_macos.mm"
             "src/macos/cursor_macos.mm"
             "src/macos/uiinputmanager_macos.mm"
-            "src/macos/textinput_macos.mm"
             "src/macos/dragndrop_macos.mm"
             "src/macos/appearance_macos.mm")
         target_sources(newui PRIVATE ${newui_macos_sources})
@@ -325,7 +325,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
 
         # Client header and marshalling code for each vendored protocol (3rdparty/wayland-protocols/README.md).
         set(newui_wayland_protocols xdg-shell viewporter fractional-scale-v1 xdg-decoration-unstable-v1 cursor-shape-v1 tablet-v2
-            xdg-dialog-v1 xdg-foreign-unstable-v2 primary-selection-unstable-v1)
+            xdg-dialog-v1 xdg-foreign-unstable-v2 primary-selection-unstable-v1 text-input-unstable-v3)
         set(newui_wayland_generated)
         if(WAYLAND_SCANNER AND NOT NEWUI_WAYLAND_PREGENERATED)
             set(newui_wayland_generated_dir "${CMAKE_CURRENT_BINARY_DIR}/wayland-protocols")
@@ -370,6 +370,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
             "src/linux/wayland/clipboard_wayland.h"
             "src/linux/wayland/clipboard_wayland.cpp"
             "src/linux/wayland/cursor_wayland.cpp"
+            "src/linux/wayland/textinput_wayland.h"
+            "src/linux/wayland/textinput_wayland.cpp"
             "src/linux/wayland/uiinputmanager_wayland.cpp"
             "src/linux/wayland/toolframe_wayland.cpp")
         target_include_directories(newui PRIVATE "${newui_wayland_generated_dir}")
