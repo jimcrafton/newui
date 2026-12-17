@@ -706,6 +706,11 @@ Mac `themes1.cpp`.
 * `tools/reflectgen_lib/parser.py`: `default_linux_libclang_path()`: the newest `/usr/lib/llvm-N/lib/libclang.so*`,
   else `/usr/lib64/libclang.so` (Fedora), `/usr/lib/libclang.so` (Arch). `LIBCLANG_PATH` still overrides. Here it
   picks `/usr/lib/llvm-18/lib/libclang.so` and the bindings load it.
+* Fedora (found 2026-12-17, first Fedora build): its `/usr/lib64/libclang.so` (from `clang-devel`) can't find its own
+  builtin headers (`'stddef.h' file not found`): they live in `/usr/lib/clang/N/include`, not beside the library.
+  `parser.linux_resource_dir()` finds them (the library's own major version, else the newest) and
+  `driver.prepare_clang_args()` passes `-resource-dir`, unless the args already have one. Left alone for
+  `/usr/lib/llvm-N` (Debian, Ubuntu).
 * `.gitattributes`: `*.py`, `*.sh`, `*.cmake`, `*.xml`, `*.md` with `eol=lf`. Every such file newui owns is already LF
   in the repo; four vendored WIL files (`3rdparty/wil`, two `.md`, two `.cmake`) are stored CRLF and would be
   renormalized if ever touched. Harmless (Windows-only).

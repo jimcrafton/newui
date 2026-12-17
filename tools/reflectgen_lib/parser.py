@@ -164,7 +164,40 @@ def find_visual_studio_libclang():
     return found[0] if result.returncode == 0 and found else None
 
 
+def linux_resource_dir(libclang_path):
+    """The clang resource directory (builtin headers such as stddef.h) to hand libclang on Linux, or None to leave it
+    to libclang. libclang looks for it beside itself, which works for Debian's /usr/lib/llvm-N but not for Fedora's,
+    whose /usr/lib64/libclang.so has its headers under /usr/lib/clang/N. The directory picked is the one of the
+    library's own major version when there is one, else the newest installed."""
+    if not libclang_path or not sys.platform.startswith("linux"):
+        return None
+    real = os.path.realpath(libclang_path)
+    if re.match(r"/usr/lib/llvm-\d+/", libclang_path) or re.match(r"/usr/lib/llvm-\d+/", real):
+        return None
+    def has_headers(directory):
+        return os.path.isfile(os.path.join(directory, "include", "stddef.h"))
+    match = re.search(r"libclang(?:-|\.so\.)(\d+)", os.path.basename(real))
+    if match:
+        major = match.group(1)
+        prefix = os.path.dirname(os.path.dirname(real))
+        for base in (os.path.dirname(real), os.path.join(prefix, "lib"), "/usr/lib", "/usr/lib64", "/usr/local/lib"):
+            directory = os.path.join(base, "clang", major)
+            if has_headers(directory):
+                return directory
+    found = []
+    for directory in glob.glob("/usr/lib*/clang/*") + glob.glob("/usr/local/lib*/clang/*"):
+        version = re.match(r"\d+", os.path.basename(directory))
+        if version and has_headers(directory):
+            found.append((int(version.group(0)), directory))
+    return max(found)[1] if found else None
+
+
+# The library configure_libclang() loaded, for linux_resource_dir().
+loaded_libclang_path = None
+
+
 def configure_libclang():
+    global loaded_libclang_path
     path = os.environ.get("LIBCLANG_PATH") or default_libclang_path()
     if not os.path.isfile(path):
         # Visual Studio's own copy comes first: its STL rejects the older release pip publishes (STL1000).
@@ -172,6 +205,7 @@ def configure_libclang():
 
     if path and os.path.isfile(path):
         cindex.Config.set_library_file(path)
+        loaded_libclang_path = path
         # Bindings (21.x) may well be newer than whatever libclang.dll
         # ends up loaded (system install, or the downloaded fallback) - a
         # handful of C API functions the bindings know about (e.g.
