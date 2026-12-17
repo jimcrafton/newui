@@ -155,7 +155,8 @@ build\unittests\Debug\newui_tests.exe
 
 ## Documentation
 
-Start at the [guide](docs/guide.md). In depth:
+Start at the [guide](docs/guide.md). The [API reference](docs/reference/README.md) covers every class in the
+public headers, generated from their comments. In depth:
 
 - [Lifetime and ownership](docs/ownership.md): who owns what, `free()`, queued work, close order
 - [Rendering pipeline](docs/rendering.md): invalidation, painting, and the GDI and DXGI present surfaces
@@ -163,7 +164,7 @@ Start at the [guide](docs/guide.md). In depth:
 - [Data binding and validation](docs/binding.md): bindings, converters, rules and groups in `.newui` files
 - [Component settings](docs/settings.md): saving reflected properties between runs
 - [GUI automation](automation.md): turning the automation server on in an app, the protocol, and writing tests against it
-- Tools: [reflectgen](tools/reflectgen/README.md), [bundlegen](tools/bundlegen/README.md), [scriptgen](tools/scriptgen/README.md), [themesgen](tools/themesgen/README.md), [guitest](tools/guitest/README.md)
+- Tools: [reflectgen](tools/reflectgen/README.md), [bundlegen](tools/bundlegen/README.md), [scriptgen](tools/scriptgen/README.md), [themesgen](tools/themesgen/README.md), [guitest](tools/guitest/README.md), [docgen](tools/docgen/README.md)
 
 ## Project layout
 

@@ -91,6 +91,10 @@ add_subdirectory(3rdparty/zlib)
 # `newui` existing yet either way.
 include(cmake/ReflectGen.cmake)
 
+# docgen: the newui_docs target regenerates docs/reference (not part of the default build) -
+# see cmake/DocGen.cmake.
+include(cmake/DocGen.cmake)
+
 # reflectgen_sizeof_probe (tools/reflectgen/src) - built before
 # newui_add_reflectgen_output(newui) below so its DEPENDS on the probe
 # target resolves - see reflectgen.py's --sizeof-probe / that target's own
