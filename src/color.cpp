@@ -23,6 +23,12 @@ namespace newui {
             {"MutedText", UIColorRole::MutedText},
             {"IconColor", UIColorRole::IconColor},
             {"DimensionColor", UIColorRole::DimensionColor},
+            {"ErrorBackground", UIColorRole::ErrorBackground},
+            {"ErrorText", UIColorRole::ErrorText},
+            {"WarningBackground", UIColorRole::WarningBackground},
+            {"WarningText", UIColorRole::WarningText},
+            {"DiffAddedBackground", UIColorRole::DiffAddedBackground},
+            {"DiffRemovedBackground", UIColorRole::DiffRemovedBackground},
         };
 
         for (const auto& entry : kRoles) {

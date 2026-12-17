@@ -169,7 +169,7 @@ namespace newui {
 
 	namespace {
 		// Per role: 0 = none, else (1 << 32) | 0xRRGGBB.
-		constexpr std::size_t kRoleCount = static_cast<std::size_t>(UIColorRole::DimensionColor) + 1;
+		constexpr std::size_t kRoleCount = static_cast<std::size_t>(UIColorRole::DiffRemovedBackground) + 1;
 		std::atomic<std::uint64_t> g_colorOverride[kRoleCount];
 
 		std::uint32_t channel(float v) {
@@ -292,6 +292,21 @@ namespace newui {
 
 			case UIColorRole::DimensionColor:
 				return colorFor(UIColorRole::LinkText);
+
+			// Fluent's status colours (light / dark).
+			case UIColorRole::ErrorBackground:
+				return Color(isDarkMode() ? 0x5C1E22u : 0xFDE7E9u, false);
+			case UIColorRole::ErrorText:
+				return Color(isDarkMode() ? 0xFF99A4u : 0xA4262Cu, false);
+			case UIColorRole::WarningBackground:
+				return Color(isDarkMode() ? 0x4A3B12u : 0xFFF4CEu, false);
+			case UIColorRole::WarningText:
+				return Color(isDarkMode() ? 0xFCE100u : 0x7A4C00u, false);
+			// As VS Code's default diff editor (light / dark).
+			case UIColorRole::DiffAddedBackground:
+				return Color(isDarkMode() ? 0x23382Au : 0xDDF5E3u, false);
+			case UIColorRole::DiffRemovedBackground:
+				return Color(isDarkMode() ? 0x4B2628u : 0xFBE2E2u, false);
 
 			default:
 				break;

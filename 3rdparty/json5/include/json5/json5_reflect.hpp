@@ -397,7 +397,20 @@ inline error read_tuple( const json5::object_view &obj, const char *names, std::
 template <size_t Index = 0, typename Tuple>
 inline error read_named_tuple( const json5::object_view &obj, Tuple &t )
 {
-	return read_tuple( obj, std::get<Index>( t ), std::get < Index + 1 > ( t ) );
+	// Every (names, fields) pair, as write_named_tuple does: JSON5_CLASS_INHERIT makes one per class.
+	if ( auto err = read_tuple( obj, std::get<Index>( t ), std::get < Index + 1 > ( t ) ) )
+	{
+		return err;
+	}
+
+	if constexpr ( Index + 2 != std::tuple_size_v<Tuple> )
+	{
+		return read_named_tuple < Index + 2 > ( obj, t );
+	}
+	else
+	{
+		return { error::none };
+	}
 }
 
 //---------------------------------------------------------------------------------------------------------------------

@@ -176,6 +176,9 @@ public:
 		return frameHandle_;
 	}
 
+	// The Frame (or Dialog, PopupFrame, ...) behind window; null for any window that is not a newui frame's.
+	static Frame* fromHandle(HWND window);
+
 	// Reflectgen-registered as an addressable-only "rootView" property
 	// (.property<false>(...), reflection.h's TypedProperty AssumeCopyable
 	// override) - RootView isn't copy-constructible (its

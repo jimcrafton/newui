@@ -245,7 +245,8 @@ inline error parser::parse_object()
 				if ( expectComma )
 					return make_error( error::comma_expected );
 
-				if ( auto err = parse_identifier( keyOffset ) )
+				// A quoted key is any string ("a.b", "x/y", "", escapes), as in JSON; only bare keys are identifiers.
+				if ( auto err = ( tt == token_type::string ) ? parse_string( keyOffset ) : parse_identifier( keyOffset ) )
 					return err;
 			}
 			break;

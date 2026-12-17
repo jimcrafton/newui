@@ -3075,6 +3075,26 @@ namespace newui {
         return npos;
     }
 
+    std::size_t TextController::characterAt(const Point& localPt) const {
+        const Point pt = toLayoutSpace(localPt);
+        const text::TextPosition hit = layoutEngine_.hitTestPoint(pt);
+        if (!hit.isValid()) {
+            return npos;
+        }
+        Point topLeft;
+        float height = 0.0f;
+        layoutEngine_.hitTestPosition(hit, topLeft, height);
+        if (pt.y < topLeft.y || pt.y >= topLeft.y + height) {
+            return npos;
+        }
+        // The hit is the nearest gap between characters: the one before it when the point is to its left.
+        if (pt.x < topLeft.x) {
+            return hit.offset() > 0 ? hit.offset() - 1 : npos;
+        }
+        const std::size_t line = layoutEngine_.lineAt(hit.offset());
+        return hit.offset() < layoutEngine_.lineStart(line) + layoutEngine_.lineLength(line) ? hit.offset() : npos;
+    }
+
     void TextController::drawLineAnnotations(BLContext& ctx, float visibleWidth, float visibleHeight) const {
         if (lineAnnotations_.empty()) {
             return;
@@ -4613,11 +4633,12 @@ namespace newui {
             // the caret too, so it is kept clear of the view's far edge, not left under or beyond it.
             caretRect = Rect(caretRect.left(), caretRect.top(), caretRect.width() + clientBounds.left(), caretRect.height());
         }
-        if (caretRect.height() > 0.0f && caretRect != lastScrolledIntoViewCaretRect_) {
+        if (caretRect.height() > 0.0f && caretRect != lastScrolledIntoViewCaretRect_ && !keepScroll_) {
             onRequestScrollIntoView(*this, caretRect);
         }
         if (caretRect.height() > 0.0f) {
             lastScrolledIntoViewCaretRect_ = caretRect;
+            keepScroll_ = false;
         }
 
         ctx.save();
@@ -5950,6 +5971,15 @@ namespace newui {
     // The rect handed to onRequestScrollIntoView is in content coordinates (the ScrollView
     // viewport's own space, which includes the pinned header strip and gutter), grown up/left by
     // the header/gutter size so a cell is never "scrolled into view" underneath them.
+    void TableView::scrollCellIntoView(std::size_t row, std::size_t column) {
+        const std::size_t rows = controller_->rowCount();
+        const std::size_t columns = controller_->columnCount();
+        if (rows == 0 || columns == 0) {
+            return;
+        }
+        requestCellVisible(row < rows ? row : rows - 1, column < columns ? column : columns - 1);
+    }
+
     void TableView::requestCellVisible(std::size_t row, std::size_t column) {
         float gutter = gutterWidth();
         float header = headerHeight();

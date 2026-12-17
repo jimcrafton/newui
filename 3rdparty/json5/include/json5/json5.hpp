@@ -17,8 +17,8 @@ json5::value
 class value
 {
 public:
-	// Construct null value
-	value() noexcept = default;
+	// Construct null value (not "= default": value-initializing the union gave all-zero bits, the number 0)
+	value() noexcept : _data( type_null ) { }
 
 	// Construct null value
 	value( std::nullptr_t ) noexcept : _data( type_null ) { }

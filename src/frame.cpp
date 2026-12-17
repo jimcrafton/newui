@@ -202,6 +202,15 @@ Rect Frame::windowRect() const
 
 #define FRAME_WINDOW			WS_OVERLAPPEDWINDOW
 
+Frame* Frame::fromHandle(HWND window)
+{
+	// Only a window running Frame::WndProc keeps a Frame* in GWLP_USERDATA; other windows use it for their own data.
+	if (window == nullptr || reinterpret_cast<WNDPROC>(::GetWindowLongPtrA(window, GWLP_WNDPROC)) != &Frame::WndProc) {
+		return nullptr;
+	}
+	return reinterpret_cast<Frame*>(::GetWindowLongPtrA(window, GWLP_USERDATA));
+}
+
 
 LRESULT CALLBACK Frame::WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 {

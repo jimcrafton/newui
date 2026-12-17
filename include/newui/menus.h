@@ -112,6 +112,11 @@ namespace newui {
         typedef Delegate<MenuItem> ClickDelegate;
         ClickDelegate onClick;
 
+        // The menu this item is in is about to show (or, for a menu bar's item, its own dropdown): a handler may change this
+        // item's text, state and children ("Open Recent" refilling its submenu).
+        typedef Delegate<MenuItem> BeforeShowDelegate;
+        BeforeShowDelegate onBeforeShow;
+
 
         
         MenuState& state() { return state_; }

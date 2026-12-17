@@ -1,6 +1,7 @@
 #include "newui/automation.h"
 
 #include "newui/controls.h"
+#include "newui/dialogs.h"
 #include "newui/menus.h"
 #include "newui/reflection.h"
 #include "newui/rootview.h"
@@ -27,14 +28,15 @@
 
 // Protocol v1: one JSON object per line in, one per line out.
 //   {"id":1,"cmd":"hello"}                        -> {"id":1,"ok":true,"protocol":1}
-//   {"cmd":"findView","name":"filterEdit"}        -> {"ok":true,"x":..,"y":..,"w":..,"h":..,"visible":true}
-//       x/y/w/h are screen pixels of the view's whole bounds, ready for SendInput.
+//   {"cmd":"findView","name":"filterEdit"}        -> {"ok":true,"x":..,"y":..,"w":..,"h":..,"visible":true,"enabled":true}
+//       enabled is false for a disabled Control. x/y/w/h are screen pixels of the view's whole bounds, ready for SendInput.
 //   {"cmd":"focused"}                             -> {"ok":true,"name":"..","type":".."}
 //   {"cmd":"getText","name":"editor"}             -> {"ok":true,"text":".."}   (TextControl or TextField)
 //   {"cmd":"scrollInfo","name":"tree scroll"}     -> v/h + Value,Min,Max,Page,x,y,w,h,Visible (bar state and thumb screen rect)
 //   {"cmd":"menuBar","name":"bar"}              -> menus:[{text,x,y,w,h}] (a MenuBar's top-level buttons)
 //   {"cmd":"popupMenu"}                         -> items:[{text,separator,enabled,checked,hasSubmenu,x,y,w,h}] of the native menu open now
 //   {"cmd":"caret","name":"editor"}              -> line, column (1-based), offset (a TextControl's caret)
+//   {"cmd":"textPoint","name":"editor","offset":12} -> x, y, h: screen pixels of the caret slot before that character
 //   {"cmd":"describe","name":"v"}                -> type, properties:{name:value,..} (every reflected property with a plain value)
 //   {"cmd":"get","name":"v","property":"text"}  -> value (one reflected property)
 //   {"cmd":"tree","name":"tree","limit":50}      -> count (visible rows), rows:[{depth,text,expanded,hasChildren,x,y,w,h}] (a TreeView)
@@ -140,12 +142,30 @@ struct ExposedRoot {
 std::mutex exposedMutex;
 std::vector<ExposedRoot> exposed;
 
+// The UI loop's thread (set by start()); 0 when no server runs, then the calling thread is the one asked about.
+std::atomic<DWORD> uiThreadId{0};
+
+// The exposed windows, then every open Dialog of the UI thread: a modal dialog blocks the exposed window, so a driver
+// must be able to answer it.
 std::vector<RootView*> exposedRoots() {
-    std::lock_guard<std::mutex> lock(exposedMutex);
     std::vector<RootView*> roots;
-    for (const ExposedRoot& entry : exposed) {
-        roots.push_back(entry.root);
+    {
+        std::lock_guard<std::mutex> lock(exposedMutex);
+        for (const ExposedRoot& entry : exposed) {
+            roots.push_back(entry.root);
+        }
     }
+    const DWORD thread = uiThreadId != 0 ? uiThreadId.load() : ::GetCurrentThreadId();
+    ::EnumThreadWindows(thread, [](HWND window, LPARAM param) -> BOOL {
+        auto* dialog = dynamic_cast<Dialog*>(Frame::fromHandle(window));
+        if (dialog != nullptr && ::IsWindowVisible(window) && !dialog->isClosed()) {
+            auto* found = reinterpret_cast<std::vector<RootView*>*>(param);
+            if (std::find(found->begin(), found->end(), &dialog->rootView()) == found->end()) {
+                found->push_back(&dialog->rootView());
+            }
+        }
+        return TRUE;
+    }, reinterpret_cast<LPARAM>(&roots));
     return roots;
 }
 
@@ -163,16 +183,20 @@ void forget(RootView* root, bool going) {
     }
 }
 
+// The first view with that name, preferring a window that is showing: two documents in tabs have the same names inside.
 View* findNamed(const std::string& name) {
+    View* hidden = nullptr;
     for (RootView* root : exposedRoots()) {
-        if (root->name() == name) {
-            return root;
+        View* view = root->name() == name ? root : root->findView(name);
+        if (view == nullptr) {
+            continue;
         }
-        if (View* view = root->findView(name)) {
+        if (root->windowHandle() != nullptr && ::IsWindowVisible(root->windowHandle())) {
             return view;
         }
+        hidden = hidden != nullptr ? hidden : view;
     }
-    return nullptr;
+    return hidden;
 }
 
 std::string typeName(const View& view) {
@@ -189,10 +213,12 @@ std::string findViewReply(const Request& request) {
         return failure(request, "no view named '" + request.text("name") + "'");
     }
     Rect bounds = view->screenBounds();
+    const auto* control = dynamic_cast<const Control*>(view);
     return reply(request, true,
         "\"x\":" + number(bounds.left()) + ",\"y\":" + number(bounds.top()) +
         ",\"w\":" + number(bounds.width()) + ",\"h\":" + number(bounds.height()) +
-        ",\"visible\":" + (view->isVisible() ? "true" : "false"));
+        ",\"visible\":" + (view->isVisible() ? "true" : "false") +
+        ",\"enabled\":" + (control == nullptr || control->isEnabled() ? "true" : "false"));
 }
 
 std::string focusedReply(const Request& request) {
@@ -428,9 +454,6 @@ std::string menuBarReply(const Request& request) {
     return reply(request, true, "\"menus\":[" + out + "]");
 }
 
-// The UI loop's thread (set by start()); 0 when no server runs, then the calling thread is the one asked about.
-std::atomic<DWORD> uiThreadId{0};
-
 HWND openPopupMenuWindow() {
     struct Search { HWND found = nullptr; } search;
     const DWORD thread = uiThreadId != 0 ? uiThreadId.load() : ::GetCurrentThreadId();
@@ -499,6 +522,28 @@ std::string caretReply(const Request& request) {
     const size_t column = offset - edit->model().storage().lineStart(line);
     return reply(request, true, "\"line\":" + std::to_string(line + 1) + ",\"column\":" + std::to_string(column + 1) +
                                 ",\"offset\":" + std::to_string(offset));
+}
+
+// Where a character of a TextControl is on screen: the top of the caret slot before it, and the line's height.
+std::string textPointReply(const Request& request) {
+    auto* edit = dynamic_cast<TextControl*>(findNamed(request.text("name")));
+    if (edit == nullptr) {
+        return failure(request, "'" + request.text("name") + "' is not a TextControl");
+    }
+    const size_t offset = static_cast<size_t>(request.number("offset"));
+    if (offset > edit->model().length()) {
+        return failure(request, "offset " + std::to_string(offset) + " is past the end");
+    }
+    TextController& controller = edit->controller();
+    controller.ensureLayoutUpToDate();
+    Point topLeft;
+    float height = 0.0f;
+    controller.layoutEngine().hitTestPosition(text::TextPosition(offset), topLeft, height);
+    const Rect area = controller.textArea();
+    const Rect local(area.left() + topLeft.x - controller.scrollOffsetX(), area.top() + topLeft.y - controller.scrollOffsetY(), 1.0f, height);
+    const Rect screen = edit->localToScreen(local);
+    return reply(request, true, "\"x\":" + number(screen.left()) + ",\"y\":" + number(screen.top()) +
+                                ",\"h\":" + number(screen.height()));
 }
 
 // One segment of a SegmentedControl: the control's count/selected plus the segment's label and screen rect.
@@ -651,6 +696,9 @@ std::string Automation::handle(const std::string& requestJson) {
     }
     if (cmd == "caret") {
         return caretReply(request);
+    }
+    if (cmd == "textPoint") {
+        return textPointReply(request);
     }
     if (cmd == "describe") {
         return describeReply(request);

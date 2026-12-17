@@ -56,6 +56,7 @@ add_executable(newui_tests
     test_themedata.cpp
     test_shapes.cpp
     test_text.cpp
+    test_markdown.cpp
     test_piecetree.cpp
     test_texthistory.cpp
     test_textfolding.cpp

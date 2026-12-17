@@ -1720,6 +1720,8 @@ namespace newui {
         // coordinates), or npos. Same one-per-line rule as drawLineAnnotations().
         static constexpr std::size_t npos = static_cast<std::size_t>(-1);
         std::size_t annotationAt(const Point& localPt) const;
+        // The offset of the character drawn under localPt, or npos (past a line's end, below the text).
+        std::size_t characterAt(const Point& localPt) const;
 
         // A click on a message (it doesn't move the caret), and the pointer entering one / leaving it
         // (npos): the index into lineAnnotations().
@@ -2418,6 +2420,10 @@ namespace newui {
         bool wordWrap() const { return controller_->wordWrap(); }
         void setWordWrap(bool wrap) { controller_->setWordWrap(wrap); }
 
+        // The next paint leaves the scroll position alone instead of bringing the caret into view: for a caller that has just
+        // placed both (a restored document).
+        void keepScrollPosition() { keepScroll_ = true; }
+
         // Draws into getClientBounds(): selection_'s highlight, then
         // this control's own word-wrapped text (renderer_.render(),
         // wordWrap true, at controller_->scrollOffsetY()), then the caret
@@ -2439,8 +2445,20 @@ namespace newui {
         SyncReturn handleMouseLeft(View& sender, const Point& pt, std::uint32_t btnMask, std::uint32_t keyMask) { return controller_->handleMouseLeft(pt, btnMask, keyMask); }
         SyncReturn handleMouseDblClick(View& sender, const Point& pt, std::uint32_t btnMask, std::uint32_t keyMask) { return controller_->handleMouseDblClick(pt, btnMask, keyMask); }
         SyncReturn handleKeyPress(View& sender, std::uint32_t keyMask, int keyCharVal, int repeatCount, std::uint32_t VKeyCode) { return controller_->handleKeyPress(keyMask, keyCharVal, repeatCount, VKeyCode); }
-        SyncReturn handleKeyDown(View& sender, std::uint32_t keyMask, int keyCharVal, int repeatCount, std::uint32_t VKeyCode) { return controller_->handleKeyDown(keyMask, keyCharVal, repeatCount, VKeyCode); }
+        SyncReturn handleKeyDown(View& sender, std::uint32_t keyMask, int keyCharVal, int repeatCount, std::uint32_t VKeyCode) {
+            if (VKeyCode == vkReturn && onReturnPressed.syncCallFirst(*this, keyMask).handled()) {
+                return SyncReturn::Handled;
+            }
+            return controller_->handleKeyDown(keyMask, keyCharVal, repeatCount, VKeyCode);
+        }
 
+    public:
+        // Enter, with the modifiers held (KeyboardMasks). A listener returning Handled takes the key: no newline is
+        // inserted (a chat box sending on Enter, a dialog accepting on Ctrl+Enter).
+        typedef Delegate<TextControl, std::uint32_t> ReturnPressedDelegate;
+        ReturnPressedDelegate onReturnPressed;
+
+    private:
         // Answers this control's own onQueryContentSize (view.h) - see
         // TextController::ensureLayoutUpToDate()'s own doc comment for
         // why calling it here (not just relying on a prior paint()) is
@@ -2511,6 +2529,7 @@ namespace newui {
         // its scrollbar got immediately undone by the very next repaint,
         // which paint() firing unconditionally caused on its own).
         std::optional<Rect> lastScrolledIntoViewCaretRect_;
+        bool keepScroll_ = false;   // keepScrollPosition()
     };
 
     // The first real consumer of the Item/Controller foundation (items.h/
@@ -3093,6 +3112,8 @@ namespace newui {
         // extend true, keeps the anchor and extends the range to it. Out-of-range cells clamp.
         // Scrolls the cell into view and fires onSelectionChanged.
         void setActiveCell(std::size_t row, std::size_t column, bool extend = false);
+        // Scrolls the cell into view without touching the selection. Out-of-range cells clamp; no-op when empty.
+        void scrollCellIntoView(std::size_t row, std::size_t column);
         void selectAll();
         void clearSelection();
 

@@ -1,4 +1,5 @@
 #include "newui/menus.h"
+#include <newui/utils.h>
 #include "newui/application.h"
 #include "newui/rootview.h"
 #include "newui/frame.h"
@@ -287,6 +288,7 @@ void ContextMenu::buildMenuLevel(HMENU hmenu, MenuItem& parentItem) {
     for (MenuItem* childPtr : parentItem.children_) {
         MenuItem& item = *childPtr;
         item.ownerMenu_ = hmenu;
+        item.onBeforeShow.syncCall(item);
 
         // An item wired to an Action (setAction()) re-derives its
         // enabled state fresh every time the menu opens - this is
@@ -301,13 +303,13 @@ void ContextMenu::buildMenuLevel(HMENU hmenu, MenuItem& parentItem) {
             item.state().setEnabled(item.action()->enabled());
         }
 
-        MENUITEMINFOA mii = {};
+        MENUITEMINFOW mii = {};
         mii.cbSize = sizeof(mii);
         mii.fMask = MIIM_FTYPE | MIIM_STATE;
         mii.fState = (item.state().isEnabled() ? MFS_ENABLED : MFS_DISABLED)
             | (item.isChecked() ? MFS_CHECKED : MFS_UNCHECKED);
 
-        std::string label;  // must outlive the InsertMenuItemA() call below
+        std::wstring label;  // must outlive the InsertMenuItemW() call below
 
         if (item.isSeparator()) {
             mii.fType = MFT_SEPARATOR;
@@ -319,9 +321,9 @@ void ContextMenu::buildMenuLevel(HMENU hmenu, MenuItem& parentItem) {
                 mii.fMask |= MIIM_DATA;
                 mii.dwItemData = reinterpret_cast<ULONG_PTR>(&item);
             } else {
-                label = item.shortcutText().empty() ? item.text() : item.text() + "\t" + item.shortcutText();
+                label = utf8ToWide(item.shortcutText().empty() ? item.text() : item.text() + "\t" + item.shortcutText());
                 mii.fMask |= MIIM_STRING;
-                mii.dwTypeData = const_cast<char*>(label.c_str());
+                mii.dwTypeData = const_cast<wchar_t*>(label.c_str());
                 mii.cch = static_cast<UINT>(label.size());
 
                 if (item.bitmap() != nullptr) {
@@ -341,7 +343,7 @@ void ContextMenu::buildMenuLevel(HMENU hmenu, MenuItem& parentItem) {
             }
         }
 
-        ::InsertMenuItemA(hmenu, static_cast<UINT>(position), TRUE, &mii);
+        ::InsertMenuItemW(hmenu, static_cast<UINT>(position), TRUE, &mii);
 
         if (!item.isSeparator() && item.hasChildren()) {
             buildMenuLevel(mii.hSubMenu, item);
@@ -359,6 +361,7 @@ void ContextMenu::buildNativeMenu(MenuItem& parentItem) {
     commandMap_.clear();
     nextCommandId_ = 1000;
 
+    parentItem.onBeforeShow.syncCall(parentItem);
     hmenu_ = ::CreatePopupMenu();
     buildMenuLevel(hmenu_, parentItem);
 }

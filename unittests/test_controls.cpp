@@ -4562,6 +4562,24 @@ TEST(TextControlLineAnnotations, AnnotationAtFindsTheMessageNotTheCodeBesideIt) 
     EXPECT_EQ(textControl.controller().annotationAt(Point(inMessage.x, y + height * 3.0f)), TextController::npos);
 }
 
+TEST(TextControlCharacterAt, IsTheCharacterUnderThePointNotTheNearestGap) {
+    TestOwner owner;
+    auto& textControl = *owner.make<TextControl>();
+    decoratedText(textControl);
+    colorPixels(textControl, 0);   // paints, so the layout is current
+    const auto& layout = textControl.controller().layoutEngine();
+    const auto at = [&](std::size_t offset, float dx, float dy = 0.5f) {
+        Point topLeft;
+        float height = 0.0f;
+        layout.hitTestPosition(text::TextPosition(offset), topLeft, height);
+        return textControl.controller().characterAt(Point(topLeft.x + dx, topLeft.y + height * dy));
+    };
+    EXPECT_EQ(at(3, 1.0f), 3u);
+    EXPECT_EQ(at(4, -1.0f), 3u) << "nearer to the gap after it, still that character";
+    EXPECT_EQ(at(16, 1.0f), TextController::npos) << "past the line's end";
+    EXPECT_EQ(at(3, 1.0f, 40.0f), TextController::npos) << "below the text";
+}
+
 TEST(TextControlLineAnnotations, WithNoMessageAndNoTintNothingColoredIsDrawn) {
     TestOwner owner;
     auto& textControl = *owner.make<TextControl>();

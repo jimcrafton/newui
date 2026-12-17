@@ -107,6 +107,28 @@ TEST(MenuItem, DefaultCommandIdIsZeroBeforeAnyBuild) {
 // TestableContextMenu above).
 // ---------------------------------------------------------------------------
 
+TEST(ContextMenu, BeforeShowCanFillASubmenuEachTime) {
+    TestOwner owner;
+    auto& root = *owner.make<newui::MenuItem>();
+    newui::MenuItem* recent = root.addChild(new newui::MenuItem("Recent"));
+    recent->addChild(new newui::MenuItem("placeholder"));
+    int shows = 0;
+    recent->onBeforeShow.add([&shows](newui::MenuItem& item) {
+        item.deleteChildren();
+        ++shows;
+        for (int i = 0; i < shows; ++i) {
+            item.addChild(new newui::MenuItem("Folder " + std::to_string(i + 1)));
+        }
+        return newui::SyncReturn::Handled;
+    });
+    for (int show = 1; show <= 2; ++show) {
+        TestableContextMenu menu;
+        menu.buildNativeMenu(root);
+        EXPECT_EQ(shows, show);
+        EXPECT_EQ(recent->children().size(), static_cast<std::size_t>(show));
+    }
+}
+
 TEST(ContextMenu, BuildNativeMenuBuildsCorrectNestingAndText) {
     TestOwner owner;
     auto& root = *owner.make<newui::MenuItem>();

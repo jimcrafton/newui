@@ -45,6 +45,16 @@ namespace newui {
         MutedText,           // secondary text
         IconColor,           // icons and glyphs at rest
         DimensionColor,      // measurements drawn over content (brackets, size labels)
+
+        // A surface or text that must be impossible to miss: an error (a stopped service, a limit hit) or a warning.
+        ErrorBackground,
+        ErrorText,           // on ErrorBackground, and as an accent (a border, a line) on ordinary backgrounds
+        WarningBackground,
+        WarningText,         // on WarningBackground
+
+        // A changed line's background in a diff (ordinary text on it).
+        DiffAddedBackground,
+        DiffRemovedBackground,
     };
 
     // Tracks Windows' system-wide Light/Dark mode setting and hands back
