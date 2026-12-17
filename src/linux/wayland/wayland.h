@@ -45,6 +45,7 @@ struct wp_viewport;
 struct wp_fractional_scale_manager_v1;
 struct wp_fractional_scale_v1;
 struct zxdg_decoration_manager_v1;
+struct zwp_primary_selection_device_manager_v1;
 struct zxdg_toplevel_decoration_v1;
 struct wl_cursor_theme;
 struct wl_cursor;
@@ -150,6 +151,7 @@ namespace newui {
             xdg_wm_dialog_v1* wmDialog = nullptr;   // xdg-dialog-v1: dialogs and modality (GNOME 47 and later, KDE)
             zxdg_exporter_v2* exporter = nullptr;   // xdg-foreign-unstable-v2: handles for other programs (portals)
             wl_data_device_manager* dataDeviceManager = nullptr;   // the clipboard (and later drag and drop)
+            zwp_primary_selection_device_manager_v1* primarySelection = nullptr;   // middle-click paste (not on WSLg)
 
             // The serial of the latest pointer press: moving, resizing and the window menu need a recent one.
             std::uint32_t lastPressSerial = 0;

@@ -10,6 +10,7 @@
 #include "cursor-shape-v1-client-protocol.h"
 #include "xdg-dialog-v1-client-protocol.h"
 #include "xdg-foreign-unstable-v2-client-protocol.h"
+#include "primary-selection-unstable-v1-client-protocol.h"
 
 #include <wayland-cursor.h>
 #include <linux/input-event-codes.h>
@@ -435,6 +436,9 @@ namespace newui {
                 cursorShapeManager = static_cast<wp_cursor_shape_manager_v1*>(bind(&wp_cursor_shape_manager_v1_interface, 1));
             } else if (std::strcmp(interface, wl_data_device_manager_interface.name) == 0) {
                 dataDeviceManager = static_cast<wl_data_device_manager*>(bind(&wl_data_device_manager_interface, 3));
+            } else if (std::strcmp(interface, zwp_primary_selection_device_manager_v1_interface.name) == 0) {
+                primarySelection = static_cast<zwp_primary_selection_device_manager_v1*>(
+                    bind(&zwp_primary_selection_device_manager_v1_interface, 1));
             } else if (std::strcmp(interface, zxdg_exporter_v2_interface.name) == 0) {
                 exporter = static_cast<zxdg_exporter_v2*>(bind(&zxdg_exporter_v2_interface, 1));
             } else if (std::strcmp(interface, xdg_wm_dialog_v1_interface.name) == 0) {

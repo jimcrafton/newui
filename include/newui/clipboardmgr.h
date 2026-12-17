@@ -173,6 +173,16 @@ public:
     // setMimeData()/setMimeDataSet().
     static std::vector<std::uint8_t> textMimeData(const std::u16string& text);
 
+    // The primary selection of X11 and Wayland: the text selected last, in any program, pasted with a middle
+    // click; separate from the clipboard. The text controls set it from their selection where there is one.
+    // Whether this platform has one: Linux (Wayland) does; Windows, macOS and iOS don't, and there
+    // setPrimaryText() does nothing and getPrimaryText() returns false.
+    static bool hasPrimarySelection();
+    // Makes text the primary selection (claiming it from other programs on the first call after they took it).
+    static void setPrimaryText(const std::u16string& text, View* owner = nullptr);
+    // Reads the primary selection's text into outText, leaving it unmodified and returning false if there is none.
+    static bool getPrimaryText(std::u16string& outText);
+
     // application/x-file-list <-> CF_HDROP (a real DROPFILES structure,
     // not a byte blob) - kept separate from setMimeData()/getMimeData()
     // rather than force that shape through a vector<uint8_t> signature.

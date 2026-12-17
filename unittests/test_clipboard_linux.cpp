@@ -5,6 +5,10 @@
 #include "clipboard_wayland.h"
 
 #include "newui/clipboardmgr.h"
+#include "newui/controls.h"
+#include "newui/frame.h"
+#include "newui/mouse_constants.h"
+#include "newui/rootview.h"
 
 #include <gtest/gtest.h>
 
@@ -163,4 +167,77 @@ TEST(LinuxClipboard, WireTypesForTextFilesImagesAndCustomTypes) {
     EXPECT_EQ(clipboardWireTypes({ L"image/png" }, false), (std::vector<std::string>{ "image/png", "image/bmp" }));
     EXPECT_EQ(clipboardWireTypes({ L"image/png", L"image/bmp" }, false), (std::vector<std::string>{ "image/png", "image/bmp" }));
     EXPECT_EQ(clipboardWireTypes({ L"application/x-cells" }, false), (std::vector<std::string>{ "application/x-cells" }));
+}
+
+TEST(LinuxClipboard, ThePrimarySelectionIsSeparateFromTheClipboard) {
+    EXPECT_TRUE(ClipboardManager::hasPrimarySelection());
+    ClipboardManager::setPrimaryText(u"selected");
+    ASSERT_TRUE(ClipboardManager::setText(u"copied"));
+    std::u16string text;
+    ASSERT_TRUE(ClipboardManager::getPrimaryText(text));
+    EXPECT_EQ(text, u"selected");
+    ASSERT_TRUE(ClipboardManager::getText(text));
+    EXPECT_EQ(text, u"copied");
+    ClipboardManager::setPrimaryText(u"selected again");   // while ours: only the text changes
+    ASSERT_TRUE(ClipboardManager::getPrimaryText(text));
+    EXPECT_EQ(text, u"selected again");
+}
+
+namespace {
+
+    // A text field in a RootView (no window), focused, so its selection counts.
+    struct FocusedField {
+        newui::Frame frame;
+        newui::TextField* field = new newui::TextField();
+        FocusedField() {
+            field->setBounds(newui::Rect(0.0f, 0.0f, 300.0f, 24.0f));
+            frame.rootView().addChild(field);
+            frame.rootView().setFocusedSubView(field);
+        }
+    };
+
+}
+
+TEST(LinuxClipboard, AFocusedTextControlsSelectionBecomesThePrimarySelection) {
+    FocusedField f;
+    f.field->setText(u"hello world");
+    ASSERT_TRUE(f.field->isFocused());
+    ClipboardManager::setPrimaryText(u"before");
+    f.field->controller().selection().setRange(newui::text::TextRange(6, 5));
+    std::u16string text;
+    ASSERT_TRUE(ClipboardManager::getPrimaryText(text));
+    EXPECT_EQ(text, u"world");
+    ASSERT_TRUE(ClipboardManager::setText(u"clipboard untouched"));
+    f.field->controller().selection().setRange(newui::text::TextRange(0, 5));
+    ASSERT_TRUE(ClipboardManager::getPrimaryText(text));
+    EXPECT_EQ(text, u"hello");
+    ASSERT_TRUE(ClipboardManager::getText(text));
+    EXPECT_EQ(text, u"clipboard untouched");
+}
+
+TEST(LinuxClipboard, ASecureFieldsSelectionNeverBecomesThePrimarySelection) {
+    FocusedField f;
+    f.field->inputTraits().setSecureTextEntry(true);
+    f.field->setText(u"secret");
+    ClipboardManager::setPrimaryText(u"before");
+    f.field->controller().selection().setRange(newui::text::TextRange(0, 6));
+    std::u16string text;
+    ASSERT_TRUE(ClipboardManager::getPrimaryText(text));
+    EXPECT_EQ(text, u"before");
+}
+
+TEST(LinuxClipboard, AMiddleClickPastesThePrimarySelectionAtThePoint) {
+    FocusedField f;
+    f.field->setText(u"abc");
+    f.field->controller().selection().setRange(newui::text::TextRange(0, 1));   // also makes "a" the primary selection
+    ClipboardManager::setPrimaryText(u"XY");
+    // Past the end of the text: it goes in at the end; the selection is dropped, not replaced.
+    f.field->onMouseDown(*f.field, newui::Point(290.0f, 12.0f), newui::mbmMiddleButton, 0);
+    EXPECT_EQ(f.field->text(), u"abcXY");
+    EXPECT_TRUE(f.field->controller().selection().isEmpty());
+    EXPECT_EQ(f.field->controller().caret().position().offset(), 5u);
+
+    f.field->inputTraits().setReadOnly(true);
+    f.field->onMouseDown(*f.field, newui::Point(290.0f, 12.0f), newui::mbmMiddleButton, 0);
+    EXPECT_EQ(f.field->text(), u"abcXY");
 }

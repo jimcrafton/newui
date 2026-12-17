@@ -3,6 +3,7 @@
 #include "newui/application.h"
 #include "newui/bundle.h"
 #include "newui/clipboardmgr.h"
+#include "newui/mouse_constants.h"
 #include "newui/color.h"
 #include "newui/items.h"
 #include "newui/keyboard_constants.h"
@@ -3175,6 +3176,10 @@ namespace newui {
     }
 
     SyncReturn TextController::handleSelectionChanged(text::TextSelection& /*sender*/, const text::TextRange& /*range*/) {
+        if (!selection_.isEmpty() && control_.isFocused() && !traits_.isSecureTextEntry() &&
+            ClipboardManager::hasPrimarySelection()) {
+            ClipboardManager::setPrimaryText(model().storage().substring(selection_.ranges()[0]), &control_);
+        }
         onEditStateChanged(*this);
         return SyncReturn::Handled;
     }
@@ -3207,6 +3212,24 @@ namespace newui {
         if (traits_.isReadOnly() || !ClipboardManager::getText(pasted) || pasted.empty()) {
             return false;
         }
+        return insertPasted(std::move(pasted));
+    }
+
+    bool TextController::pastePrimaryAt(const Point& pt) {
+        std::u16string pasted;
+        if (traits_.isReadOnly() || !ClipboardManager::getPrimaryText(pasted) || pasted.empty()) {
+            return false;
+        }
+        ensureLayoutUpToDate();   // (a control never painted has none yet)
+        const text::TextPosition hitPos = layoutEngine_.hitTestPoint(toLayoutSpace(pt));
+        if (!hitPos.isValid()) {
+            return false;
+        }
+        moveCaret(hitPos.offset(), false);   // no selection: the text goes in at the click, replacing nothing
+        return insertPasted(std::move(pasted));
+    }
+
+    bool TextController::insertPasted(std::u16string pasted) {
         if (!multiline_) {
             std::u16string flat;
             for (std::size_t i = 0; i < pasted.size(); ++i) {
@@ -3457,6 +3480,10 @@ namespace newui {
     }
 
     SyncReturn TextController::handleMouseDown(const Point& pt, std::uint32_t btnMask, std::uint32_t keyMask) {
+        if ((btnMask & mbmMiddleButton) != 0 && ClipboardManager::hasPrimarySelection()) {
+            pastePrimaryAt(pt);
+            return SyncReturn::Handled;
+        }
         const std::size_t annotation = annotationAt(pt);
         if (annotation != npos) {
             onAnnotationClicked(*this, annotation);

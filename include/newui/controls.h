@@ -1739,6 +1739,10 @@ namespace newui {
         bool copy();
         bool cut();
         bool paste();
+        // Where the platform has a primary selection (ClipboardManager::hasPrimarySelection(): Linux), the
+        // selection of a focused control becomes it (not for a secure-entry field), and a middle click puts it
+        // at the click point (not in a read-only field), as other programs there do.
+        bool pastePrimaryAt(const Point& pt);
 
     protected:
         Control& control() const { return control_; }
@@ -1801,6 +1805,10 @@ namespace newui {
         // state goes through this instead of calling selection_.clear()
         // directly.
         void clearSelection();
+
+        // paste()'s and pastePrimaryAt()'s insertion: pasted replaces the selection, or goes in at the caret (line
+        // breaks become spaces in a single-line control). False if nothing changed (a listener vetoed it).
+        bool insertPasted(std::u16string pasted);
 
         // The start (backward) or end (forward) of the next word from `from`, for word-wise movement.
         std::size_t wordBoundary(std::size_t from, bool forward);

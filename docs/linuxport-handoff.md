@@ -10,7 +10,28 @@ and what's open. Claude doesn't commit; changes stay in the working tree.
 
 ## Status
 
-### Phase 2a, step 8 (clipboard) (2026-12-16): not yet committed
+### Phase 2a, step 9 (primary selection) (2026-12-16): not yet committed
+
+* New in `ClipboardManager` (shared header): `hasPrimarySelection()`, `setPrimaryText()`, `getPrimaryText()`, the X11/
+  Wayland primary selection (text selected anywhere, pasted with a middle click; separate from the clipboard).
+  Windows, macOS and the in-process clipboard (headless Linux, iOS): false / nothing / false.
+* `TextController` (shared): where there is one, a focused control's selection becomes the primary selection on each
+  change (not a secure-entry field's), and a middle click puts it in at the click point, replacing nothing
+  (`pastePrimaryAt()`, public; not in a read-only field). `paste()` and it share `insertPasted()`. Elsewhere a middle
+  click does what it did before.
+* Wayland: `zwp_primary_selection_device_manager_v1` (vendored `primary-selection-unstable-v1.xml` + generated code),
+  same ownership model as the clipboard (our marker type; reads from what was kept while ours). While ours, a new
+  selection only changes the kept text (the source made once serves whatever is current), so a drag doesn't make a
+  source per mouse move. GNOME, KDE and wlroots have the protocol; WSLg doesn't, and there the primary selection works
+  inside the app only.
+* Tests: 4 more in `test_clipboard_linux.cpp` (separate from the clipboard; a focused field's selection sets it, a
+  secure field's doesn't; a middle click inserts at the point, not in a read-only field). 888 pass (GCC, Clang), 821
+  headless; the four GUI suites pass on WSLg.
+* Checked live in nested GNOME 46 with a GTK 3 program: text selected in a newui field (Shift+Left) is what GTK reads
+  as PRIMARY; text GTK selects is read by the app and a middle click (automation) inserts it in the field.
+* Needs the Windows and Mac builds: `clipboardmgr.h`, `controls.h/.cpp` and the two backends changed.
+
+### Phase 2a, step 8 (clipboard) (2026-12-16): committed (9e190d4)
 
 * `ClipboardManager` on Wayland is `src/linux/wayland/clipboard_wayland.cpp` (it replaces the in-process one there;
   headless Linux and iOS keep `clipboardmgr_inprocess.cpp`). Same contract as Windows and the Mac: a new set replaces

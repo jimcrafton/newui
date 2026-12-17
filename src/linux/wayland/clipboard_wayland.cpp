@@ -12,6 +12,9 @@
 //
 // NEWUI_CLIPBOARD=private keeps the clipboard in the app (no data device): the unit tests set it.
 //
+// The primary selection (zwp_primary_selection_v1: text selected anywhere, pasted with a middle click) works the same
+// way, text only: the text controls set it from their selection. Where the compositor lacks it (WSLg) it stays in the app.
+//
 // TODO(linuxport): sending blocks until the reader has everything (fine for text; a big image stalls the app while a
 // slow reader takes it).
 //
@@ -22,6 +25,7 @@
 #include "clipboard_wayland.h"
 #include "wayland.h"
 #include "../portal_linux.h"
+#include "primary-selection-unstable-v1-client-protocol.h"
 
 #include "newui/clipboardmgr.h"
 #include "newui/utils.h"
@@ -137,18 +141,18 @@ namespace newui {
             return std::find(types.begin(), types.end(), type) != types.end();
         }
 
-        // Another program's data for type, read through a pipe.
-        bool readOffer(const std::string& type, std::string& out) {
-            Selection& sel = selection();
+        // Reads what receive (an offer's receive request, given the pipe's write end) has another program send.
+        template <typename Receive>
+        bool readPipe(Receive receive, std::string& out) {
             detail::WaylandConnection* connection = detail::WaylandConnection::existing();
-            if (sel.offer == nullptr || connection == nullptr || !offered(type)) {
+            if (connection == nullptr) {
                 return false;
             }
             int fds[2];
             if (pipe2(fds, O_CLOEXEC) != 0) {
                 return false;
             }
-            wl_data_offer_receive(sel.offer, type.c_str(), fds[1]);
+            receive(fds[1]);
             close(fds[1]);
             wl_display_flush(connection->display);
             std::string data;
@@ -184,6 +188,15 @@ namespace newui {
             }
             out = std::move(data);
             return true;
+        }
+
+        // Another program's clipboard data for type.
+        bool readOffer(const std::string& type, std::string& out) {
+            Selection& sel = selection();
+            if (sel.offer == nullptr || !offered(type)) {
+                return false;
+            }
+            return readPipe([&](int fd) { wl_data_offer_receive(sel.offer, type.c_str(), fd); }, out);
         }
 
         // The app's "text/plain" (data or a delayed renderer), as UTF-16 without its terminator.
@@ -381,6 +394,85 @@ namespace newui {
             return true;
         }
 
+        // The primary selection: the text the app selected last, offered while ours; else whoever's offer.
+        struct Primary {
+            zwp_primary_selection_device_v1* device = nullptr;
+            zwp_primary_selection_source_v1* source = nullptr;
+            zwp_primary_selection_offer_v1* offer = nullptr;
+            std::vector<std::string> offerTypes;
+            std::map<zwp_primary_selection_offer_v1*, std::vector<std::string>> announced;
+            bool ours = false;
+            std::u16string text;
+        };
+
+        Primary& primary() {
+            static Primary p;
+            return p;
+        }
+
+        struct PrimarySourceEvents {
+            static void send(void*, zwp_primary_selection_source_v1*, const char* type, std::int32_t fd) {
+                if (type != nullptr && isTextType(type)) {
+                    writeAll(fd, utf16ToUtf8(primary().text));
+                }
+                close(fd);
+            }
+            static void cancelled(void*, zwp_primary_selection_source_v1* source) {
+                Primary& p = primary();
+                if (p.source == source) {
+                    p.source = nullptr;
+                    p.ours = false;
+                }
+                zwp_primary_selection_source_v1_destroy(source);
+            }
+            static const zwp_primary_selection_source_v1_listener* listener() {
+                static const zwp_primary_selection_source_v1_listener l = { &send, &cancelled };
+                return &l;
+            }
+        };
+
+        struct PrimaryOfferEvents {
+            static void offer(void*, zwp_primary_selection_offer_v1* offer, const char* type) {
+                if (type != nullptr) {
+                    primary().announced[offer].push_back(type);
+                }
+            }
+            static const zwp_primary_selection_offer_v1_listener* listener() {
+                static const zwp_primary_selection_offer_v1_listener l = { &offer };
+                return &l;
+            }
+        };
+
+        struct PrimaryDeviceEvents {
+            static void dataOffer(void*, zwp_primary_selection_device_v1*, zwp_primary_selection_offer_v1* offer) {
+                primary().announced[offer];
+                zwp_primary_selection_offer_v1_add_listener(offer, PrimaryOfferEvents::listener(), nullptr);
+            }
+            static void selectionChanged(void*, zwp_primary_selection_device_v1*, zwp_primary_selection_offer_v1* offer) {
+                Primary& p = primary();
+                if (p.offer != nullptr && p.offer != offer) {
+                    p.announced.erase(p.offer);
+                    zwp_primary_selection_offer_v1_destroy(p.offer);
+                }
+                p.offer = offer;
+                p.offerTypes.clear();
+                if (offer != nullptr) {
+                    auto it = p.announced.find(offer);
+                    if (it != p.announced.end()) {
+                        p.offerTypes = it->second;
+                        p.announced.erase(it);
+                    }
+                    p.ours = std::find(p.offerTypes.begin(), p.offerTypes.end(), ownMarker()) != p.offerTypes.end();
+                } else if (p.source == nullptr) {
+                    p.ours = false;
+                }
+            }
+            static const zwp_primary_selection_device_v1_listener* listener() {
+                static const zwp_primary_selection_device_v1_listener l = { &dataOffer, &selectionChanged };
+                return &l;
+            }
+        };
+
     }
 
     namespace detail {
@@ -474,6 +566,11 @@ namespace newui {
             if (sel.device == nullptr && connection.dataDeviceManager != nullptr && connection.seat != nullptr) {
                 sel.device = wl_data_device_manager_get_data_device(connection.dataDeviceManager, connection.seat);
                 wl_data_device_add_listener(sel.device, DeviceEvents::listener(), nullptr);
+            }
+            Primary& p = primary();
+            if (p.device == nullptr && connection.primarySelection != nullptr && connection.seat != nullptr) {
+                p.device = zwp_primary_selection_device_manager_v1_get_device(connection.primarySelection, connection.seat);
+                zwp_primary_selection_device_v1_add_listener(p.device, PrimaryDeviceEvents::listener(), nullptr);
             }
         }
 
@@ -770,6 +867,63 @@ namespace newui {
             BLImage decoded;
             if (getMimeData(mime, bytes) && !bytes.empty() && decoded.read_from_data(bytes.data(), bytes.size()) == BL_SUCCESS) {
                 outImage = decoded;
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // While the primary selection is ours only the text changes: the source made once serves whatever is current.
+    bool ClipboardManager::hasPrimarySelection() {
+        return true;
+    }
+
+    void ClipboardManager::setPrimaryText(const std::u16string& text, View*) {
+        Primary& p = primary();
+        p.text = text;
+        detail::WaylandConnection* connection = detail::WaylandConnection::existing();
+        if (p.ours && (p.source != nullptr || p.device == nullptr)) {
+            return;
+        }
+        p.ours = true;
+        if (p.device == nullptr || connection == nullptr) {
+            return;
+        }
+        if (p.source != nullptr) {
+            zwp_primary_selection_source_v1_destroy(p.source);
+        }
+        p.source = zwp_primary_selection_device_manager_v1_create_source(connection->primarySelection);
+        zwp_primary_selection_source_v1_add_listener(p.source, PrimarySourceEvents::listener(), nullptr);
+        zwp_primary_selection_source_v1_offer(p.source, ownMarker().c_str());
+        for (const char* type : kTextTypes) {
+            zwp_primary_selection_source_v1_offer(p.source, type);
+        }
+        zwp_primary_selection_device_v1_set_selection(p.device, p.source, connection->lastInputSerial);
+        wl_display_flush(connection->display);
+    }
+
+    bool ClipboardManager::getPrimaryText(std::u16string& outText) {
+        Primary& p = primary();
+        if (p.device == nullptr || p.ours) {
+            if (!p.ours) {
+                return false;
+            }
+            outText = p.text;
+            return true;
+        }
+        if (p.offer == nullptr) {
+            return false;
+        }
+        for (const char* type : kTextTypes) {
+            if (std::find(p.offerTypes.begin(), p.offerTypes.end(), type) == p.offerTypes.end()) {
+                continue;
+            }
+            std::string utf8;
+            if (readPipe([&](int fd) { zwp_primary_selection_offer_v1_receive(p.offer, type, fd); }, utf8)) {
+                while (!utf8.empty() && utf8.back() == '\0') {
+                    utf8.pop_back();
+                }
+                outText = utf8ToUtf16(utf8);
                 return true;
             }
         }

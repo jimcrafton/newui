@@ -67,6 +67,11 @@ namespace newui {
         return it == m.formatToMime_.end() ? std::wstring() : it->second;
     }
 
+    // No primary selection on this platform (clipboardmgr.h).
+    bool ClipboardManager::hasPrimarySelection() { return false; }
+    void ClipboardManager::setPrimaryText(const std::u16string&, View*) {}
+    bool ClipboardManager::getPrimaryText(std::u16string&) { return false; }
+
     std::vector<std::uint8_t> ClipboardManager::textMimeData(const std::u16string& text) {
         const auto* bytes = reinterpret_cast<const std::uint8_t*>(text.c_str());
         return std::vector<std::uint8_t>(bytes, bytes + (text.size() + 1) * sizeof(char16_t));
