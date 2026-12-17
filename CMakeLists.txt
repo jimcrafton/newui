@@ -388,6 +388,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         "src/linux/runloop_linux.cpp"
         "src/linux/fontmanager_linux.cpp"
         "src/linux/text_linux.cpp"
+        "src/linux/textshaping_linux.h" "src/linux/textshaping_linux.cpp"
         "src/linux/bundle_linux.cpp"
         "src/linux/specialfolders_linux.cpp"
         "src/linux/uicolormanager_linux.cpp"
@@ -397,6 +398,25 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         "src/linux/displaysource.h"
         "src/linux/appearance_linux.h"
         "src/linux/portal_linux.h" "src/linux/portal_linux.cpp")
+    # The text engine's libraries (plan 5.2), each vendored under 3rdparty/ with a README.md: HarfBuzz (shaping), SheenBidi
+    # (bidirectional text, scripts), libunibreak (line breaks, grapheme clusters). Compiled in a target of their own,
+    # without newui's warnings or precompiled header, and optimized in every configuration: unoptimized HarfBuzz is
+    # slow enough to notice in an editor.
+    enable_language(C)
+    add_library(newui_textlibs STATIC
+        3rdparty/harfbuzz/src/harfbuzz.cc
+        3rdparty/sheenbidi/Source/SheenBidi.c
+        3rdparty/libunibreak/src/unibreakbase.c 3rdparty/libunibreak/src/unibreakdef.c
+        3rdparty/libunibreak/src/linebreak.c 3rdparty/libunibreak/src/linebreakdata.c 3rdparty/libunibreak/src/linebreakdef.c
+        3rdparty/libunibreak/src/eastasianwidthdef.c 3rdparty/libunibreak/src/emojidef.c
+        3rdparty/libunibreak/src/graphemebreak.c)
+    set_target_properties(newui_textlibs PROPERTIES POSITION_INDEPENDENT_CODE ON)
+    target_compile_features(newui_textlibs PRIVATE cxx_std_17)
+    target_compile_options(newui_textlibs PRIVATE -O2 -w "$<$<COMPILE_LANGUAGE:CXX>:-fno-exceptions;-fno-rtti>")
+    target_compile_definitions(newui_textlibs PRIVATE SB_CONFIG_UNITY)
+    target_include_directories(newui_textlibs PRIVATE 3rdparty/sheenbidi/Source)
+    target_include_directories(newui_textlibs SYSTEM PUBLIC 3rdparty/harfbuzz/src 3rdparty/sheenbidi/Headers 3rdparty/libunibreak/src)
+    target_link_libraries(newui PRIVATE newui_textlibs)
     # The UI font, compiled in (3rdparty/selawik/README.md).
     file(GLOB newui_selawik_files "${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/selawik/*.ttf")
     set_source_files_properties(src/linux/bundledfonts_linux.cpp PROPERTIES

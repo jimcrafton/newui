@@ -39,7 +39,7 @@ if(NOT WIN32)
     endif()
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         target_sources(newui_tests PRIVATE test_bundle_linux.cpp test_filewatcher.cpp test_themedstyles_linux.cpp
-            test_hotkeys.cpp test_appearance_linux.cpp)
+            test_hotkeys.cpp test_appearance_linux.cpp test_textshaping_linux.cpp)
         if(SDBUS_FOUND)
             # The portal file chooser and settings against a fake portal on a private dbus-daemon.
             target_sources(newui_tests PRIVATE test_portal_linux.cpp)

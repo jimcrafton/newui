@@ -320,5 +320,5 @@ and [include/newui/binding.h](include/newui/binding.h) for the full API.
 include/newui/   public headers
 src/             library and app sources
 unittests/       GoogleTest-based test suite
-3rdparty/        vendored dependencies (Blend2D, asmjit, GoogleTest)
+3rdparty/        vendored dependencies (Blend2D, asmjit, GoogleTest; HarfBuzz, SheenBidi, libunibreak on Linux)
 ```

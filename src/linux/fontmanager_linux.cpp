@@ -3,10 +3,14 @@
 #include "newui/fontmanager.h"
 #include "newui/font.h"
 #include "../fontmanager_platform.h"
+#include "textshaping_linux.h"
 
 #include <fontconfig/fontconfig.h>
 
+#include <map>
+#include <memory>
 #include <string>
+#include <tuple>
 #include <vector>
 
 namespace newui {
@@ -147,6 +151,100 @@ namespace detail {
             candidates.push_back(std::move(candidate));
         }
         FcFontSetDestroy(fonts);
+    }
+
+    namespace {
+
+        // The fonts fontconfig would try for a family and style, best first, without those that add no characters.
+        FcFontSet* sortedFonts(const std::string& family, bool bold, bool italic) {
+            static std::map<std::tuple<std::string, bool, bool>, FcFontSet*> sorted;   // kept, as the fonts are
+            const auto key = std::make_tuple(family, bold, italic);
+            const auto known = sorted.find(key);
+            if (known != sorted.end()) {
+                return known->second;
+            }
+            FcFontSet* fonts = nullptr;
+            if (FcPattern* pattern = FcInit() ? FcPatternCreate() : nullptr; pattern != nullptr) {
+                if (!family.empty()) {
+                    FcPatternAddString(pattern, FC_FAMILY, reinterpret_cast<const FcChar8*>(family.c_str()));
+                }
+                FcPatternAddInteger(pattern, FC_WEIGHT, bold ? FC_WEIGHT_BOLD : FC_WEIGHT_REGULAR);
+                FcPatternAddInteger(pattern, FC_SLANT, italic ? FC_SLANT_ITALIC : FC_SLANT_ROMAN);
+                FcConfigSubstitute(nullptr, pattern, FcMatchPattern);
+                FcDefaultSubstitute(pattern);
+                FcResult result = FcResultNoMatch;
+                fonts = FcFontSort(nullptr, pattern, FcTrue, nullptr, &result);
+                FcPatternDestroy(pattern);
+            }
+            sorted.emplace(key, fonts);
+            return fonts;
+        }
+
+        // The face a sorted pattern names, loaded once; empty if Blend2D can't draw it (bitmap, Type 1 and colour fonts).
+        const BLFontFace& patternFace(FcPattern* pattern) {
+            static std::map<std::pair<std::string, int>, BLFontFace> faces;
+            static const BLFontFace none;
+            FcChar8* file = nullptr;
+            if (FcPatternGetString(pattern, FC_FILE, 0, &file) != FcResultMatch) {
+                return none;
+            }
+            FcBool color = FcFalse;
+            FcPatternGetBool(pattern, FC_COLOR, 0, &color);
+            FcChar8* format = nullptr;
+            FcPatternGetString(pattern, FC_FONTFORMAT, 0, &format);
+            const std::string kind = format != nullptr ? reinterpret_cast<const char*>(format) : "";
+            if (color || (kind != "TrueType" && kind != "CFF")) {
+                return none;
+            }
+            const std::string path = reinterpret_cast<const char*>(file);
+            // The upper bits name a variable font's instance: Blend2D draws its default one.
+            const int index = integer(pattern, FC_INDEX, 0) & 0xFFFF;
+            const auto [entry, added] = faces.try_emplace({ path, index });
+            if (added) {
+                BLFontData data;
+                if (data.create_from_file(path.c_str(), BL_FILE_READ_MMAP_ENABLED) != BL_SUCCESS ||
+                    entry->second.create_from_data(data, std::uint32_t(index)) != BL_SUCCESS) {
+                    entry->second.reset();
+                }
+            }
+            return entry->second;
+        }
+
+    }
+
+    FallbackFont fallbackFont(char32_t character, const std::string& family, float size, bool bold, bool italic) {
+        // Which of the sorted fonts has the character (-1: none), then that font at the size.
+        static std::map<std::tuple<std::string, bool, bool, char32_t>, int> chosen;
+        static std::map<std::pair<std::uint64_t, float>, std::unique_ptr<BLFont>> sized;
+        FcFontSet* fonts = sortedFonts(family, bold, italic);
+        if (fonts == nullptr) {
+            return {};
+        }
+        const auto [choice, added] = chosen.try_emplace(std::make_tuple(family, bold, italic, character), -1);
+        if (added) {
+            for (int i = 0; i < fonts->nfont; ++i) {
+                FcCharSet* characters = nullptr;
+                if (FcPatternGetCharSet(fonts->fonts[i], FC_CHARSET, 0, &characters) == FcResultMatch &&
+                    FcCharSetHasChar(characters, FcChar32(character)) && patternFace(fonts->fonts[i]).is_valid()) {
+                    choice->second = i;
+                    break;
+                }
+            }
+        }
+        if (choice->second < 0) {
+            return {};
+        }
+        FcPattern* pattern = fonts->fonts[choice->second];
+        const BLFontFace& face = patternFace(pattern);
+        std::unique_ptr<BLFont>& font = sized[{ face.unique_id(), size }];
+        if (font == nullptr) {
+            font = std::make_unique<BLFont>();
+            if (font->create_from_face(face, size) != BL_SUCCESS) {
+                font.reset();
+                return {};
+            }
+        }
+        return { font.get(), integer(pattern, FC_SLANT, FC_SLANT_ROMAN) != FC_SLANT_ROMAN };
     }
 
 }  // namespace detail

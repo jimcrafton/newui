@@ -10,7 +10,32 @@ and what's open. Claude doesn't commit; changes stay in the working tree.
 
 ## Status
 
-### Phase 2a, step 11 (dark mode and accent from the portal) (2026-12-17): not yet committed
+### Phase 2b, step 1 (text engine) (2026-12-17): not yet committed
+
+* `text_linux.cpp` no longer uses Blend2D's shaping. New `textshaping_linux.*` wraps three libraries, vendored in
+  `3rdparty/` (each with a README saying what was taken from which release) and built as `newui_textlibs`, on Linux only:
+  HarfBuzz 15.2.0 (shaping), SheenBidi 3.1.0 (bidi, scripts), libunibreak 8.0.1 (line breaks, grapheme clusters).
+  HarfBuzz reads the tables of the face Blend2D loaded, so both always have the same font.
+* A line is shaped once, in stretches of one font, direction and script; rows take its columns in logical order and put
+  them in visual order. So a range can have several rects in a row, and a caret before a right-to-left character stands
+  at its right edge. A line's base direction is its first strong character's; every line still starts at the left.
+* Characters a font lacks come from the font fontconfig would use (`fallbackFont()` in `fontmanager_linux.cpp`), a whole
+  grapheme cluster at a time. Colour fonts are skipped: Blend2D can't draw them, so colour emoji show only where an
+  outline font has them.
+* Rows break where UAX 14 allows (CJK without spaces, after hyphens), a word wider than the row between clusters.
+  Clicks and carets keep to whole clusters.
+* Text pieces of one colour are drawn as one, so a ligature or joined letters across them aren't cut or drawn twice.
+* Tests: `test_textshaping_linux.cpp` (11, plus a sample image with `NEWUI_GALLERY_DIR` set).
+  `newui_tests`: 924 pass with GCC and with Clang, 845 headless; the four GUI suites pass on WSLg. Run the test binaries
+  one at a time: side by side, `BackupFixture` tests fail.
+* Speed (Debug build, 20,000 lines, 1.3 MB): first layout about 0.7 s (0.43 s with Blend2D's shaping), an edit 8-9 ms, as
+  before.
+* Left: arrow keys and Backspace in `controls.cpp` still step by code point (shared code, plan 4.1 item 6), and Left and
+  Right move logically in right-to-left text; right-to-left lines aren't right-aligned; a word broken inside keeps its
+  unbroken shapes; labels and buttons draw with Blend2D directly (`Font`), without fallback or bidi, as on the other
+  platforms. CJK was tested only for line breaking: this machine has no CJK font.
+
+### Phase 2a, step 11 (dark mode and accent from the portal) (2026-12-17)
 
 * The desktop's light/dark choice and accent colour come from `org.freedesktop.portal.Settings`
   (`org.freedesktop.appearance`: `color-scheme`, `accent-color`): `readPortalAppearance()` and
@@ -35,7 +60,7 @@ and what's open. Claude doesn't commit; changes stay in the working tree.
 * Left: the desktop's double-click time, text scaling factor and caret blink time (TODO(linuxport) in
   `controls_wayland.cpp`, `fontmanager_linux.cpp`, `text_linux.cpp`).
 
-### Phase 2a, step 10 (hotkeys) (2026-12-17): not yet committed
+### Phase 2a, step 10 (hotkeys) (2026-12-17)
 
 * Hotkeys have been dispatched since Phase 1 (`WaylandWindow::keyDown`), but with the stub `uiinputmanager`, where every
   window stands alone. New `src/linux/wayland/uiinputmanager_wayland.cpp`: a popup or tool window belongs to its
