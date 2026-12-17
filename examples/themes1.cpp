@@ -159,14 +159,18 @@ newui::SyncReturn MenuItemClicked(newui::MenuItem& item) {
     return newui::SyncReturn::Handled;
 }
 
-#ifdef _WIN32
+#ifndef __APPLE__
 // macOS has no File > Exit: Quit is in the application menu.
 newui::SyncReturn ExitClicked(newui::MenuItem& item) {
     printf("Menu item clicked: \"%s\" - closing the window\n", item.text().c_str());
     fflush(stdout);
+#ifdef _WIN32
     if (g_demoFrame != nullptr && newui::win32::toHWND(g_demoFrame->frameHandle()) != nullptr) {
         ::SendMessage(newui::win32::toHWND(g_demoFrame->frameHandle()), WM_CLOSE, 0, 0);
     }
+#else
+    newui::Application::instance().runLoop().quit();
+#endif
     return newui::SyncReturn::Handled;
 }
 #endif
@@ -263,7 +267,7 @@ void AddDemoMenuBar(newui::RootView& root, newui::NativeBitmapHandle fancyItemBi
     newui::MenuItem* saveItem = fileMenu->addChild(new newui::MenuItem("Save"));
     saveItem->setShortcutText("Ctrl+S");
     saveItem->onClick.add(&MenuItemClicked);
-#ifdef _WIN32
+#ifndef __APPLE__
     fileMenu->addChild(newui::MenuItem::Separator());
     fileMenu->addChild(new newui::MenuItem("Exit"))->onClick.add(&ExitClicked);
 #endif

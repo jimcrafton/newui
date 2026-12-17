@@ -38,15 +38,17 @@ if(NOT WIN32)
         target_sources(newui_tests PRIVATE test_bundle_apple.cpp)
     endif()
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-        target_sources(newui_tests PRIVATE test_bundle_linux.cpp test_filewatcher.cpp test_themedstyles_linux.cpp)
+        target_sources(newui_tests PRIVATE test_bundle_linux.cpp test_filewatcher.cpp test_themedstyles_linux.cpp
+            test_hotkeys.cpp test_appearance_linux.cpp)
         if(SDBUS_FOUND)
-            # The portal file chooser against a fake portal on a private dbus-daemon.
+            # The portal file chooser and settings against a fake portal on a private dbus-daemon.
             target_sources(newui_tests PRIVATE test_portal_linux.cpp)
             target_link_libraries(newui_tests PRIVATE PkgConfig::SDBUS)
         endif()
         if(NEWUI_WAYLAND)
             # Wayland backend pieces that need no compositor: xkbcommon keys (xkbkeyboard.h), custom cursor images.
-            target_sources(newui_tests PRIVATE test_xkbkeyboard_linux.cpp test_cursor_linux.cpp)
+            target_sources(newui_tests PRIVATE test_xkbkeyboard_linux.cpp test_cursor_linux.cpp
+                test_uiinputmanager_linux.cpp)
             target_sources(newui_tests PRIVATE test_automation.cpp test_automation_linux.cpp)
             target_sources(newui_tests PRIVATE test_menus_linux.cpp test_messagebox_linux.cpp test_clipboard_linux.cpp)
             target_link_libraries(newui_tests PRIVATE newui_automation)

@@ -1,6 +1,7 @@
 // The Wayland connection: globals, the seat's pointer and cursors, and the run loop's display source
 // (docs/linux-wayland-port-plan.md sections 6, 7.5). Windows are window_wayland.cpp.
 #include "wayland.h"
+#include "newui/uicolormanager.h"
 #include "newui/runloop.h"
 
 #include "xdg-shell-client-protocol.h"
@@ -143,6 +144,9 @@ namespace newui {
                 c->stopCursorAnimation();
                 c->shownCursor_ = nullptr;
                 c->shownImage_ = nullptr;
+                if (c->pointerHidden_) {
+                    c->applyPointerHidden();
+                }
                 c->pending_.entered = true;
                 c->pending_.enterWindow = surface != nullptr ? WaylandWindow::fromSurface(surface) : nullptr;
                 c->pending_.x = x;
@@ -399,6 +403,11 @@ namespace newui {
                 return false;
             }
             startClipboard(*this);
+            // The decorations are drawn from the theme's colours; the views follow a change by themselves (RootView).
+            UIColorManager::instance().onThemeChanged.add([](UIColorManager&) {
+                WaylandWindow::themeChanged();
+                return SyncReturn::Ignored;
+            });
             return true;
         }
 
@@ -632,7 +641,39 @@ namespace newui {
             showCursor(names);
         }
 
+        void WaylandConnection::setPointerHidden(bool hidden) {
+            pointerHidden_ = hidden;
+            if (hidden) {
+                applyPointerHidden();
+            } else if (wantedImage_ != nullptr) {
+                showImage(wantedImage_);
+            } else {
+                showCursor(wantedCursor_);
+            }
+        }
+
+        void WaylandConnection::applyPointerHidden() {
+            stopCursorAnimation();
+            shownCursor_ = nullptr;
+            shownImage_ = nullptr;
+            if (pointer != nullptr) {
+                wl_pointer_set_cursor(pointer, enterSerial_, nullptr, 0, 0);
+            }
+        }
+
+        bool WaylandConnection::pointerPosition(Point& screen) const {
+            if (pointerFocus_ == nullptr) {
+                return false;
+            }
+            screen = pointerFocus_->screenPoint(pointerX_, pointerY_);
+            return true;
+        }
+
         void WaylandConnection::forgetCursorImage(WaylandCursorImage* image) {
+            if (wantedImage_ == image) {
+                wantedImage_ = nullptr;
+                wantedCursor_ = cursorNames(CursorKind::Arrow);
+            }
             if (shownImage_ == image) {
                 shownImage_ = nullptr;
                 // Off the image before its buffer goes; the view sets the cursor it has now on the next move.
@@ -653,7 +694,9 @@ namespace newui {
             if (pointer == nullptr || pointerFocus_ == nullptr || names == nullptr || names[0] == nullptr) {
                 return;
             }
-            if (shownCursor_ == names[0] && shownImage_ == nullptr) {
+            wantedCursor_ = names;
+            wantedImage_ = nullptr;
+            if (pointerHidden_ || (shownCursor_ == names[0] && shownImage_ == nullptr)) {
                 return;
             }
             stopCursorAnimation();
@@ -745,7 +788,9 @@ namespace newui {
             if (pointer == nullptr || pointerFocus_ == nullptr || image == nullptr) {
                 return;
             }
-            if (shownImage_ == image) {
+            wantedImage_ = image;
+            wantedCursor_ = nullptr;
+            if (pointerHidden_ || shownImage_ == image) {
                 return;
             }
             stopCursorAnimation();

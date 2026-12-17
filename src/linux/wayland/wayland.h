@@ -176,6 +176,13 @@ namespace newui {
             // custom one's image, else its kind.
             void setPointerCursor(const Cursor& cursor);
 
+            // UIInputManager::hidePointer()/showPointer(): no pointer over any of the app's windows while hidden; the
+            // cursor asked for meanwhile is shown afterwards.
+            void setPointerHidden(bool hidden);
+
+            // Where the pointer is, in the screen coordinates of the window it is over; false over none of ours.
+            bool pointerPosition(Point& screen) const;
+
             // A custom cursor's image is going away: stop showing it.
             void forgetCursorImage(WaylandCursorImage* image);
 
@@ -260,6 +267,10 @@ namespace newui {
             wp_cursor_shape_device_v1* shapeDevice_ = nullptr;
             const char* shownCursor_ = nullptr;   // the theme name last shown, while focus stays put
             WaylandCursorImage* shownImage_ = nullptr;   // or the custom image
+            const char* const* wantedCursor_ = nullptr;   // what was last asked for, shown or (pointer hidden) not
+            WaylandCursorImage* wantedImage_ = nullptr;
+            bool pointerHidden_ = false;
+            void applyPointerHidden();            // no cursor, for the latest enter
             wl_cursor* animated_ = nullptr;       // a theme cursor with several frames, being stepped through
             unsigned animationFrame_ = 0;
             std::uintptr_t animationTimer_ = 0;   // RunLoop::TimerHandle
@@ -389,6 +400,7 @@ namespace newui {
             static WaylandWindow* injectionTarget();
             WaylandWindow* windowAt(const Point& screen);
             Point surfacePoint(const Point& screen) const;
+            Point screenPoint(double x, double y) const;   // the other way round
             // A press at window (null: none of ours) dismisses the shown popups that aren't window or under it, as
             // Windows does: those opened by injected input have no grab for the compositor to end, and a grab lets
             // presses on the app's own windows through. Whether any was.
@@ -408,6 +420,9 @@ namespace newui {
             void setTitle(const std::string& title);
             // Device pixels per logical unit: 1, 2, or fractional (1.25, 1.5, ...).
             float scale() const { return float(scale120_) / 120.0f; }
+
+            // The theme changed (UIColorManager::onThemeChanged): every window's decorations are drawn again.
+            static void themeChanged();
 
             // An output's scale changed, or it went away (gone): windows on it work out their scale again.
             static void outputChanged(wl_output* output, bool gone);

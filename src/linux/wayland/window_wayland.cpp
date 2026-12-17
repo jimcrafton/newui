@@ -886,6 +886,12 @@ namespace newui {
             return Point((screen.x - origin.x) / s + float(margin()), (screen.y - origin.y) / s + float(margin()));
         }
 
+        Point WaylandWindow::screenPoint(double x, double y) const {
+            const Point origin = screenOrigin();
+            const float s = scale();
+            return Point(origin.x + (float(x) - float(margin())) * s, origin.y + (float(y) - float(margin())) * s);
+        }
+
         void WaylandWindow::destroyToplevels() {
             for (;;) {
                 const auto& windows = allWindows();
@@ -1080,6 +1086,12 @@ namespace newui {
         void WaylandWindow::surfaceLeave(wl_output* output) {
             outputs_.erase(std::remove(outputs_.begin(), outputs_.end(), output), outputs_.end());
             updateScale();
+        }
+
+        void WaylandWindow::themeChanged() {
+            for (WaylandWindow* window : allWindows()) {
+                window->decorationsChanged();
+            }
         }
 
         void WaylandWindow::outputChanged(wl_output* output, bool gone) {

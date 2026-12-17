@@ -1,16 +1,23 @@
-// The desktop portal file chooser (src/linux/portal_linux.h): the helpers, and whole requests against a fake portal
-// (org.freedesktop.portal.FileChooser served by this test on a private dbus-daemon), so what goes over D-Bus is
-// checked without a desktop. The real portal and its dialog: by hand, with dialogs1. Skipped without dbus-daemon.
+// The desktop portals (src/linux/portal_linux.h): the file chooser's helpers, and whole requests and settings against a
+// fake portal (org.freedesktop.portal.FileChooser and Settings served by this test on a private dbus-daemon), so what
+// goes over D-Bus is checked without a desktop. The real portal and its dialog: by hand, with dialogs1. Skipped without dbus-daemon.
 #include "../src/linux/portal_linux.h"
+#include "../src/linux/appearance_linux.h"
+
+#include "newui/application.h"
+#include "newui/runloop.h"
+#include "newui/uicolormanager.h"
 
 #include <gtest/gtest.h>
 
 #include <systemd/sd-bus.h>
 
 #include <atomic>
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <functional>
 #include <map>
 #include <mutex>
 #include <signal.h>
@@ -67,6 +74,33 @@ namespace {
         std::uint32_t response = 0;
         std::vector<std::string> uris;
         bool fail = false;   // answer the method with an error
+        std::atomic<std::uint32_t> colorScheme{ 0 };
+        std::atomic<bool> silent{ false };   // ReadAll gets no answer
+
+        // SettingChanged, sent from the portal's own thread. accent: channels in 0 to 1, or outside for "none".
+        void changeColorScheme(std::uint32_t scheme) {
+            run([this, scheme]() {
+                sd_bus_emit_signal(bus_, "/org/freedesktop/portal/desktop", "org.freedesktop.portal.Settings", "SettingChanged",
+                                   "ssv", "org.freedesktop.appearance", "color-scheme", "u", scheme);
+            });
+        }
+        void changeAccent(double r, double g, double b) {
+            run([this, r, g, b]() {
+                sd_bus_emit_signal(bus_, "/org/freedesktop/portal/desktop", "org.freedesktop.portal.Settings", "SettingChanged",
+                                   "ssv", "org.freedesktop.appearance", "accent-color", "(ddd)", r, g, b);
+            });
+        }
+        // Another namespace's, and a key and type we don't know.
+        void changeOthers() {
+            run([this]() {
+                sd_bus_emit_signal(bus_, "/org/freedesktop/portal/desktop", "org.freedesktop.portal.Settings", "SettingChanged",
+                                   "ssv", "org.gnome.desktop.interface", "color-scheme", "s", "prefer-dark");
+                sd_bus_emit_signal(bus_, "/org/freedesktop/portal/desktop", "org.freedesktop.portal.Settings", "SettingChanged",
+                                   "ssv", "org.freedesktop.appearance", "contrast", "u", 1u);
+                sd_bus_emit_signal(bus_, "/org/freedesktop/portal/desktop", "org.freedesktop.portal.Settings", "SettingChanged",
+                                   "ssv", "org.freedesktop.appearance", "color-scheme", "s", "dark");
+            });
+        }
 
         bool start() {
             if (sd_bus_open_user(&bus_) < 0) {
@@ -78,13 +112,29 @@ namespace {
                 SD_BUS_METHOD("SaveFile", "ssa{sv}", "o", &FakePortal::method, 0),
                 SD_BUS_VTABLE_END,
             };
+            static const sd_bus_vtable settings[] = {
+                SD_BUS_VTABLE_START(0),
+                SD_BUS_METHOD("ReadAll", "as", "a{sa{sv}}", &FakePortal::readAll, 0),
+                SD_BUS_SIGNAL("SettingChanged", "ssv", 0),
+                SD_BUS_VTABLE_END,
+            };
             if (sd_bus_add_object_vtable(bus_, nullptr, "/org/freedesktop/portal/desktop", "org.freedesktop.portal.FileChooser",
                                          vtable, this) < 0 ||
+                sd_bus_add_object_vtable(bus_, nullptr, "/org/freedesktop/portal/desktop", "org.freedesktop.portal.Settings",
+                                         settings, this) < 0 ||
                 sd_bus_request_name(bus_, "org.freedesktop.portal.Desktop", SD_BUS_NAME_REPLACE_EXISTING | SD_BUS_NAME_ALLOW_REPLACEMENT) < 0) {
                 return false;
             }
             thread_ = std::thread([this]() {
                 while (!stop_) {
+                    std::vector<std::function<void()>> work;
+                    {
+                        std::lock_guard<std::mutex> lock(mutex_);
+                        work.swap(work_);
+                    }
+                    for (const auto& one : work) {
+                        one();
+                    }
                     if (sd_bus_process(bus_, nullptr) > 0) {
                         continue;
                     }
@@ -108,6 +158,29 @@ namespace {
         }
 
     private:
+        void run(std::function<void()> work) {
+            std::lock_guard<std::mutex> lock(mutex_);
+            work_.push_back(std::move(work));
+        }
+
+        static int readAll(sd_bus_message* m, void* data, sd_bus_error*) {
+            auto* self = static_cast<FakePortal*>(data);
+            if (self->silent) {
+                return 1;
+            }
+            sd_bus_message* reply = nullptr;
+            sd_bus_message_new_method_return(m, &reply);
+            // A namespace that wasn't asked for, then ours with a key we don't know among the others.
+            sd_bus_message_append(reply, "a{sa{sv}}", 2,
+                                  "org.example.other", 1, "color-scheme", "u", 1u,
+                                  "org.freedesktop.appearance", 3, "contrast", "u", 0u,
+                                  "color-scheme", "u", self->colorScheme.load(),
+                                  "accent-color", "(ddd)", 0.2, 0.4, 0.6);
+            sd_bus_send(nullptr, reply, nullptr);
+            sd_bus_message_unref(reply);
+            return 1;
+        }
+
         static int method(sd_bus_message* m, void* data, sd_bus_error* error) {
             auto* self = static_cast<FakePortal*>(data);
             Call call;
@@ -200,6 +273,7 @@ namespace {
         std::atomic<bool> stop_{ false };
         std::mutex mutex_;
         std::vector<Call> calls_;
+        std::vector<std::function<void()>> work_;
     };
 
     // A private session bus for the whole suite: the portal code connects once per process, to whatever
@@ -324,4 +398,97 @@ TEST_F(LinuxPortalBus, RequestsInARowEachGetTheirOwnAnswer) {
         ASSERT_EQ(runPortalFileChooser(request, nullptr, paths), PortalOutcome::Chosen);
         EXPECT_EQ(paths, (std::vector<std::string>{ "/tmp/" + std::to_string(i) }));
     }
+}
+
+TEST_F(LinuxPortalBus, TheAppearanceIsRead) {
+    portal_.colorScheme = 1;
+    PortalAppearance now;
+    ASSERT_TRUE(readPortalAppearance(now, 5000));
+    ASSERT_TRUE(now.colorScheme.has_value());
+    EXPECT_EQ(*now.colorScheme, 1u);
+    ASSERT_TRUE(now.accent.has_value());
+    EXPECT_DOUBLE_EQ(now.accent->r, 0.2);
+    EXPECT_DOUBLE_EQ(now.accent->g, 0.4);
+    EXPECT_DOUBLE_EQ(now.accent->b, 0.6);
+}
+
+TEST_F(LinuxPortalBus, APortalThatDoesNotAnswerIsGivenUpOn) {
+    portal_.silent = true;
+    PortalAppearance now;
+    const auto start = std::chrono::steady_clock::now();
+    EXPECT_FALSE(readPortalAppearance(now, 100));
+    EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(3));
+    EXPECT_FALSE(now.colorScheme.has_value());
+}
+
+// What the application sees: its settings at startup, then each change, once.
+static void changesReachTheColorsAndTheApplication(FakePortal& portal, RunLoop& loop) {
+    const auto pumpUntil = [&loop](const std::function<bool()>& done) {
+        const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+        loop.runModal(nullptr, nullptr, [&]() { return done() || std::chrono::steady_clock::now() > end; });
+        return done();
+    };
+    const auto highlight = []() { return UIColorManager::colorFor(UIColorRole::HighlightBackground); };
+    UIColorManager::setDarkModeOverride(std::nullopt);
+    const Color fallback(0x005FB8u, false);
+    // The first read of the process (which tells nobody) over, and nothing reported yet.
+    UIColorManager::isDarkMode();
+    PortalAppearance nothing;
+    nothing.colorScheme = 0;
+    nothing.accent = PortalAppearance::Rgb{ -1, -1, -1 };
+    adoptAppearance(nothing);
+
+    Application& application = Application::instance();
+    int themes = 0, accents = 0, redraws = 0;
+    Color told;
+    ScopedConnection theme = application.onThemeChanged.add([&](Application&) {
+        EXPECT_GT(redraws, 0) << "everything is redrawn before the application is told";
+        ++themes;
+        return SyncReturn(SyncReturn::Handled);
+    });
+    ScopedConnection accent = application.onColorizationColorChanged.add([&](Application&, Color color, bool) {
+        told = color;
+        ++accents;
+        return SyncReturn(SyncReturn::Handled);
+    });
+    ScopedConnection redraw = UIColorManager::instance().onThemeChanged.add([&](UIColorManager&) {
+        ++redraws;
+        return SyncReturn(SyncReturn::Ignored);
+    });
+
+    portal.colorScheme = 1;
+    followSystemAppearance();
+    ASSERT_TRUE(pumpUntil([&]() { return themes > 0; }));
+    EXPECT_TRUE(UIColorManager::isDarkMode());
+    EXPECT_EQ(highlight(), Color(0x336699u, false));
+    EXPECT_EQ(told, Color(0x336699u, false));
+    EXPECT_EQ(accents, 1);
+    EXPECT_EQ(redraws, 1) << "both at once: one redraw";
+
+    portal.changeOthers();   // none of these change anything
+    portal.changeColorScheme(1);
+    portal.changeColorScheme(2);
+    ASSERT_TRUE(pumpUntil([&]() { return themes > 1; }));
+    EXPECT_FALSE(UIColorManager::isDarkMode());
+    EXPECT_EQ(themes, 2);
+    EXPECT_EQ(redraws, 2);
+
+    portal.changeAccent(1.0, 0.0, 0.0);
+    ASSERT_TRUE(pumpUntil([&]() { return accents > 1; }));
+    EXPECT_EQ(highlight(), Color(0xFF0000u, false));
+    portal.changeAccent(-1.0, -1.0, -1.0);   // the user has none
+    ASSERT_TRUE(pumpUntil([&]() { return accents > 2; }));
+    EXPECT_EQ(highlight(), fallback);
+    EXPECT_EQ(themes, 2);
+}
+
+TEST_F(LinuxPortalBus, ChangesReachTheColorsAndTheApplication) {
+    RunLoop& loop = RunLoop::current();
+    loop.quit();   // an earlier test's window may have left a quit request: use it up
+    loop.run();
+    loop.post([&]() {
+        changesReachTheColorsAndTheApplication(portal_, loop);
+        loop.quit();
+    });
+    loop.run();
 }

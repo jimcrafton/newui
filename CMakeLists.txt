@@ -370,7 +370,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
             "src/linux/wayland/clipboard_wayland.h"
             "src/linux/wayland/clipboard_wayland.cpp"
             "src/linux/wayland/cursor_wayland.cpp"
-            "src/common/uiinputmanager_stub.cpp"
+            "src/linux/wayland/uiinputmanager_wayland.cpp"
             "src/linux/wayland/toolframe_wayland.cpp")
         target_include_directories(newui PRIVATE "${newui_wayland_generated_dir}")
         target_link_libraries(newui PRIVATE PkgConfig::WAYLAND)
@@ -395,6 +395,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         "src/linux/themedstyles_fluent.cpp"
         "src/linux/bundledfonts_linux.cpp"
         "src/linux/displaysource.h"
+        "src/linux/appearance_linux.h"
         "src/linux/portal_linux.h" "src/linux/portal_linux.cpp")
     # The UI font, compiled in (3rdparty/selawik/README.md).
     file(GLOB newui_selawik_files "${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/selawik/*.ttf")
@@ -402,8 +403,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         COMPILE_DEFINITIONS "NEWUI_SELAWIK_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/selawik\""
         OBJECT_DEPENDS "${newui_selawik_files}")
     pkg_check_modules(FONTCONFIG REQUIRED IMPORTED_TARGET fontconfig)
-    # The desktop portals (file chooser) over D-Bus with sd-bus, linked dynamically (plan 5.2). Optional: without it the
-    # file pickers report "cancelled".
+    # The desktop portals (file chooser, dark mode and accent colour) over D-Bus with sd-bus, linked dynamically (plan
+    # 5.2). Optional: without it the file pickers report "cancelled" and the look is light with the default accent.
     pkg_check_modules(SDBUS QUIET IMPORTED_TARGET libsystemd)
     if(SDBUS_FOUND)
         target_link_libraries(newui PRIVATE PkgConfig::SDBUS)
@@ -553,7 +554,7 @@ endif()
 
 # The examples that run on Linux (Wayland) so far: plan section 8, Phase 1, and Phase 2a as it goes.
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NEWUI_WAYLAND)
-    foreach(example example1 layout1 animation1 controls1 mvc1 popuptool1 command1 dialogs1)
+    foreach(example example1 layout1 animation1 themes1 controls1 mvc1 popuptool1 command1 dialogs1)
         add_executable(${example} examples/${example}.cpp)
         target_link_libraries(${example} PRIVATE newui)
     endforeach()

@@ -163,6 +163,27 @@ TEST(XkbKeyboard, RussianShortcutsUseLatinLetters) {
     EXPECT_EQ(c2.vk, std::uint32_t(newui::vkLetterC));
 }
 
+// The top row types digits with Shift on these layouts, yet Ctrl+1 is Ctrl and that key, as on Windows.
+TEST(XkbKeyboard, TopRowDigitsWhereTheyNeedShift) {
+    XkbKeyboard french("en_US.UTF-8");
+    REQUIRE_LAYOUT(french, "fr");
+    auto one = typeWith(french, KEY_1);
+    EXPECT_EQ(one.text, "&");
+    EXPECT_EQ(one.vk, std::uint32_t(newui::vkNumber1));
+    EXPECT_EQ(typeWith(french, KEY_1, { KEY_LEFTCTRL }).vk, std::uint32_t(newui::vkNumber1));
+    EXPECT_EQ(typeWith(french, KEY_0, { KEY_LEFTSHIFT }).text, "0");
+
+    XkbKeyboard czech("en_US.UTF-8");
+    REQUIRE_LAYOUT(czech, "cz");
+    auto two = typeWith(czech, KEY_2);
+    EXPECT_EQ(two.text, "\xC4\x9B");  // ě
+    EXPECT_EQ(two.vk, std::uint32_t(newui::vkNumber2));
+
+    XkbKeyboard us("en_US.UTF-8");
+    REQUIRE_LAYOUT(us, "us");
+    EXPECT_EQ(typeWith(us, KEY_3, { KEY_LEFTCTRL, KEY_LEFTSHIFT }).vk, std::uint32_t(newui::vkNumber3));
+}
+
 TEST(XkbKeyboard, FrenchAzertyLetters) {
     XkbKeyboard keyboard("en_US.UTF-8");
     REQUIRE_LAYOUT(keyboard, "fr");

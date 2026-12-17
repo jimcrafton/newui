@@ -126,6 +126,21 @@ class MenuTests(AppTestCase):
         self.app.click_at((900, 700), False, False)       # beyond the window: another app
         self.wait_closed()
 
+    def test_the_hotkeys_copy_and_paste(self):
+        self.app.click("note1")
+        self.app.key("ctrl+c")
+        self.app.click("note2")
+        self.assertFalse(self.enabled("note2", "Copy"))
+        self.app.key("ctrl+v")
+        self.assertTrue(self.enabled("note2", "Copy"))
+
+    def test_hotkeys_do_not_fire_in_a_menu(self):
+        self.app.click("note1")
+        self.open_context_menu("note2")
+        self.app.key("ctrl+c")
+        self.app.close_menu()
+        self.assertFalse(self.enabled("note2", "Paste"))
+
     def test_file_exit_quits_cleanly(self):
         try:
             self.app.choose_menu("menuBar", "File", "Exit")

@@ -1,6 +1,7 @@
 // The Wayland halves of Application and Frame (docs/linux-wayland-port-plan.md 7.1): the connection is opened at startup,
 // and each Frame is a WaylandWindow (window_wayland.cpp), which plays the part of Frame's WndProc.
 #include "wayland.h"
+#include "../appearance_linux.h"
 #include "newui/application.h"
 #include "newui/themedata.h"
 #include "../../application_platform.h"
@@ -20,6 +21,9 @@ namespace newui {
             if (WaylandConnection::get() == nullptr) {
                 std::fprintf(stderr, "newui: no Wayland compositor to connect to (is WAYLAND_DISPLAY set?)\n");
             }
+
+            // Dark mode and the accent colour, and their changes while the application runs on this thread's loop.
+            followSystemAppearance();
 
             // Same first-paint behaviour as Windows: the theme data for the current Light/Dark mode, if the app ships any.
             ThemeData::instance().reloadForCurrentMode();

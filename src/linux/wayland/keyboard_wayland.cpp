@@ -112,21 +112,22 @@ namespace newui {
                 }
             }
 
-            // The unshifted Latin character a key has in layout, or 0.
-            std::uint32_t baseCharacter(xkb_keymap* keymap, xkb_keycode_t keycode, xkb_layout_index_t layout) {
+            // The Latin character a key has in layout, or 0: unshifted (level 0) or with Shift (level 1).
+            std::uint32_t baseCharacter(xkb_keymap* keymap, xkb_keycode_t keycode, xkb_layout_index_t layout,
+                                        xkb_level_index_t level = 0) {
                 const xkb_keysym_t* syms = nullptr;
-                if (xkb_keymap_key_get_syms_by_level(keymap, keycode, layout, 0, &syms) < 1) {
+                if (xkb_keymap_key_get_syms_by_level(keymap, keycode, layout, level, &syms) < 1) {
                     return 0;
                 }
                 const std::uint32_t ch = xkb_keysym_to_utf32(syms[0]);
                 return ch >= 0x20 && ch < 0x7F ? ch : 0;
             }
 
-            // The letter at a key's place on a US QWERTY keyboard (xkb keycode = evdev code + 8), or 0.
-            std::uint32_t qwertyLetter(xkb_keycode_t keycode) {
-                static const char rows[][11] = { "qwertyuiop", "asdfghjkl", "zxcvbnm" };
-                static const xkb_keycode_t starts[] = { 16 + 8, 30 + 8, 44 + 8 };   // KEY_Q, KEY_A, KEY_Z
-                for (int row = 0; row < 3; ++row) {
+            // The letter or digit at a key's place on a US QWERTY keyboard (xkb keycode = evdev code + 8), or 0.
+            std::uint32_t qwertyCharacter(xkb_keycode_t keycode) {
+                static const char rows[][11] = { "1234567890", "qwertyuiop", "asdfghjkl", "zxcvbnm" };
+                static const xkb_keycode_t starts[] = { 2 + 8, 16 + 8, 30 + 8, 44 + 8 };   // KEY_1, KEY_Q, KEY_A, KEY_Z
+                for (int row = 0; row < 4; ++row) {
                     const std::size_t length = std::strlen(rows[row]);
                     if (keycode >= starts[row] && keycode < starts[row] + length) {
                         return std::uint32_t(rows[row][keycode - starts[row]]);
@@ -138,7 +139,8 @@ namespace newui {
             // Letters, digits and punctuation by what the layout puts on the key, unshifted, so shortcuts follow the layout
             // as they do on Windows ("Ctrl+Z" is the key that types z). A non-Latin layout has no Latin letter there:
             // then the first layout in the keymap that does decides, and with none the key's US QWERTY letter (Ctrl+C
-            // on a Russian layout is still copy, as on Windows).
+            // on a Russian layout is still copy, as on Windows). A key whose digit needs Shift (the top row on French
+            // and Czech layouts) is that digit, as on Windows: Ctrl+1 is Ctrl and that key.
             std::uint32_t virtualKey(xkb_keymap* keymap, xkb_state* state, xkb_keycode_t keycode, xkb_keysym_t sym) {
                 const std::uint32_t named = namedKey(sym);
                 if (named != vkUndefined) {
@@ -146,6 +148,10 @@ namespace newui {
                 }
                 const xkb_layout_index_t active = xkb_state_key_get_layout(state, keycode);
                 if (active != XKB_LAYOUT_INVALID) {
+                    const std::uint32_t shifted = baseCharacter(keymap, keycode, active, 1);
+                    if (shifted >= '0' && shifted <= '9') {
+                        return characterKey(shifted);
+                    }
                     if (const std::uint32_t ch = baseCharacter(keymap, keycode, active)) {
                         return characterKey(ch);
                     }
@@ -159,8 +165,8 @@ namespace newui {
                         }
                     }
                 }
-                if (const std::uint32_t letter = qwertyLetter(keycode)) {
-                    return characterKey(letter);
+                if (const std::uint32_t ch = qwertyCharacter(keycode)) {
+                    return characterKey(ch);
                 }
                 return vkUndefined;
             }

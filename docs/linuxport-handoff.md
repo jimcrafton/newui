@@ -10,7 +10,52 @@ and what's open. Claude doesn't commit; changes stay in the working tree.
 
 ## Status
 
-### Phase 2a, step 9 (primary selection) (2026-12-16): not yet committed
+### Phase 2a, step 11 (dark mode and accent from the portal) (2026-12-17): not yet committed
+
+* The desktop's light/dark choice and accent colour come from `org.freedesktop.portal.Settings`
+  (`org.freedesktop.appearance`: `color-scheme`, `accent-color`): `readPortalAppearance()` and
+  `watchPortalAppearance()` in `portal_linux.*`, used by `uicolormanager_linux.cpp` (`appearance_linux.h`).
+* First read: when the first colour is asked for (an application builds its window before `run()`), on a connection of
+  its own, from any thread, waiting at most 500 ms. `startPlatform()` then follows changes on the run loop (the portals'
+  shared bus connection: `SettingChanged`, plus a second `ReadAll`, so a portal that was too slow is still heard).
+* A change, in Windows' order: `ThemeData::reloadForCurrentMode()` (mode only), `notifyThemeChanged()`, then
+  `Application::onThemeChanged` (mode) or `onColorizationColorChanged` (accent). `setDarkModeOverride()` still wins.
+* The accent is `HighlightBackground` as it is, with black or white text by its luminosity, as on Windows. None chosen
+  (out of range), or a desktop without one (GNOME before 47): the Fluent blue, as before.
+* Title bars and borders are drawn again on every `UIColorManager::onThemeChanged` (also an application's own: before,
+  they kept the old colours until the next resize or focus change).
+* `themes1` is built on Linux now (and has File > Exit there).
+* Tests: `test_appearance_linux.cpp` (4) and 3 in `test_portal_linux.cpp` against a fake Settings portal. The test
+  binary sets `DBUS_SESSION_BUS_ADDRESS` to nothing usable, so results don't depend on the desktop's theme.
+* Checked live with the real portal (1.18 + GTK backend; private bus, own `XDG_CONFIG_HOME`, `XDG_CURRENT_DESKTOP=GNOME`):
+  dialogs1 starts dark on WSLg and follows `gsettings ... color-scheme` both ways; in nested GNOME 46 the portal
+  itself took about 17 s to start, and the window went dark, title bar included, when it answered
+  (`docs/screenshots/wayland-dialogs1-dark-gnome.png`). WSLg's normal session has no Settings portal: light.
+  Not checked against a real desktop: the accent (needs GNOME 47 or KDE).
+* Left: the desktop's double-click time, text scaling factor and caret blink time (TODO(linuxport) in
+  `controls_wayland.cpp`, `fontmanager_linux.cpp`, `text_linux.cpp`).
+
+### Phase 2a, step 10 (hotkeys) (2026-12-17): not yet committed
+
+* Hotkeys have been dispatched since Phase 1 (`WaylandWindow::keyDown`), but with the stub `uiinputmanager`, where every
+  window stands alone. New `src/linux/wayland/uiinputmanager_wayland.cpp`: a popup or tool window belongs to its
+  owner, so an Action scoped to a window also runs for keys in the windows it owns, as on Windows.
+* Also there: `hidePointer()`/`showPointer()` (no cursor over the app's windows; the one wanted meanwhile comes back
+  after) and `pointerScreenPosition()` (while the pointer is over one of ours). `setPointerScreenPosition()` is false:
+  Wayland has no way to move the pointer (pointer-warp-v1 is too new).
+* Top-row digits that need Shift (French, Czech) are the digit's virtual key, as on Windows, so Ctrl+1 works there; the
+  key used to be `vkAmpersand` on French and undefined on Czech. What is typed doesn't change.
+* Tests: `test_hotkeys.cpp` now runs on Linux too (its window tests need a compositor and skip without; the pointer
+  tests stay Windows-only), `test_uiinputmanager_linux.cpp` (3), one more in `test_xkbkeyboard_linux.cpp`, two in
+  `test_command1_gui.py` (Ctrl+C/Ctrl+V; no hotkeys in a menu).
+* Not checked: hiding the pointer by eye (no example uses it on Linux).
+
+Steps 10 and 11 together: `newui_tests` 913 pass (GCC, Clang), 838 headless; the pre-generated build is clean; the four
+GUI suites pass on WSLg. For Windows and the Mac the only shared library file changed is a comment
+(`src/uiinputmanager_platform.h`); Windows also builds `test_hotkeys.cpp` and `themes1.cpp` (syntax-checked from WSL), the
+Mac `themes1.cpp`.
+
+### Phase 2a, step 9 (primary selection) (2026-12-16): committed (63437e6, b00a4c2)
 
 * New in `ClipboardManager` (shared header): `hasPrimarySelection()`, `setPrimaryText()`, `getPrimaryText()`, the X11/
   Wayland primary selection (text selected anywhere, pasted with a middle click; separate from the clipboard).

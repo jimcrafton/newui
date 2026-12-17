@@ -1,8 +1,12 @@
 #pragma once
-// The XDG desktop portals (docs/linux-wayland-port-plan.md 7.14), over D-Bus with sd-bus: for now the file chooser
+// The XDG desktop portals (docs/linux-wayland-port-plan.md 7.10, 7.14), over D-Bus with sd-bus: the file chooser
 // (org.freedesktop.portal.FileChooser), which shows the desktop's own Open/Save dialog in another process (GNOME's,
-// KDE's, or GTK's) and answers with the files chosen. Built without sd-bus (NEWUI_HAS_SDBUS 0), every request reports
-// "no portal". Internal: not installed with the public headers.
+// KDE's, or GTK's) and answers with the files chosen; and the desktop's light/dark choice and accent colour
+// (org.freedesktop.portal.Settings). Built without sd-bus (NEWUI_HAS_SDBUS 0), every request reports "no portal".
+// Internal: not installed with the public headers.
+#include <cstdint>
+#include <functional>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -34,6 +38,24 @@ namespace newui {
         // dialogs_wayland.cpp). A quit request ends the wait (the portal's dialog is closed) as Cancelled.
         PortalOutcome runPortalFileChooser(const PortalFileRequest& request, NativeWindowHandle owner,
                                            std::vector<std::string>& paths);
+
+        // The desktop's look, as the settings portal reports it (its org.freedesktop.appearance namespace). What isn't
+        // set wasn't reported: this desktop doesn't have it, or (from watchPortalAppearance()) it didn't change.
+        struct PortalAppearance {
+            struct Rgb {
+                double r = 0, g = 0, b = 0;   // 0 to 1; anything outside means the user has no accent colour
+            };
+            std::optional<std::uint32_t> colorScheme;   // 0 no preference, 1 dark, 2 light
+            std::optional<Rgb> accent;
+        };
+
+        // Asks the portal and waits at most timeoutMs for it, on a connection of its own: from any thread, with or
+        // without a run loop. False if nothing answered in time.
+        bool readPortalAppearance(PortalAppearance& out, int timeoutMs);
+
+        // Calls reported on the calling thread's run loop with what the portal says now (once it answers) and with each
+        // change from then on. False without a session bus.
+        bool watchPortalAppearance(std::function<void(const PortalAppearance&)> reported);
 
         // The pieces, for the tests.
 

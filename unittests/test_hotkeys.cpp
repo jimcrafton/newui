@@ -5,7 +5,9 @@
 #include "newui/rootview.h"
 #include "newui/toolframe.h"
 #include "newui/uiinputmanager.h"
+#ifdef _WIN32
 #include "newui/win32/nativehandles.h"
+#endif
 
 #include <gtest/gtest.h>
 
@@ -88,7 +90,13 @@ namespace {
             asking.disconnect();
             first = owner.make<newui::Frame>();
             second = owner.make<newui::Frame>();
+#ifndef _WIN32
+            if (!first->initialize()) {
+                GTEST_SKIP() << "no window system to make windows on";
+            }
+#else
             ASSERT_TRUE(first->initialize());
+#endif
             ASSERT_TRUE(second->initialize());
         }
 
@@ -275,6 +283,7 @@ TEST_F(HotkeyWindowsTest, aKeySequenceStartedInOneWindowIsNotCompletedInAnother)
     EXPECT_EQ(performed, std::vector<int>{0}) << "within one window it still completes";
 }
 
+#ifdef _WIN32   // Linux: test_uiinputmanager_linux.cpp
 namespace {
 
     // Windows' display count for the pointer on this thread, read without changing it.
@@ -317,3 +326,4 @@ TEST(UIInputManagerPointer, thePointerIsPutWhereItIsAskedToGoInScreenPixels) {
     EXPECT_FLOAT_EQ(target.y, now.y);
     EXPECT_TRUE(input.setPointerScreenPosition(before));
 }
+#endif

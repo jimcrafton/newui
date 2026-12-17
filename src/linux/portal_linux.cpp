@@ -6,6 +6,9 @@
 // a token we choose, so nothing is missed), call the method (its reply names the request object, which may differ on
 // old portals: then we subscribe there instead), wait for Response(u response, a{sv} results). response: 0 chosen,
 // 1 cancelled, 2 ended some other way.
+//
+// The settings portal (the desktop's light/dark choice and accent colour) is plain calls and signals: ReadAll, and
+// SettingChanged for each change.
 #include "portal_linux.h"
 #include "displaysource.h"
 
@@ -119,13 +122,13 @@ namespace newui {
             public:
                 // Null if there is no session bus.
                 static PortalBus* get() {
-                    static PortalBus* instance = [] {
+                    static PortalBus* instance = nullptr;
+                    if (instance == nullptr) {
                         sd_bus* bus = nullptr;
-                        if (sd_bus_open_user(&bus) < 0) {
-                            return static_cast<PortalBus*>(nullptr);
+                        if (sd_bus_open_user(&bus) >= 0) {
+                            instance = new PortalBus(bus);
                         }
-                        return new PortalBus(bus);
-                    }();
+                    }
                     return instance;
                 }
 
@@ -367,7 +370,142 @@ namespace newui {
             return paths.empty() ? PortalOutcome::Cancelled : PortalOutcome::Chosen;
         }
 
+        namespace {
+
+            constexpr const char* kSettingsInterface = "org.freedesktop.portal.Settings";
+            constexpr const char* kAppearance = "org.freedesktop.appearance";
+
+            // One setting of the appearance namespace, from the variant m is at (which is read past, whatever it is).
+            void readSetting(sd_bus_message* m, const char* key, PortalAppearance& out) {
+                const char* contents = nullptr;
+                char type = 0;
+                if (sd_bus_message_peek_type(m, &type, &contents) <= 0 || type != SD_BUS_TYPE_VARIANT || contents == nullptr) {
+                    return;
+                }
+                if (std::strcmp(key, "color-scheme") == 0 && std::strcmp(contents, "u") == 0) {
+                    std::uint32_t scheme = 0;
+                    if (sd_bus_message_read(m, "v", "u", &scheme) > 0) {
+                        out.colorScheme = scheme;
+                    }
+                } else if (std::strcmp(key, "accent-color") == 0 && std::strcmp(contents, "(ddd)") == 0) {
+                    PortalAppearance::Rgb accent;
+                    if (sd_bus_message_read(m, "v", "(ddd)", &accent.r, &accent.g, &accent.b) > 0) {
+                        out.accent = accent;
+                    }
+                } else {
+                    sd_bus_message_skip(m, "v");
+                }
+            }
+
+            // ReadAll's answer: a{sa{sv}}, settings by namespace.
+            PortalAppearance readSettings(sd_bus_message* m) {
+                PortalAppearance result;
+                if (sd_bus_message_enter_container(m, SD_BUS_TYPE_ARRAY, "{sa{sv}}") <= 0) {
+                    return result;
+                }
+                while (sd_bus_message_enter_container(m, SD_BUS_TYPE_DICT_ENTRY, "sa{sv}") > 0) {
+                    const char* space = nullptr;
+                    sd_bus_message_read(m, "s", &space);
+                    if (space != nullptr && std::strcmp(space, kAppearance) == 0 &&
+                        sd_bus_message_enter_container(m, SD_BUS_TYPE_ARRAY, "{sv}") > 0) {
+                        while (sd_bus_message_enter_container(m, SD_BUS_TYPE_DICT_ENTRY, "sv") > 0) {
+                            const char* key = nullptr;
+                            if (sd_bus_message_read(m, "s", &key) > 0) {
+                                readSetting(m, key, result);
+                            }
+                            sd_bus_message_exit_container(m);
+                        }
+                        sd_bus_message_exit_container(m);
+                    } else {
+                        sd_bus_message_skip(m, "a{sv}");
+                    }
+                    sd_bus_message_exit_container(m);
+                }
+                sd_bus_message_exit_container(m);
+                return result;
+            }
+
+            // The ReadAll call for the appearance settings; null if it can't be made.
+            sd_bus_message* settingsCall(sd_bus* bus) {
+                sd_bus_message* m = nullptr;
+                if (sd_bus_message_new_method_call(bus, &m, kPortalService, kPortalPath, kSettingsInterface, "ReadAll") < 0) {
+                    return nullptr;
+                }
+                if (sd_bus_message_append(m, "as", 1, kAppearance) < 0) {
+                    sd_bus_message_unref(m);
+                    return nullptr;
+                }
+                return m;
+            }
+
+            // What watchPortalAppearance() was given; kept for the life of the process, as the bus is.
+            struct AppearanceWatch {
+                std::function<void(const PortalAppearance&)> reported;
+
+                static int onSettings(sd_bus_message* m, void* data, sd_bus_error*) {
+                    if (!sd_bus_message_is_method_error(m, nullptr)) {
+                        static_cast<AppearanceWatch*>(data)->reported(readSettings(m));
+                    }
+                    return 0;
+                }
+
+                static int onChanged(sd_bus_message* m, void* data, sd_bus_error*) {
+                    const char* space = nullptr;
+                    const char* key = nullptr;
+                    if (sd_bus_message_read(m, "ss", &space, &key) > 0 && std::strcmp(space, kAppearance) == 0) {
+                        PortalAppearance change;
+                        readSetting(m, key, change);
+                        static_cast<AppearanceWatch*>(data)->reported(change);
+                    }
+                    return 0;
+                }
+            };
+
+        }
+
+        bool readPortalAppearance(PortalAppearance& out, int timeoutMs) {
+            sd_bus* bus = nullptr;
+            if (sd_bus_open_user(&bus) < 0) {
+                return false;
+            }
+            bool answered = false;
+            if (sd_bus_message* m = settingsCall(bus)) {
+                sd_bus_message* reply = nullptr;
+                if (sd_bus_call(bus, m, std::uint64_t(timeoutMs) * 1000u, nullptr, &reply) >= 0) {
+                    out = readSettings(reply);
+                    answered = true;
+                }
+                sd_bus_message_unref(reply);
+                sd_bus_message_unref(m);
+            }
+            sd_bus_close_unref(bus);
+            return answered;
+        }
+
+        bool watchPortalAppearance(std::function<void(const PortalAppearance&)> reported) {
+            PortalBus* bus = PortalBus::get();
+            if (bus == nullptr) {
+                return false;
+            }
+            auto* watch = new AppearanceWatch{ std::move(reported) };
+            // The signal first, so a change while ReadAll is being answered isn't missed.
+            if (sd_bus_match_signal(bus->bus(), nullptr, kPortalService, kPortalPath, kSettingsInterface, "SettingChanged",
+                                    &AppearanceWatch::onChanged, watch) < 0) {
+                delete watch;
+                return false;
+            }
+            if (sd_bus_message* m = settingsCall(bus->bus())) {
+                // The call may start the portal service: allow it time.
+                sd_bus_call_async(bus->bus(), nullptr, m, &AppearanceWatch::onSettings, watch, 60u * 1000000u);
+                sd_bus_message_unref(m);
+            }
+            return true;
+        }
+
 #else
+
+        bool readPortalAppearance(PortalAppearance&, int) { return false; }
+        bool watchPortalAppearance(std::function<void(const PortalAppearance&)>) { return false; }
 
         PortalOutcome runPortalFileChooser(const PortalFileRequest&, NativeWindowHandle, std::vector<std::string>&) {
             return PortalOutcome::Unavailable;
