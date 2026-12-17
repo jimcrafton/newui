@@ -242,9 +242,11 @@ int main() {
     verticalBar->setVisible(true);
     verticalBar->setHorizontal(false);
     verticalBar->setValue(0.7f);
-    // Narrow and tall, centred: the row would otherwise stretch it across the window, wider than it is tall.
+    // Narrow and centred: the row would otherwise stretch it across the window, wider than it is tall. The weight
+    // makes it take the row's spare height, so it grows and shrinks with the window (80 is its height at the
+    // window's starting size).
     verticalBar->setDesiredSize(newui::Size(24.0f, 80.0f));
-    auto verticalBarParams = std::make_unique<newui::FlexLayoutParams>(0.0f);
+    auto verticalBarParams = std::make_unique<newui::FlexLayoutParams>(1.0f);
     verticalBarParams->setCrossAxisAlignment(newui::CrossAxisAlignment::Center);
     verticalBar->setLayoutParams(std::move(verticalBarParams));
     verticalRow->addChild(verticalBar);
