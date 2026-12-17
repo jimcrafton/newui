@@ -10,7 +10,43 @@ and what's open. Claude doesn't commit; changes stay in the working tree.
 
 ## Status
 
-### Phase 2a, step 6 (message boxes) (2026-12-16): not yet committed
+### Phase 2a, step 7 (portal file chooser) (2026-12-16): not yet committed
+
+* `showOpenFile`, `showOpenFileMulti`, `showSaveFile` and `showBrowseForFolder` on Wayland ask the desktop's own
+  chooser through `org.freedesktop.portal.FileChooser` (`src/linux/portal_linux.h/.cpp`, all Linux builds): OpenFile
+  (`multiple`; `directory` for a folder, no filters then) or SaveFile (`current_name` = defaultFileName plus
+  defaultExtension when it has none), with `modal`, `filters` (`"*.txt;*.md"` → one glob each), `current_folder`
+  (initialDirectory, a zero-terminated byte string) and the title (a default per kind when empty). The answer's
+  `uris` become paths (file: URIs, percent-decoded); a saved name without an extension gets defaultExtension, as the
+  Windows dialog does. Cancel, no portal, or no session bus: false. TODO(linuxport): a newui-drawn dialog where there
+  is no portal (Phase 2b).
+* D-Bus: sd-bus (libsystemd, linked dynamically, plan 5.2), optional at configure time (`pkg_check_modules(SDBUS ...)`;
+  `NEWUI_HAS_SDBUS` on portal_linux.cpp; without it the pickers report cancelled). One session-bus connection, opened
+  on first use and kept, joins the run loop through a new general hook: `PollWatch` / `addPollWatch()`
+  (`displaysource.h`), polled with the wake fd and the display. A request subscribes to `Response` on the predicted
+  request path first (our unique name + a `newuiN` token), then calls the method asynchronously (60 s allows for the
+  portal service starting), re-subscribing if the reply names another path (old portals).
+* Waiting: `RunLoop::runModal(nullptr, owner, done)` when the loop runs (else a plain sd-bus wait). The owner refuses
+  input meanwhile: `dialogs_wayland.cpp` disables its toplevel around the request, since `runModal()` only disables
+  for a modal window of ours (a menu's loop passes none and its popups belong to the owner: disabling there broke the
+  menus, caught by test_command1_gui). A quit while waiting closes the portal's dialog (`Request.Close`).
+* Parent: the owner's toplevel exported with xdg-foreign (`zxdg_exporter_v2`, vendored `xdg-foreign-unstable-v2.xml`;
+  `WaylandWindow::exportedHandle()`, made once per mapping), sent as `"wayland:<handle>"`. GNOME 46 offers it (seen on
+  the bus: `wayland:M2a$A...`); WSLg doesn't, so the parent is empty there.
+* Checked with the real portal on WSLg (xdg-desktop-portal 1.18 + the GTK backend), dialogs1 driving the GTK chooser
+  with Windows keystrokes: Open of a typed path → "Open: /tmp/.../pickme.txt"; Save of "saved" → ".../saved.txt";
+  Escape → cancelled for Open, Save and folder; the main window ignores clicks while the chooser is up. Not checked:
+  choosing a folder (GTK's folder mode takes Enter on a typed path as "open it"; we didn't find its Select key). The
+  keystrokes only arrive when Windows lets the script bring the GTK window to the front, so runs can time out; that is
+  the harness, not the app (dbus-monitor shows the requests and answers).
+* `unittests/test_portal_linux.cpp` (10, when sd-bus is found): URIs, filters, default extensions, request paths, and
+  whole requests against a fake FileChooser this test serves on a private `dbus-daemon` (options sent, paths back,
+  cancel, a failing call, requests in a row). Skipped without dbus-daemon. `newui_tests`: 875 pass (GCC, Clang), 821
+  headless; the four GUI suites pass on WSLg.
+* For your hand test on GNOME: dialogs1's Open, Save and Choose folder should show GNOME's chooser in front of the
+  window and modal to it (Ubuntu's GNOME uses xdg-desktop-portal-gnome).
+
+### Phase 2a, step 6 (message boxes) (2026-12-16): committed (cefb96d)
 
 * `Dialog::showMessageBox()` on Wayland is a box newui draws: `src/common/messagebox.h/.cpp` (shared C++, built on
   Linux only for now, like menupopup) fills a `Dialog` with an icon, the text and a strip of buttons, and returns the

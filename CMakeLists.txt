@@ -325,7 +325,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
 
         # Client header and marshalling code for each vendored protocol (3rdparty/wayland-protocols/README.md).
         set(newui_wayland_protocols xdg-shell viewporter fractional-scale-v1 xdg-decoration-unstable-v1 cursor-shape-v1 tablet-v2
-            xdg-dialog-v1)
+            xdg-dialog-v1 xdg-foreign-unstable-v2)
         set(newui_wayland_generated)
         if(WAYLAND_SCANNER AND NOT NEWUI_WAYLAND_PREGENERATED)
             set(newui_wayland_generated_dir "${CMAKE_CURRENT_BINARY_DIR}/wayland-protocols")
@@ -393,13 +393,25 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         "src/linux/filewatcher_linux.cpp"
         "src/linux/themedstyles_fluent.cpp"
         "src/linux/bundledfonts_linux.cpp"
-        "src/linux/displaysource.h")
+        "src/linux/displaysource.h"
+        "src/linux/portal_linux.h" "src/linux/portal_linux.cpp")
     # The UI font, compiled in (3rdparty/selawik/README.md).
     file(GLOB newui_selawik_files "${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/selawik/*.ttf")
     set_source_files_properties(src/linux/bundledfonts_linux.cpp PROPERTIES
         COMPILE_DEFINITIONS "NEWUI_SELAWIK_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/selawik\""
         OBJECT_DEPENDS "${newui_selawik_files}")
     pkg_check_modules(FONTCONFIG REQUIRED IMPORTED_TARGET fontconfig)
+    # The desktop portals (file chooser) over D-Bus with sd-bus, linked dynamically (plan 5.2). Optional: without it the
+    # file pickers report "cancelled".
+    pkg_check_modules(SDBUS QUIET IMPORTED_TARGET libsystemd)
+    if(SDBUS_FOUND)
+        target_link_libraries(newui PRIVATE PkgConfig::SDBUS)
+        set_source_files_properties(src/linux/portal_linux.cpp PROPERTIES COMPILE_DEFINITIONS NEWUI_HAS_SDBUS=1)
+        message(STATUS "newui: desktop portals through sd-bus (libsystemd ${SDBUS_VERSION})")
+    else()
+        set_source_files_properties(src/linux/portal_linux.cpp PROPERTIES COMPILE_DEFINITIONS NEWUI_HAS_SDBUS=0)
+        message(STATUS "newui: no libsystemd (sd-bus): no desktop portals; the file pickers report cancelled")
+    endif()
     target_link_libraries(newui PUBLIC Threads::Threads PRIVATE PkgConfig::FONTCONFIG)
     # svgandme's maths.h brace-initializes floats from sin()/cos(). With libc++ (the Mac) those calls pick the float
     # overloads; with libstdc++ they are the C double functions, and Clang makes the narrowing an error (GCC warns).

@@ -52,6 +52,8 @@ struct wp_cursor_shape_manager_v1;
 struct wp_cursor_shape_device_v1;
 struct xdg_wm_dialog_v1;
 struct xdg_dialog_v1;
+struct zxdg_exporter_v2;
+struct zxdg_exported_v2;
 
 namespace newui {
 
@@ -141,7 +143,8 @@ namespace newui {
             wp_fractional_scale_manager_v1* fractionalScale = nullptr;
             zxdg_decoration_manager_v1* decorationManager = nullptr;
             wp_cursor_shape_manager_v1* cursorShapeManager = nullptr;
-            xdg_wm_dialog_v1* wmDialog = nullptr;   // xdg-dialog-v1: dialogs and modality (GNOME 46 and later, KDE)
+            xdg_wm_dialog_v1* wmDialog = nullptr;   // xdg-dialog-v1: dialogs and modality (GNOME 47 and later, KDE)
+            zxdg_exporter_v2* exporter = nullptr;   // xdg-foreign-unstable-v2: handles for other programs (portals)
 
             // The serial of the latest pointer press: moving, resizing and the window menu need a recent one.
             std::uint32_t lastPressSerial = 0;
@@ -331,6 +334,11 @@ namespace newui {
             void disable();
             void enable();
             bool isEnabled() const { return disabled_ == 0; }
+
+            // A handle another program can make its window a child of (xdg-foreign), as a portal's parent_window
+            // "wayland:<handle>"; empty where the compositor has no exporter or the window isn't shown. Made once per
+            // mapping, on a toplevel (a popup's is its toplevel's).
+            std::string exportedHandle();
 
             Frame* frame() const { return frame_; }
             wl_surface* surface() const { return surface_; }
@@ -542,6 +550,9 @@ namespace newui {
             bool modal_ = false;                // setModal()
             int disabled_ = 0;                  // disable() calls not yet matched by enable()
             xdg_dialog_v1* dialog_ = nullptr;
+            zxdg_exported_v2* exported_ = nullptr;
+            std::string exportedHandle_;
+            struct ExportEvents;
             void updateDialog();                // the xdg_dialog_v1 made and told whether it is modal
 
             // A popup's placement, logical units relative to its parent's geometry: what was asked for and where the

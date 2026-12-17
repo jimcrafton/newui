@@ -24,6 +24,7 @@
 #include "viewporter-client-protocol.h"
 #include "fractional-scale-v1-client-protocol.h"
 #include "xdg-dialog-v1-client-protocol.h"
+#include "xdg-foreign-unstable-v2-client-protocol.h"
 
 #include <linux/input-event-codes.h>
 #include <sys/mman.h>
@@ -446,6 +447,11 @@ namespace newui {
                 xdg_dialog_v1_destroy(dialog_);
                 dialog_ = nullptr;
             }
+            if (exported_ != nullptr) {
+                zxdg_exported_v2_destroy(exported_);
+                exported_ = nullptr;
+            }
+            exportedHandle_.clear();
             if (toplevel_ != nullptr) {
                 xdg_toplevel_destroy(toplevel_);
                 toplevel_ = nullptr;
@@ -590,6 +596,35 @@ namespace newui {
             } else {
                 xdg_dialog_v1_unset_modal(dialog_);
             }
+        }
+
+        struct WaylandWindow::ExportEvents {
+            static void handle(void* data, zxdg_exported_v2*, const char* handle) {
+                static_cast<WaylandWindow*>(data)->exportedHandle_ = handle != nullptr ? handle : "";
+            }
+            static const zxdg_exported_v2_listener* listener() {
+                static const zxdg_exported_v2_listener l = { &handle };
+                return &l;
+            }
+        };
+
+        std::string WaylandWindow::exportedHandle() {
+            WaylandWindow* window = toplevel();
+            WaylandConnection* connection = WaylandConnection::existing();
+            if (connection == nullptr || connection->exporter == nullptr || window->surface_ == nullptr || window->popupRole_) {
+                return std::string();
+            }
+            if (window->exported_ == nullptr) {
+                window->exported_ = zxdg_exporter_v2_export_toplevel(connection->exporter, window->surface_);
+                zxdg_exported_v2_add_listener(window->exported_, ExportEvents::listener(), window);
+                // The handle comes back as an event: wait for it.
+                for (int tries = 0; window->exportedHandle_.empty() && tries < 4; ++tries) {
+                    if (wl_display_roundtrip(connection->display) < 0) {
+                        break;
+                    }
+                }
+            }
+            return window->exportedHandle_;
         }
 
         void WaylandWindow::disable() {

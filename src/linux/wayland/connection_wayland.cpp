@@ -9,6 +9,7 @@
 #include "xdg-decoration-unstable-v1-client-protocol.h"
 #include "cursor-shape-v1-client-protocol.h"
 #include "xdg-dialog-v1-client-protocol.h"
+#include "xdg-foreign-unstable-v2-client-protocol.h"
 
 #include <wayland-cursor.h>
 #include <linux/input-event-codes.h>
@@ -431,6 +432,8 @@ namespace newui {
                 fractionalScale = static_cast<wp_fractional_scale_manager_v1*>(bind(&wp_fractional_scale_manager_v1_interface, 1));
             } else if (std::strcmp(interface, wp_cursor_shape_manager_v1_interface.name) == 0) {
                 cursorShapeManager = static_cast<wp_cursor_shape_manager_v1*>(bind(&wp_cursor_shape_manager_v1_interface, 1));
+            } else if (std::strcmp(interface, zxdg_exporter_v2_interface.name) == 0) {
+                exporter = static_cast<zxdg_exporter_v2*>(bind(&zxdg_exporter_v2_interface, 1));
             } else if (std::strcmp(interface, xdg_wm_dialog_v1_interface.name) == 0) {
                 wmDialog = static_cast<xdg_wm_dialog_v1*>(bind(&xdg_wm_dialog_v1_interface, 1));
             } else if (std::strcmp(interface, zxdg_decoration_manager_v1_interface.name) == 0) {
@@ -570,6 +573,7 @@ namespace newui {
         void WaylandConnection::beginModal(NativeWindowHandle modalHandle, NativeWindowHandle ownerHandle) {
             Modal modal;
             modal.window = windowOf(modalHandle);
+            // Without a modal window of ours (a menu's loop: its popups belong to owner) owner stays as it is.
             WaylandWindow* owner = windowOf(ownerHandle);
             if (owner != nullptr && modal.window != nullptr) {
                 owner = owner->toplevel();

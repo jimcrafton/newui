@@ -8,13 +8,14 @@
 // The compositor places toplevels (plan 7.11): DialogPosition and the dialog's bounds' position are not used; GNOME
 // centres a dialog on its parent. Closing takes down only the window; the views stay until the Dialog is freed.
 //
-// The message box is one newui draws (common/messagebox.h). TODO(linuxport): the portal file chooser is the next step of
-// Phase 2a; until then the pickers report "cancelled", as on headless Linux.
+// The message box is one newui draws (common/messagebox.h); the file pickers are the desktop's own, through the portal
+// (portal_linux.h).
 #include "wayland.h"
 #include "newui/application.h"
 #include "newui/dialogs.h"
 #include "../../dialogs_platform.h"
 #include "../../common/messagebox.h"
+#include "../portal_linux.h"
 
 namespace newui {
 
@@ -36,13 +37,74 @@ namespace newui {
         return detail::messageBoxResult(buttons, dialog.showModal(owner));
     }
 
-    bool Dialog::showOpenFile(NativeWindowHandle, const FileDialogOptions&, std::string&) { return false; }
+    namespace {
 
-    bool Dialog::showOpenFileMulti(NativeWindowHandle, const FileDialogOptions&, std::vector<std::string>&) { return false; }
+        // The desktop's file chooser through the portal (portal_linux.h), belonging to owner's window where the
+        // compositor can say so (xdg-foreign). False when cancelled, or with no portal to ask (TODO(linuxport): a
+        // file dialog newui draws, Phase 2b).
+        bool chooseFiles(detail::PortalFileRequest::Kind kind, bool multiple, NativeWindowHandle owner,
+                         const FileDialogOptions& options, std::vector<std::string>& paths) {
+            detail::PortalFileRequest request;
+            request.kind = kind;
+            request.multiple = multiple;
+            request.options = options;
+            detail::WaylandWindow* window = detail::windowOf(owner);
+            if (window != nullptr) {
+                window = window->toplevel();
+                const std::string handle = window->exportedHandle();
+                if (!handle.empty()) {
+                    request.parentWindow = "wayland:" + handle;
+                }
+                // The chooser is another program's window: owner refuses input until it answers, as under our own
+                // modal dialogs (runModal() only does that for a window of ours).
+                window->disable();
+            }
+            std::vector<std::string> chosen;
+            const detail::PortalOutcome outcome = detail::runPortalFileChooser(request, owner, chosen);
+            // Still there: it refused its close button meanwhile, and the app was waiting here.
+            if (window != nullptr) {
+                window->enable();
+            }
+            if (outcome != detail::PortalOutcome::Chosen) {
+                return false;
+            }
+            paths = std::move(chosen);
+            return true;
+        }
 
-    bool Dialog::showSaveFile(NativeWindowHandle, const FileDialogOptions&, std::string&) { return false; }
+    }
 
-    bool Dialog::showBrowseForFolder(NativeWindowHandle, const FileDialogOptions&, std::string&) { return false; }
+    bool Dialog::showOpenFile(NativeWindowHandle owner, const FileDialogOptions& options, std::string& outPath) {
+        std::vector<std::string> paths;
+        if (!chooseFiles(detail::PortalFileRequest::Kind::Open, false, owner, options, paths)) {
+            return false;
+        }
+        outPath = paths.front();
+        return true;
+    }
+
+    bool Dialog::showOpenFileMulti(NativeWindowHandle owner, const FileDialogOptions& options, std::vector<std::string>& outPaths) {
+        return chooseFiles(detail::PortalFileRequest::Kind::Open, true, owner, options, outPaths);
+    }
+
+    // The extension is added as the Windows dialog adds it: when the name typed has none.
+    bool Dialog::showSaveFile(NativeWindowHandle owner, const FileDialogOptions& options, std::string& outPath) {
+        std::vector<std::string> paths;
+        if (!chooseFiles(detail::PortalFileRequest::Kind::Save, false, owner, options, paths)) {
+            return false;
+        }
+        outPath = detail::withDefaultExtension(paths.front(), options.defaultExtension);
+        return true;
+    }
+
+    bool Dialog::showBrowseForFolder(NativeWindowHandle owner, const FileDialogOptions& options, std::string& outPath) {
+        std::vector<std::string> paths;
+        if (!chooseFiles(detail::PortalFileRequest::Kind::Folder, false, owner, options, paths)) {
+            return false;
+        }
+        outPath = paths.front();
+        return true;
+    }
 
     bool Dialog::initialize() {
         if (detail::WaylandConnection::get() == nullptr) {

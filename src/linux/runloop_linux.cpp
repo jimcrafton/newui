@@ -7,7 +7,7 @@
 // idle work is pending the wait is only a short slice.
 // The loop on the thread that connected to the display also waits on the display's fd (displaysource.h: the Wayland
 // backend's prepare_read / flush / poll / read_events or cancel_read / dispatch_pending).
-// TODO(linuxport): the D-Bus fd once there is a portal connection (Phase 2a).
+// Other fds join the same poll() as PollWatches (displaysource.h): the portals' D-Bus connection (portal_linux.cpp).
 #include "newui/runloop.h"
 #include "displaysource.h"
 
@@ -62,6 +62,9 @@ namespace newui {
         detail::DisplaySource* displaySource = nullptr;
         size_t displayThread = 0;
 
+        // Each thread's poll watches (displaysource.h).
+        thread_local std::vector<detail::PollWatch*> pollWatches;
+
     }
 
     namespace detail {
@@ -69,6 +72,16 @@ namespace newui {
         void setDisplaySource(DisplaySource* source) {
             displaySource = source;
             displayThread = source != nullptr ? static_cast<size_t>(::gettid()) : 0;
+        }
+
+        void addPollWatch(PollWatch* watch) {
+            if (std::find(pollWatches.begin(), pollWatches.end(), watch) == pollWatches.end()) {
+                pollWatches.push_back(watch);
+            }
+        }
+
+        void removePollWatch(PollWatch* watch) {
+            pollWatches.erase(std::remove(pollWatches.begin(), pollWatches.end(), watch), pollWatches.end());
         }
 
     }
@@ -126,8 +139,8 @@ namespace newui {
                 timeout = timeout < 0 ? timerTimeout : std::min(timeout, timerTimeout);
             }
 
-            pollfd fds[2] = { { p.wakeFd, POLLIN, 0 }, { -1, 0, 0 } };
-            nfds_t count = 1;
+            // fds[0]: the wake fd; fds[1]: the display (or unused); then one per poll watch.
+            std::vector<pollfd> fds = { { p.wakeFd, POLLIN, 0 }, { -1, 0, 0 } };
             detail::DisplaySource* display = displaySource != nullptr && displayThread == static_cast<size_t>(::gettid())
                 ? displaySource : nullptr;
             if (display != nullptr) {
@@ -135,15 +148,31 @@ namespace newui {
                 const int fd = display->prepare(wantWrite);
                 if (fd >= 0) {
                     fds[1] = { fd, short(POLLIN | (wantWrite ? POLLOUT : 0)), 0 };
-                    count = 2;
                 } else {
                     display = nullptr;
                 }
             }
-            const int ready = ::poll(fds, count, timeout);
+            const std::vector<detail::PollWatch*> watches = pollWatches;
+            for (detail::PollWatch* watch : watches) {
+                short events = 0;
+                int watchTimeout = -1;
+                const int fd = watch->prepare(events, watchTimeout);
+                fds.push_back({ fd, events, 0 });
+                if (watchTimeout >= 0) {
+                    timeout = timeout < 0 ? watchTimeout : std::min(timeout, watchTimeout);
+                }
+            }
+            // poll() ignores negative fds, so an unused display slot is harmless.
+            const int ready = ::poll(fds.data(), nfds_t(fds.size()), timeout);
             if (display != nullptr) {
                 // Events first: input and configures that arrived with the tasks are older than what the tasks do.
                 display->finish(ready > 0 && (fds[1].revents & (POLLIN | POLLERR | POLLHUP)) != 0);
+            }
+            for (std::size_t i = 0; i < watches.size(); ++i) {
+                // One may have gone (removed by an earlier one's work).
+                if (std::find(pollWatches.begin(), pollWatches.end(), watches[i]) != pollWatches.end()) {
+                    watches[i]->ready(ready > 0 ? fds[2 + i].revents : 0);
+                }
             }
             if (ready > 0 && (fds[0].revents & POLLIN) != 0) {
                 std::uint64_t count = 0;

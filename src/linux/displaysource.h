@@ -33,6 +33,23 @@ namespace newui {
         // Installs source for the loop on the calling thread (null removes it). One source at a time.
         void setDisplaySource(DisplaySource* source);
 
+        // Another fd the loop on one thread waits on (a D-Bus connection: portal_linux.cpp). Any number of them.
+        class PollWatch {
+        public:
+            virtual ~PollWatch() = default;
+
+            // Before each poll(): the fd to wait on (-1: none this time) and for what (POLLIN, POLLOUT), and how long the
+            // loop may sleep at most for this watch's sake (milliseconds, -1: no limit; 0: there is work already).
+            virtual int prepare(short& events, int& timeoutMs) = 0;
+
+            // After poll(), whether or not the fd was ready (revents 0): does what is due.
+            virtual void ready(short revents) = 0;
+        };
+
+        // Add or remove a watch for the loop on the calling thread.
+        void addPollWatch(PollWatch* watch);
+        void removePollWatch(PollWatch* watch);
+
     }
 
 }
