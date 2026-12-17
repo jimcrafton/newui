@@ -324,7 +324,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         option(NEWUI_WAYLAND_PREGENERATED "Use the committed Wayland protocol code instead of running wayland-scanner" OFF)
 
         # Client header and marshalling code for each vendored protocol (3rdparty/wayland-protocols/README.md).
-        set(newui_wayland_protocols xdg-shell viewporter fractional-scale-v1 xdg-decoration-unstable-v1 cursor-shape-v1 tablet-v2)
+        set(newui_wayland_protocols xdg-shell viewporter fractional-scale-v1 xdg-decoration-unstable-v1 cursor-shape-v1 tablet-v2
+            xdg-dialog-v1)
         set(newui_wayland_generated)
         if(WAYLAND_SCANNER AND NOT NEWUI_WAYLAND_PREGENERATED)
             set(newui_wayland_generated_dir "${CMAKE_CURRENT_BINARY_DIR}/wayland-protocols")
@@ -363,7 +364,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
             "src/linux/wayland/menus_wayland.cpp"
             "src/common/menupopup.h"
             "src/common/menupopup.cpp"
-            "src/common/dialogs_stub.cpp"
+            "src/linux/wayland/dialogs_wayland.cpp"
             "src/common/clipboardmgr_inprocess.cpp"
             "src/linux/wayland/cursor_wayland.cpp"
             "src/common/uiinputmanager_stub.cpp"
@@ -537,12 +538,12 @@ endif()
 
 # The examples that run on Linux (Wayland) so far: plan section 8, Phase 1, and Phase 2a as it goes.
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NEWUI_WAYLAND)
-    foreach(example example1 layout1 animation1 controls1 mvc1 popuptool1 command1)
+    foreach(example example1 layout1 animation1 controls1 mvc1 popuptool1 command1 dialogs1)
         add_executable(${example} examples/${example}.cpp)
         target_link_libraries(${example} PRIVATE newui)
     endforeach()
     # GUI automation (automation.md): `mvc1 --automation <name>` serves it to the test driver (examples/tests/gui).
-    foreach(example mvc1 popuptool1 command1)
+    foreach(example mvc1 popuptool1 command1 dialogs1)
         target_link_libraries(${example} PRIVATE newui_automation)
         target_compile_definitions(${example} PRIVATE NEWUI_EXAMPLE_AUTOMATION)
     endforeach()

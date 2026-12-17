@@ -216,12 +216,19 @@ namespace newui {
         }
     }
 
-    // Without windows there is only the nested pump. TODO(linuxport): Phase 2a makes the owner window refuse input.
-    bool RunLoop::runModal(NativeWindowHandle, NativeWindowHandle, std::function<bool()> isDone) {
+    // A nested pump. On the display's thread the display shows the modal window and makes the owner refuse input for
+    // the duration (Wayland: WaylandConnection::beginModal()); without one there is only the pump.
+    bool RunLoop::runModal(NativeWindowHandle modalHandle, NativeWindowHandle ownerHandle, std::function<bool()> isDone) {
         checkCalledFromLoopThread("runModal");
         LinuxPlatform& p = state(platform_);
 
         onModalStart(*this);
+
+        detail::DisplaySource* display =
+            displaySource != nullptr && displayThread == static_cast<size_t>(::gettid()) ? displaySource : nullptr;
+        if (display != nullptr) {
+            display->beginModal(modalHandle, ownerHandle);
+        }
 
         bool quitSeen = false;
         while (!isDone()) {
@@ -233,6 +240,11 @@ namespace newui {
                 quitSeen = true;
                 break;
             }
+        }
+
+        // Read again: the connection may have gone meanwhile.
+        if (display != nullptr && display == displaySource) {
+            display->endModal();
         }
 
         onModalEnd(*this);

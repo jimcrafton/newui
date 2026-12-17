@@ -545,11 +545,15 @@ namespace newui {
 
         // The window an injected press went to (a ToolFrame that activates), else the window with the keyboard, else the
         // newest toplevel; there, a popup that takes the keyboard (a PopupTool), which the compositor would have given
-        // it, had the popup been opened by real input.
+        // it, had the popup been opened by real input. Never a window a modal dialog has disabled: the dialog instead,
+        // as it has the keyboard on Windows.
         WaylandWindow* WaylandConnection::injectedKeyWindow() const {
             WaylandWindow* window = injectedKeyFocus_ != nullptr ? injectedKeyFocus_
                                   : keyboardFocus_ != nullptr    ? keyboardFocus_
                                                                  : WaylandWindow::injectionTarget();
+            if (window != nullptr && !window->toplevel()->isEnabled() && modalWindow() != nullptr) {
+                window = modalWindow();
+            }
             return window != nullptr ? window->toplevel()->injectedKeyTarget() : nullptr;
         }
 

@@ -9,6 +9,9 @@
 #include "newui/layout.h"
 #include "newui/rootview.h"
 #include "newui/uicolormanager.h"
+#ifdef NEWUI_EXAMPLE_AUTOMATION
+#include "newui/automation.h"
+#endif
 
 #include <cstdio>
 #include <functional>
@@ -19,8 +22,10 @@ extern void registerReflectionData();
 
 namespace {
 
-    void addButton(newui::View& parent, const char* caption, std::function<void()> action) {
+    // name: what a GUI test finds it by (examples/tests/gui/test_dialogs1_gui.py).
+    void addButton(newui::View& parent, const char* name, const char* caption, std::function<void()> action) {
         auto* button = new newui::Button();
+        button->setName(name);
         button->setVisible(true);
         button->setText(caption);
         button->setDesiredSize(newui::Size(0.0f, 28.0f));
@@ -49,6 +54,7 @@ namespace {
         dialog.setPosition(position);
 
         newui::RootView& root = dialog.rootView();
+        root.setName("dialogRoot");
         root.style().setBackgroundColor(newui::UIColorManager::colorFor(newui::UIColorRole::WindowBackground));
         auto layout = std::make_unique<newui::FlexLayout>(newui::Orientation::Vertical);
         layout->setSpacing(10.0f);
@@ -57,18 +63,22 @@ namespace {
 
         auto* label = new newui::Label();
         label->setVisible(true);
+        label->setName("dialogLabel");
         label->setText("Escape or the buttons close this.");
         label->setDesiredSize(newui::Size(0.0f, 24.0f));
         root.addChild(label);
-        addButton(root, "OK", [&dialog]() { dialog.close(newui::DialogResult::Ok); });
-        addButton(root, "Cancel", [&dialog]() { dialog.close(newui::DialogResult::Cancel); });
+        addButton(root, "dialogOk", "OK", [&dialog]() { dialog.close(newui::DialogResult::Ok); });
+        addButton(root, "dialogCancel", "Cancel", [&dialog]() { dialog.close(newui::DialogResult::Cancel); });
+#ifdef NEWUI_EXAMPLE_AUTOMATION
+        newui::Automation::expose(root);   // forgotten again when the dialog is freed
+#endif
 
         return dialog.showModal(&owner);
     }
 
 }
 
-int main() {
+int main(int argc, char** argv) {
     registerReflectionData();
 
     newui::Frame frame;
@@ -80,6 +90,7 @@ int main() {
     frame.setBounds(newui::Rect(100.0f, 100.0f, 560.0f, 420.0f));
 
     newui::RootView& root = frame.rootView();
+    root.setName("mainRoot");
     root.style().setBackgroundColor(newui::UIColorManager::colorFor(newui::UIColorRole::WindowBackground));
     auto layout = std::make_unique<newui::FlexLayout>(newui::Orientation::Vertical);
     layout->setSpacing(10.0f);
@@ -88,6 +99,7 @@ int main() {
 
     auto* status = new newui::Label();
     status->setVisible(true);
+    status->setName("status");
     status->setText("(nothing yet)");
     status->setDesiredSize(newui::Size(0.0f, 24.0f));
 
@@ -100,15 +112,15 @@ int main() {
     files.title = "Pick a text file";
     files.filters = { { "Text files", "*.txt;*.md" } };
 
-    addButton(root, "Message box", [&frame, report]() {
+    addButton(root, "messageBoxButton", "Message box", [&frame, report]() {
         report(std::string("Message box: ") + name(newui::Dialog::showMessageBox(frame.frameHandle(), "Save the changes?",
             "Untitled", newui::MessageBoxButtons::YesNoCancel, newui::MessageBoxIcon::Question)));
     });
-    addButton(root, "Open...", [&frame, report, files]() {
+    addButton(root, "openButton", "Open...", [&frame, report, files]() {
         std::string path;
         report(newui::Dialog::showOpenFile(frame.frameHandle(), files, path) ? "Open: " + path : "Open: cancelled");
     });
-    addButton(root, "Save...", [&frame, report, files]() {
+    addButton(root, "saveButton", "Save...", [&frame, report, files]() {
         newui::FileDialogOptions options = files;
         options.title = "Save the file";
         options.defaultFileName = "untitled";
@@ -116,21 +128,36 @@ int main() {
         std::string path;
         report(newui::Dialog::showSaveFile(frame.frameHandle(), options, path) ? "Save: " + path : "Save: cancelled");
     });
-    addButton(root, "Choose folder...", [&frame, report]() {
+    addButton(root, "folderButton", "Choose folder...", [&frame, report]() {
         newui::FileDialogOptions options;
         options.title = "Choose a folder";
         std::string path;
         report(newui::Dialog::showBrowseForFolder(frame.frameHandle(), options, path) ? "Folder: " + path : "Folder: cancelled");
     });
-    addButton(root, "Custom dialog", [&frame, report]() {
+    addButton(root, "dialogButton", "Custom dialog", [&frame, report]() {
         report(std::string("Dialog: ") + name(askInDialog(frame, newui::DialogPosition::CenterOnRootView)));
     });
-    addButton(root, "Custom dialog at the mouse", [&frame, report]() {
+    addButton(root, "dialogAtMouseButton", "Custom dialog at the mouse", [&frame, report]() {
         report(std::string("Dialog: ") + name(askInDialog(frame, newui::DialogPosition::CenterOnMouse)));
     });
     root.addChild(status);
 
+#ifdef NEWUI_EXAMPLE_AUTOMATION
+    // `dialogs1 --automation <name>` serves the window to a GUI test driver (automation.md; examples/tests/gui).
+    for (int i = 1; i + 1 < argc; ++i) {
+        if (std::string(argv[i]) == "--automation") {
+            newui::Automation::expose(root);
+            newui::Automation::start(argv[i + 1], app.runLoop());
+        }
+    }
+#else
+    (void)argc;
+    (void)argv;
+#endif
     app.run();
+#ifdef NEWUI_EXAMPLE_AUTOMATION
+    newui::Automation::stop();
+#endif
 
     return 0;
 }

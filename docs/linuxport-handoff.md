@@ -10,7 +10,41 @@ and what's open. Claude doesn't commit; changes stay in the working tree.
 
 ## Status
 
-### Phase 2a, step 4 (ToolFrame) (2026-12-15): not yet committed
+### Phase 2a, step 5 (dialogs and modality) (2026-12-16): not yet committed
+
+* `Dialog` on Wayland (`src/linux/wayland/dialogs_wayland.cpp`, replacing dialogs_stub in the Wayland list): a toplevel
+  of its own (`WaylandWindow::setDialog()`), fixed in size (min = max size, no resize band) with only a close button,
+  and marked as a dialog with `xdg_wm_dialog_v1.get_xdg_dialog` where the compositor offers it. `showModal(owner)`
+  makes it with `xdg_toplevel.set_parent` on the owner's toplevel and leaves it unmapped; `RunLoop::runModal()` puts
+  it up. `show()` (or `showModal()` without an owner) maps it at once, unowned. Closing takes down only the window:
+  `onDestroyed`, then `RootView::releaseWindow()`; the views stay readable until the Dialog is freed, and closing a
+  dialog never ends the app (`WaylandWindow::destroy()` skips `Frame::destroy()` and `quitsWith` for it).
+* Modality: `runModal()` (runloop_linux.cpp) calls the display source's new `beginModal()`/`endModal()`
+  (`displaysource.h`, no-ops by default, so headless Linux keeps the bare pump). `WaylandConnection::beginModal()`
+  disables the owner's toplevel (`WaylandWindow::disable()`, counted for nested dialogs: ends a press in progress and
+  the hover, as `ReleaseCapture()` does), marks the dialog modal (`xdg_dialog_v1.set_modal`, sent before the first
+  commit) and maps it. While disabled, a window and its popups take no presses, moves, wheel or keys, and the
+  compositor's close (`xdg_toplevel.close`) is ignored; the app can still close it. `endModal()` re-enables it.
+* In a modal dialog, Escape asks it to close unless a view takes it (`UIInputManager::routeDialogKeyDown`), and every
+  close of a modal dialog (button, Escape, `Dialog::close()`) goes through `RunLoop::onModalEnding` first (vetoable),
+  as on Windows. No hotkeys while a modal dialog runs (Windows' modal loop doesn't look for them).
+* Injected keys never go to a disabled window: the modal dialog gets them (`injectedKeyWindow()`), and automation's
+  `isInFront` now follows that window.
+* Not used on Wayland: `DialogPosition` and the dialog's position (plan 7.11). GNOME centres a dialog on its parent
+  (screenshot: `docs/screenshots/wayland-dialogs1-modal-gnome.png`); for automation a dialog has a virtual place to the
+  right of its owner, as a ToolFrame does.
+* `xdg-dialog-v1.xml` vendored (wayland-protocols 1.45 staging) with its generated code. Neither test compositor has
+  it: WSLg's Weston and GNOME 46 lack `xdg_wm_dialog_v1` (GNOME 47 and KDE 6 have it), so `set_modal` is untested;
+  the owner's disabling is ours and works everywhere.
+* `dialogs1` (shared example) builds on Linux now, with `--automation` and named views (`dialogButton`, `status`,
+  `dialogRoot`, `dialogOk`, `dialogCancel`, ...); its dialog's root is exposed while open. New
+  `test_dialogs1_gui.py`: 9 tests (OK/Cancel/Escape/close button results, the owner ignoring clicks and its close
+  button while the dialog is up, reopening). All four GUI suites pass on WSLg and in nested GNOME 46.
+* Still stubs (next steps): `showMessageBox` returns Cancel, the file pickers return false.
+* Checked: GCC, Clang, headless and pre-generated builds; `newui_tests` 849 pass; `examples/dialogs1.cpp` syntax-checked
+  against the MSVC headers and the macOS shim, with and without `NEWUI_EXAMPLE_AUTOMATION`.
+
+### Phase 2a, step 4 (ToolFrame) (2026-12-15): committed (43ffcf3)
 
 * `ToolFrame` on Wayland (`src/linux/wayland/toolframe_wayland.cpp`, replacing toolframe_stub in the Wayland list): a
   toplevel of its own with `xdg_toplevel.set_parent` on its owner's window. Made hidden (`WaylandWindow::prepare()`),
@@ -34,7 +68,7 @@ and what's open. Claude doesn't commit; changes stay in the working tree.
 * Seen in passing (shared, not changed): two clicks on a `Button` within the double-click time count once; the test
   waits 0.6 s between toggles.
 
-### Clean quit with windows open; GNOME 46 popup crash (2026-12-15): not yet committed
+### Clean quit with windows open; GNOME 46 popup crash (2026-12-15): committed (1d6319a)
 
 * `RunLoop::quit()` with a frame's window still open (command1's File > Exit off Windows) aborted: `~Frame` throws
   "root view not destroyed". Wayland's `stopPlatform()` now destroys the toplevels still open

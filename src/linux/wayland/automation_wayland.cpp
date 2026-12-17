@@ -29,16 +29,16 @@ std::string automationSocketPath(const std::string& name) {
     return (folder / (name + ".sock")).string();
 }
 
-// The window with the keyboard; with none of ours, the window injected input goes to.
+// The window injected keys go to: the one with the keyboard (a modal dialog rather than the window it disabled); with
+// none of ours, the window injected input goes to.
 bool isInFront(const RootView& root) {
     WaylandWindow* window = windowOf(root.windowHandle());
     if (window == nullptr) {
         return false;
     }
     WaylandConnection* connection = WaylandConnection::existing();
-    WaylandWindow* focus = connection != nullptr ? connection->keyboardWindow() : nullptr;
-    WaylandWindow* front = focus != nullptr ? focus->toplevel() : WaylandWindow::injectionTarget();
-    return window->toplevel() == front;
+    WaylandWindow* keys = connection != nullptr ? connection->injectedKeyWindow() : WaylandWindow::injectionTarget();
+    return keys != nullptr && window->toplevel() == keys->toplevel();
 }
 
 double inputScale(const RootView&) {

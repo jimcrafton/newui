@@ -23,6 +23,11 @@ namespace newui {
             // After the loop's tasks and timers ran: sends what they asked for now, rather than at the next prepare(),
             // so idle work that follows (an answer to a GUI test driver, say) never runs ahead of it.
             virtual void flush() = 0;
+
+            // RunLoop::runModal() starting and ending on this source's thread (calls nest): the display puts modal up
+            // over owner and stops owner taking input, then undoes it. Either handle may be null.
+            virtual void beginModal(void* modal, void* owner) { (void)modal; (void)owner; }
+            virtual void endModal() {}
         };
 
         // Installs source for the loop on the calling thread (null removes it). One source at a time.

@@ -8,6 +8,7 @@
 #include "fractional-scale-v1-client-protocol.h"
 #include "xdg-decoration-unstable-v1-client-protocol.h"
 #include "cursor-shape-v1-client-protocol.h"
+#include "xdg-dialog-v1-client-protocol.h"
 
 #include <wayland-cursor.h>
 #include <linux/input-event-codes.h>
@@ -430,6 +431,8 @@ namespace newui {
                 fractionalScale = static_cast<wp_fractional_scale_manager_v1*>(bind(&wp_fractional_scale_manager_v1_interface, 1));
             } else if (std::strcmp(interface, wp_cursor_shape_manager_v1_interface.name) == 0) {
                 cursorShapeManager = static_cast<wp_cursor_shape_manager_v1*>(bind(&wp_cursor_shape_manager_v1_interface, 1));
+            } else if (std::strcmp(interface, xdg_wm_dialog_v1_interface.name) == 0) {
+                wmDialog = static_cast<xdg_wm_dialog_v1*>(bind(&xdg_wm_dialog_v1_interface, 1));
             } else if (std::strcmp(interface, zxdg_decoration_manager_v1_interface.name) == 0) {
                 decorationManager = static_cast<zxdg_decoration_manager_v1*>(bind(&zxdg_decoration_manager_v1_interface, 1));
             }
@@ -553,6 +556,54 @@ namespace newui {
             if (pending_.enterWindow == window) {
                 pending_.enterWindow = nullptr;
             }
+            for (Modal& modal : modals_) {
+                if (modal.window == window) {
+                    modal.window = nullptr;
+                }
+                if (modal.disabled == window) {
+                    modal.disabled = nullptr;
+                }
+            }
+        }
+
+        // As Windows' runModal(): the owner's top-level window disabled, then the dialog shown.
+        void WaylandConnection::beginModal(NativeWindowHandle modalHandle, NativeWindowHandle ownerHandle) {
+            Modal modal;
+            modal.window = windowOf(modalHandle);
+            WaylandWindow* owner = windowOf(ownerHandle);
+            if (owner != nullptr && modal.window != nullptr) {
+                owner = owner->toplevel();
+                if (owner != modal.window && !owner->isPopup()) {
+                    owner->disable();
+                    modal.disabled = owner;
+                }
+            }
+            modals_.push_back(modal);
+            if (WaylandWindow* window = modal.window) {
+                window->setModal(true);
+                if (!window->isShown() && window->showToplevel()) {
+                    // Sizes the frame and its view from the first configure, and shows the first frame.
+                    window->start();
+                }
+            }
+        }
+
+        void WaylandConnection::endModal() {
+            if (modals_.empty()) {
+                return;
+            }
+            const Modal modal = modals_.back();
+            modals_.pop_back();
+            if (modal.window != nullptr) {
+                modal.window->setModal(false);   // still open: the app is quitting
+            }
+            if (modal.disabled != nullptr) {
+                modal.disabled->enable();
+            }
+        }
+
+        WaylandWindow* WaylandConnection::modalWindow() const {
+            return !modals_.empty() ? modals_.back().window : nullptr;
         }
 
         void WaylandConnection::setPointerCursor(const Cursor& cursor) {

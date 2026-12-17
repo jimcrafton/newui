@@ -16,12 +16,14 @@
 #include "newui/keyboard_constants.h"
 #include "newui/runloop.h"
 #include "newui/uicolormanager.h"
+#include "newui/uiinputmanager.h"
 #include "../../controls_platform.h"
 
 #include "xdg-shell-client-protocol.h"
 #include "xdg-decoration-unstable-v1-client-protocol.h"
 #include "viewporter-client-protocol.h"
 #include "fractional-scale-v1-client-protocol.h"
+#include "xdg-dialog-v1-client-protocol.h"
 
 #include <linux/input-event-codes.h>
 #include <sys/mman.h>
@@ -156,7 +158,12 @@ namespace newui {
             }
 
             static void toplevelClose(void* data, xdg_toplevel*) {
-                static_cast<WaylandWindow*>(data)->requestClose();
+                // A window under a modal dialog doesn't close at the user's request (nor by its close button, which
+                // takes no clicks then); the app can still close it.
+                auto* window = static_cast<WaylandWindow*>(data);
+                if (window->toplevel()->isEnabled()) {
+                    window->requestClose();
+                }
             }
 
             static void popupConfigure(void* data, xdg_popup*, std::int32_t x, std::int32_t y, std::int32_t width,
@@ -435,6 +442,10 @@ namespace newui {
                 wp_viewport_destroy(viewport_);
                 viewport_ = nullptr;
             }
+            if (dialog_ != nullptr) {
+                xdg_dialog_v1_destroy(dialog_);
+                dialog_ = nullptr;
+            }
             if (toplevel_ != nullptr) {
                 xdg_toplevel_destroy(toplevel_);
                 toplevel_ = nullptr;
@@ -531,7 +542,15 @@ namespace newui {
             if (owner_ != nullptr && owner_->toplevel_ != nullptr) {
                 xdg_toplevel_set_parent(toplevel_, owner_->toplevel_);
             }
-            xdg_toplevel_set_min_size(toplevel_, minWidth(), minHeight());
+            if (isDialog_) {
+                // Fixed, as a Windows dialog frame and the Mac's panel are: the user doesn't resize it.
+                xdg_toplevel_set_min_size(toplevel_, width_, height_);
+                xdg_toplevel_set_max_size(toplevel_, width_, height_);
+            } else {
+                xdg_toplevel_set_min_size(toplevel_, minWidth(), minHeight());
+            }
+            // Before the first commit, so the compositor maps it as a (modal) dialog from the start.
+            updateDialog();
 
             if (connection->decorationManager != nullptr) {
                 decoration_ = zxdg_decoration_manager_v1_get_toplevel_decoration(connection->decorationManager, toplevel_);
@@ -547,6 +566,61 @@ namespace newui {
                 }
             }
             return configured_;
+        }
+
+        void WaylandWindow::setModal(bool modal) {
+            modal_ = modal;
+            updateDialog();
+        }
+
+        void WaylandWindow::updateDialog() {
+            WaylandConnection* connection = WaylandConnection::existing();
+            if (!isDialog_ || toplevel_ == nullptr || connection == nullptr || connection->wmDialog == nullptr) {
+                return;
+            }
+            if (dialog_ == nullptr) {
+                dialog_ = xdg_wm_dialog_v1_get_xdg_dialog(connection->wmDialog, toplevel_);
+            }
+            if (modal_) {
+                xdg_dialog_v1_set_modal(dialog_);
+            } else {
+                xdg_dialog_v1_unset_modal(dialog_);
+            }
+        }
+
+        void WaylandWindow::disable() {
+            if (disabled_++ != 0) {
+                return;
+            }
+            // A press in progress ends here (its release goes nowhere), and the view hears the pointer leave.
+            RootView* root = view_ != nullptr ? view_->owner : nullptr;
+            if (grab_ == Grab::Client && root != nullptr) {
+                WaylandAccess::clearCapture(*root);
+            }
+            if (hover_ == Area::Client && root != nullptr) {
+                WaylandAccess::mouseLeft(*root, clientPoint(pointerX_, pointerY_), buttonsDown_, keys());
+            }
+            const bool buttonShown = hover_ == Area::Minimize || hover_ == Area::Maximize || hover_ == Area::Close ||
+                                     pressed_ != Area::None;
+            hover_ = Area::None;
+            pressed_ = Area::None;
+            grab_ = Grab::None;
+            buttonsDown_ = 0;
+            if (buttonShown) {
+                decorationsChanged();
+            }
+        }
+
+        void WaylandWindow::enable() {
+            if (disabled_ == 0 || --disabled_ != 0) {
+                return;
+            }
+            // The pointer may be over it already: the view hears it come in.
+            WaylandConnection* connection = WaylandConnection::existing();
+            if (connection != nullptr && connection->pointerWindow() == this) {
+                std::uint32_t edges = 0;
+                setHover(hitTest(pointerX_, pointerY_, edges), pointerX_, pointerY_);
+            }
         }
 
         // Screen rectangles to logical units in the parent's geometry.
@@ -1033,8 +1107,8 @@ namespace newui {
         // which repaints), then commits a buffer of the new size straight away.
         void WaylandWindow::applyConfigure() {
             // A window that belongs to another (a ToolFrame) is only closed, as a Windows tool window and a Mac utility
-            // panel are: no minimize or maximize buttons, nor a double-click on the title bar.
-            if (owner_ != nullptr) {
+            // panel are: no minimize or maximize buttons, nor a double-click on the title bar. So is a dialog.
+            if (owner_ != nullptr || isDialog_) {
                 pendingCanMaximize_ = pendingCanMinimize_ = false;
             }
             const bool decorChanged = pendingMaximized_ != maximized_ || pendingFullscreen_ != fullscreen_ ||
@@ -1407,6 +1481,9 @@ namespace newui {
                     right = right || gx >= width_ - kResizeCorner;
                 }
                 if (left || right || top || bottom) {
+                    if (isDialog_) {
+                        return Area::None;   // a dialog's size is its own (setDialog())
+                    }
                     if (top) edges |= XDG_TOPLEVEL_RESIZE_EDGE_TOP;
                     if (bottom) edges |= XDG_TOPLEVEL_RESIZE_EDGE_BOTTOM;
                     if (left) edges |= XDG_TOPLEVEL_RESIZE_EDGE_LEFT;
@@ -1488,6 +1565,14 @@ namespace newui {
         void WaylandWindow::pointerMotion(double x, double y, std::uint32_t) {
             pointerX_ = x;
             pointerY_ = y;
+            if (!toplevel()->isEnabled()) {
+                // A modal dialog is up: nothing here reacts to the pointer (the resize band still shows its cursor).
+                std::uint32_t edges = 0;
+                if (hitTest(x, y, edges) != Area::Resize) {
+                    WaylandConnection::get()->setNamedCursor(arrowCursor());
+                }
+                return;
+            }
             RootView* root = view_ != nullptr ? view_->owner : nullptr;
             if (grab_ == Grab::Client) {
                 // Implicit grab: the view keeps getting the moves, wherever the pointer is.
@@ -1512,6 +1597,9 @@ namespace newui {
             }
             RootView* root = view_ != nullptr ? view_->owner : nullptr;
 
+            if (pressed && !toplevel()->isEnabled()) {
+                return;   // a modal dialog is up (Windows beeps)
+            }
             if (pressed) {
                 const bool first = buttonsDown_ == 0;
                 buttonsDown_ |= mask;
@@ -1623,7 +1711,7 @@ namespace newui {
         }
 
         void WaylandWindow::pointerScroll(const Point& amount, bool precise) {
-            if (hover_ != Area::Client && grab_ != Grab::Client) {
+            if (!toplevel()->isEnabled() || (hover_ != Area::Client && grab_ != Grab::Client)) {
                 return;
             }
             if (view_ == nullptr || view_->owner == nullptr) {
@@ -1654,14 +1742,24 @@ namespace newui {
         }
 
         void WaylandWindow::keyDown(std::uint32_t vk, std::uint32_t keys, const std::string& text, bool) {
-            if (view_ == nullptr || view_->owner == nullptr) {
+            if (view_ == nullptr || view_->owner == nullptr || !toplevel()->isEnabled()) {
                 return;
             }
             WaylandView* view = view_;
+            // Escape asks a modal dialog to close, as runModal() makes it on Windows, unless one of its views uses the
+            // key (a focused control, or a Cancel button).
+            if (vk == vkEscape && modal_ && !popupRole_) {
+                if (!UIInputManager::instance().routeDialogKeyDown(*view->owner, keys, 0, 1, vkEscape)) {
+                    requestClose();
+                }
+                return;
+            }
             // A registered Action's hotkey is taken before the view, its controls or the menu bar see the key, as on
-            // Windows and the Mac; not in a menu (its own loop on Windows takes the keys). TODO(linuxport): not while
-            // something modal is up (Phase 2a).
-            if (!(popupRole_ && !isBare()) && RunLoop::current().dispatchHotkey(view->owner, vk, keys)) {
+            // Windows and the Mac; not in a menu (its own loop on Windows takes the keys), nor while a modal dialog is
+            // up (Windows' modal loop doesn't look for them).
+            WaylandConnection* connection = WaylandConnection::existing();
+            const bool modalUp = connection != nullptr && connection->inModal();
+            if (!(popupRole_ && !isBare()) && !modalUp && RunLoop::current().dispatchHotkey(view->owner, vk, keys)) {
                 return;
             }
             const std::u16string typed = utf16(text);
@@ -1686,7 +1784,7 @@ namespace newui {
         }
 
         void WaylandWindow::keyUp(std::uint32_t vk, std::uint32_t keys) {
-            if (view_ != nullptr && view_->owner != nullptr) {
+            if (view_ != nullptr && view_->owner != nullptr && toplevel()->isEnabled()) {
                 WaylandAccess::keyEvent(*view_->owner, keKeyUp, keys, 0, 1, vk);
             }
         }
@@ -1725,6 +1823,15 @@ namespace newui {
                 }
                 Frame& frame = *frame_;
                 bool canClose = true;
+                // A modal dialog's close (its button, Escape, Dialog::close()) can be vetoed by the loop's
+                // onModalEnding first, as runModal() does with WM_CLOSE on Windows.
+                if (modal_) {
+                    RunLoop& loop = RunLoop::current();
+                    loop.onModalEnding(loop, canClose);
+                    if (!canClose) {
+                        return;
+                    }
+                }
                 {
                     FrameDispatchScope dispatching(&frame);
                     frame.onClosing(frame, canClose);
@@ -1750,6 +1857,17 @@ namespace newui {
                 return;
             }
             Frame& frame = *frame_;
+            if (isDialog_) {
+                // Only the window: the views stay, readable, until the Dialog is freed (as Windows' Dialog keeps them
+                // on WM_DESTROY), and closing a dialog never ends the application.
+                frame.onDestroyed(frame);
+                if (RootView* root = WaylandAccess::rootView(frame)) {
+                    root->releaseWindow();
+                }
+                WaylandAccess::setFrameHandle(frame, nullptr);
+                delete this;
+                return;
+            }
             WaylandAccess::setWindowGoing(frame);
             {
                 FrameDispatchScope dispatching(&frame);

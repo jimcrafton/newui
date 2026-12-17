@@ -1,6 +1,6 @@
-// Dialog's native half on iOS and headless Linux (macOS: src/macos/dialogs_macos.mm). Every native dialog reports
-// "cancelled" and a Dialog frame can't be created; the portable parts (result, closed state, onClosed, close() before
-// show) are src/dialogs.cpp.
+// Dialog's native half on iOS and headless Linux (macOS: src/macos/dialogs_macos.mm; Wayland:
+// src/linux/wayland/dialogs_wayland.cpp). Every native dialog reports "cancelled" and a Dialog frame can't be created;
+// the portable parts (result, closed state, onClosed, close() before show) are src/dialogs.cpp.
 #include "newui/dialogs.h"
 #include "../dialogs_platform.h"
 

@@ -50,6 +50,8 @@ struct wl_cursor_theme;
 struct wl_cursor;
 struct wp_cursor_shape_manager_v1;
 struct wp_cursor_shape_device_v1;
+struct xdg_wm_dialog_v1;
+struct xdg_dialog_v1;
 
 namespace newui {
 
@@ -114,6 +116,14 @@ namespace newui {
             void finish(bool readable) override;
             void flush() override;
 
+            // RunLoop::runModal() (plan 7.14): the modal window (a Dialog's) is marked modal and shown if it isn't yet,
+            // and the toplevel of its owner refuses input until endModal(), as EnableWindow(FALSE) does on Windows.
+            void beginModal(NativeWindowHandle modal, NativeWindowHandle owner) override;
+            void endModal() override;
+            // The innermost modal window showModal() is running, if it is still there.
+            WaylandWindow* modalWindow() const;
+            bool inModal() const { return !modals_.empty(); }
+
             // Waits for the compositor to have handled every request so far (and dispatches the events that come back).
             void roundtrip();
 
@@ -131,6 +141,7 @@ namespace newui {
             wp_fractional_scale_manager_v1* fractionalScale = nullptr;
             zxdg_decoration_manager_v1* decorationManager = nullptr;
             wp_cursor_shape_manager_v1* cursorShapeManager = nullptr;
+            xdg_wm_dialog_v1* wmDialog = nullptr;   // xdg-dialog-v1: dialogs and modality (GNOME 46 and later, KDE)
 
             // The serial of the latest pointer press: moving, resizing and the window menu need a recent one.
             std::uint32_t lastPressSerial = 0;
@@ -148,6 +159,7 @@ namespace newui {
             void injectKey(std::uint32_t vk, bool pressed);
             void injectText(const std::string& text);
             WaylandWindow* keyboardWindow() const { return keyboardFocus_; }
+            WaylandWindow* pointerWindow() const { return pointerFocus_; }
             WaylandWindow* injectedKeyWindow() const;
 
             // Shows cursor while the pointer is over a window's client area (views call it as the pointer moves): a
@@ -193,6 +205,13 @@ namespace newui {
             WaylandConnection() = default;
             bool connect();
             void dispatchPointerFrame();
+
+            // runModal() calls in progress, innermost last. Either window is null once it has gone.
+            struct Modal {
+                WaylandWindow* window = nullptr;
+                WaylandWindow* disabled = nullptr;
+            };
+            std::vector<Modal> modals_;
 
             // Pointer state, gathered over one wl_pointer.frame.
             struct PendingPointer {
@@ -295,6 +314,20 @@ namespace newui {
             void setMinimumSize(const Size& size);
             // Set: the window's close button calls this instead of closing it (a ToolFrame hides).
             std::function<void()> onCloseRequested;
+
+            // A Dialog's window (before it is shown): marked as a dialog to the compositor (xdg_dialog_v1, where there
+            // is one), fixed in size, with only a close button; closing it takes down only the window: the views stay,
+            // readable, until the Dialog is freed, and the application doesn't end with it.
+            void setDialog() { isDialog_ = true; }
+            // Modal while showModal() runs (xdg_dialog_v1.set_modal): the compositor keeps it above its owner and the
+            // owner from being used, and Escape asks it to close (vetoable through RunLoop::onModalEnding).
+            void setModal(bool modal);
+            bool isModal() const { return modal_; }
+            // A toplevel's (and its popups') input refused while a modal dialog runs over it; counted, as nested modal
+            // dialogs can disable the same window. Disabling ends a press in progress, as ReleaseCapture() does.
+            void disable();
+            void enable();
+            bool isEnabled() const { return disabled_ == 0; }
 
             Frame* frame() const { return frame_; }
             wl_surface* surface() const { return surface_; }
@@ -502,6 +535,11 @@ namespace newui {
             bool inConfigure_ = false;
             bool needsCommit_ = false;
             bool closing_ = false;              // a requestClose() is queued
+            bool isDialog_ = false;             // setDialog()
+            bool modal_ = false;                // setModal()
+            int disabled_ = 0;                  // disable() calls not yet matched by enable()
+            xdg_dialog_v1* dialog_ = nullptr;
+            void updateDialog();                // the xdg_dialog_v1 made and told whether it is modal
 
             // A popup's placement, logical units relative to its parent's geometry: what was asked for and where the
             // compositor put it.
@@ -556,6 +594,7 @@ namespace newui {
 
             // Frame
             static void setFrameHandle(Frame& f, NativeWindowHandle handle) { f.frameHandle_ = handle; }
+            static RootView* rootView(Frame& f) { return f.rootView_; }
             static bool frameCreated(Frame& f) { return f.frameCreated(); }
             static void destroy(Frame& f) { f.destroy(); }
             static void sizeChange(Frame& f, const Size& size) { f.sizeChange(size); }
