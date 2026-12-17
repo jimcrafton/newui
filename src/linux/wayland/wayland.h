@@ -81,6 +81,10 @@ namespace newui {
         // The window of a frame or view handle; null for anything else.
         WaylandWindow* windowOf(NativeWindowHandle handle);
 
+        class WaylandConnection;
+        // Follows the seat's selection from connect() on (clipboard_wayland.cpp).
+        void startClipboard(WaylandConnection& connection);
+
         // newui's virtual key for a printable ASCII character, or vkUndefined (keyboard_wayland.cpp).
         std::uint32_t characterVirtualKey(std::uint32_t ch);
 
@@ -145,6 +149,7 @@ namespace newui {
             wp_cursor_shape_manager_v1* cursorShapeManager = nullptr;
             xdg_wm_dialog_v1* wmDialog = nullptr;   // xdg-dialog-v1: dialogs and modality (GNOME 47 and later, KDE)
             zxdg_exporter_v2* exporter = nullptr;   // xdg-foreign-unstable-v2: handles for other programs (portals)
+            wl_data_device_manager* dataDeviceManager = nullptr;   // the clipboard (and later drag and drop)
 
             // The serial of the latest pointer press: moving, resizing and the window menu need a recent one.
             std::uint32_t lastPressSerial = 0;

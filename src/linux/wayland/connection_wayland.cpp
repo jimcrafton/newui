@@ -397,6 +397,7 @@ namespace newui {
                 display = nullptr;
                 return false;
             }
+            startClipboard(*this);
             return true;
         }
 
@@ -432,6 +433,8 @@ namespace newui {
                 fractionalScale = static_cast<wp_fractional_scale_manager_v1*>(bind(&wp_fractional_scale_manager_v1_interface, 1));
             } else if (std::strcmp(interface, wp_cursor_shape_manager_v1_interface.name) == 0) {
                 cursorShapeManager = static_cast<wp_cursor_shape_manager_v1*>(bind(&wp_cursor_shape_manager_v1_interface, 1));
+            } else if (std::strcmp(interface, wl_data_device_manager_interface.name) == 0) {
+                dataDeviceManager = static_cast<wl_data_device_manager*>(bind(&wl_data_device_manager_interface, 3));
             } else if (std::strcmp(interface, zxdg_exporter_v2_interface.name) == 0) {
                 exporter = static_cast<zxdg_exporter_v2*>(bind(&zxdg_exporter_v2_interface, 1));
             } else if (std::strcmp(interface, xdg_wm_dialog_v1_interface.name) == 0) {

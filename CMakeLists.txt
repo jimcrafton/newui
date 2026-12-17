@@ -367,7 +367,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
             "src/common/messagebox.h"
             "src/common/messagebox.cpp"
             "src/linux/wayland/dialogs_wayland.cpp"
-            "src/common/clipboardmgr_inprocess.cpp"
+            "src/linux/wayland/clipboard_wayland.h"
+            "src/linux/wayland/clipboard_wayland.cpp"
             "src/linux/wayland/cursor_wayland.cpp"
             "src/common/uiinputmanager_stub.cpp"
             "src/linux/wayland/toolframe_wayland.cpp")

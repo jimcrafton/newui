@@ -10,7 +10,39 @@ and what's open. Claude doesn't commit; changes stay in the working tree.
 
 ## Status
 
-### Phase 2a, step 7 (portal file chooser) (2026-12-16): not yet committed
+### Phase 2a, step 8 (clipboard) (2026-12-16): not yet committed
+
+* `ClipboardManager` on Wayland is `src/linux/wayland/clipboard_wayland.cpp` (it replaces the in-process one there;
+  headless Linux and iOS keep `clipboardmgr_inprocess.cpp`). Same contract as Windows and the Mac: a new set replaces
+  everything (delayed renderers too), "text/plain" is null-terminated UTF-16 at the API.
+* Copy: what the app sets is kept, and offered through a `wl_data_source` + `wl_data_device.set_selection` with the
+  latest input serial. Data is produced when another program asks (`send`), so delayed renderers run only then. Paste:
+  while the selection is ours (our offers carry a private `application/x-newui-selection-<pid>` marker; ours from our
+  set until the compositor announces one without it), reads come from what was kept: no round trip, and copy/paste
+  inside the app works even when the compositor refuses the selection (injected test input has no serial). Otherwise
+  `wl_data_offer.receive` into a pipe, read with a 2 s timeout.
+* Wire types: text as `text/plain;charset=utf-8`, `UTF8_STRING`, `text/plain`, `STRING`, `TEXT` (UTF-8); a file list as
+  `text/uri-list` and `x-special/gnome-copied-files` (carries cut/copy, so `DropEffect::Move` survives to GNOME Files);
+  an image as `image/png` plus `image/bmp` made on request (Windows programs through WSLg take that one); other mime
+  types as themselves. Reading an image takes PNG, else any `image/*` Blend2D decodes.
+* `wl_data_device_manager` is bound (v3) and the device made at connect, so the selection is followed from the start.
+  Drag-and-drop offers are only freed for now (TODO(linuxport), Phase 2b).
+* `NEWUI_CLIPBOARD=private` keeps the clipboard inside the app; `unittests/test_clipboard_linux.cpp` sets it for the whole
+  binary, so running the tests leaves your clipboard alone (checked: a marker on the Windows clipboard survived a full
+  run). 9 tests: the contract (text, custom types, mime sets, file lists with effect, images, delayed renderers) and
+  the wire formats (file URIs, uri-lists, GNOME's list, the offered types). `newui_tests`: 884 pass (GCC, Clang), 821
+  headless; the four GUI suites pass on WSLg.
+* Checked live on WSLg with a scratch app and real keystrokes (Windows' clipboard is bridged to the Wayland selection):
+  Windows text (with é and 中) pastes with Ctrl+V; Ctrl+C reaches Windows; a delayed renderer's text reaches Windows,
+  made only when Windows asked; an image reaches Windows as a bitmap; text set by Windows later is read from its offer.
+  With a GTK 3 program: it reads our text, custom type, image (8x4) and file list (uris, and GNOME's `cut` list); text
+  it copies pastes into the app. Not checkable on WSLg: files to Windows (the bridge takes no file lists).
+* Not in this step: the primary selection (middle-click paste, plan 7.15). It needs the text controls to set it from
+  their selection and paste on a middle click (shared code); next step.
+* For your hand test on GNOME: copy/paste text between a newui text field (e.g. popuptool1's) and gedit/GNOME Text
+  Editor both ways.
+
+### Phase 2a, step 7 (portal file chooser) (2026-12-16): committed (1be1e3a)
 
 * `showOpenFile`, `showOpenFileMulti`, `showSaveFile` and `showBrowseForFolder` on Wayland ask the desktop's own
   chooser through `org.freedesktop.portal.FileChooser` (`src/linux/portal_linux.h/.cpp`, all Linux builds): OpenFile
