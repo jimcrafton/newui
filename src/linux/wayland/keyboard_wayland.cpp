@@ -7,6 +7,7 @@
 // UTF-16 unit of what it typed. A key held with Ctrl or Alt types nothing (Windows sends WM_SYSCHAR / control characters
 // there, the Mac nothing). Repeats are a key down and its text again, each with a repeat count of 1.
 #include "wayland.h"
+#include "dragndrop_wayland.h"
 #include "xkbkeyboard.h"
 #include "newui/keyboard_constants.h"
 #include "newui/runloop.h"
@@ -564,6 +565,13 @@ namespace newui {
         }
 
         void WaylandConnection::injectKey(std::uint32_t vk, bool pressed) {
+            if (dragInApp()) {
+                if (vk == vkEscape && pressed) {
+                    dragInAppCancelled();   // Escape ends a drag, as the compositor's do
+                    pointerAfterDrag();
+                }
+                return;
+            }
             WaylandWindow* window = injectedKeyWindow();
             if (const std::uint32_t bit = modifierBit(vk)) {
                 injectedKeys_ = pressed ? (injectedKeys_ | bit) : (injectedKeys_ & ~bit);

@@ -23,6 +23,7 @@
 // x-special/gnome-copied-files (which carries cut or copy); every other mime type as itself. An image is PNG
 // (image/png), as on the Mac, also offered as image/bmp (made when asked for) for Windows programs through WSLg.
 #include "clipboard_wayland.h"
+#include "dragndrop_wayland.h"
 #include "wayland.h"
 #include "../portal_linux.h"
 #include "primary-selection-unstable-v1-client-protocol.h"
@@ -121,7 +122,9 @@ namespace newui {
             wl_data_offer* offer = nullptr;        // the selection's offer (ours too, while we own it)
             std::vector<std::string> offerTypes;
             std::map<wl_data_offer*, std::vector<std::string>> announced;   // offers whose types are still arriving
-            wl_data_offer* dragOffer = nullptr;    // TODO(linuxport): drag and drop (Phase 2b); only freed for now
+            std::map<wl_data_offer*, std::uint32_t> sourceActions;   // a drag's (wl_data_offer.source_actions)
+            std::map<wl_data_offer*, std::uint32_t> chosenActions;   // and what the compositor chose (.action)
+            wl_data_offer* dragOffer = nullptr;    // the drag over one of our windows (dragndrop_wayland.cpp)
             bool ours = false;                     // the selection is what the app set last
         };
 
@@ -293,8 +296,10 @@ namespace newui {
                     selection().announced[offer].push_back(type);
                 }
             }
-            static void sourceActions(void*, wl_data_offer*, std::uint32_t) {}
-            static void action(void*, wl_data_offer*, std::uint32_t) {}
+            static void sourceActions(void*, wl_data_offer* offer, std::uint32_t actions) {
+                selection().sourceActions[offer] = actions;
+            }
+            static void action(void*, wl_data_offer* offer, std::uint32_t action) { selection().chosenActions[offer] = action; }
             static const wl_data_offer_listener* listener() {
                 static const wl_data_offer_listener l = { &offer, &sourceActions, &action };
                 return &l;
@@ -304,6 +309,8 @@ namespace newui {
         void forgetOffer(wl_data_offer*& offer) {
             if (offer != nullptr) {
                 selection().announced.erase(offer);
+                selection().sourceActions.erase(offer);
+                selection().chosenActions.erase(offer);
                 wl_data_offer_destroy(offer);
                 offer = nullptr;
             }
@@ -314,14 +321,29 @@ namespace newui {
                 selection().announced[offer];
                 wl_data_offer_add_listener(offer, OfferEvents::listener(), nullptr);
             }
-            static void enter(void*, wl_data_device*, std::uint32_t, wl_surface*, wl_fixed_t, wl_fixed_t, wl_data_offer* offer) {
+            // A drag came over one of our surfaces (offer: null for a drag carrying no data).
+            static void enter(void*, wl_data_device*, std::uint32_t serial, wl_surface* surface, wl_fixed_t x, wl_fixed_t y,
+                              wl_data_offer* offer) {
                 Selection& sel = selection();
-                forgetOffer(sel.dragOffer);
+                detail::dragLeft();
+                if (sel.dragOffer != offer) {
+                    forgetOffer(sel.dragOffer);
+                }
                 sel.dragOffer = offer;
+                detail::dragEntered(serial, surface, wl_fixed_to_double(x), wl_fixed_to_double(y), offer);
             }
-            static void leave(void*, wl_data_device*) { forgetOffer(selection().dragOffer); }
-            static void motion(void*, wl_data_device*, std::uint32_t, wl_fixed_t, wl_fixed_t) {}
-            static void drop(void*, wl_data_device*) {}
+            static void leave(void*, wl_data_device*) {
+                detail::dragLeft();
+                forgetOffer(selection().dragOffer);
+            }
+            static void motion(void*, wl_data_device*, std::uint32_t, wl_fixed_t x, wl_fixed_t y) {
+                detail::dragMoved(wl_fixed_to_double(x), wl_fixed_to_double(y));
+            }
+            // The offer is done with once the drop is delivered (and wl_data_offer.finish sent): a leave may follow.
+            static void drop(void*, wl_data_device*) {
+                detail::dragDropped();
+                forgetOffer(selection().dragOffer);
+            }
             // The selection changed (or we gained the keyboard): offer is its data (null: the clipboard is empty).
             static void selectionChanged(void*, wl_data_device*, wl_data_offer* offer) {
                 Selection& sel = selection();
@@ -558,6 +580,34 @@ namespace newui {
 
         // The connection is up: the seat's data device, so the selection is followed from the start. Not with
         // NEWUI_CLIPBOARD=private: the clipboard stays in the app (the tests, so running them leaves the user's alone).
+        wl_data_device* clipboardDataDevice() { return selection().device; }
+
+        std::vector<std::string> dataOfferTypes(wl_data_offer* offer) {
+            const auto& announced = selection().announced;
+            auto it = announced.find(offer);
+            return it != announced.end() ? it->second : std::vector<std::string>();
+        }
+
+        std::uint32_t dataOfferSourceActions(wl_data_offer* offer) {
+            const auto& actions = selection().sourceActions;
+            auto it = actions.find(offer);
+            // Before version 3 there are no actions: everything is a copy.
+            return it != actions.end() ? it->second : wl_proxy_get_version(reinterpret_cast<wl_proxy*>(offer)) < 3
+                ? std::uint32_t(WL_DATA_DEVICE_MANAGER_DND_ACTION_COPY) : 0u;
+        }
+
+        std::uint32_t dataOfferChosenAction(wl_data_offer* offer) {
+            const auto& actions = selection().chosenActions;
+            auto it = actions.find(offer);
+            return it != actions.end() ? it->second : 0u;
+        }
+
+        bool readDataOffer(wl_data_offer* offer, const std::string& type, std::string& out) {
+            return offer != nullptr && readPipe([&](int fd) { wl_data_offer_receive(offer, type.c_str(), fd); }, out);
+        }
+
+        void writeDataAll(int fd, const std::string& data) { writeAll(fd, data); }
+
         void startClipboard(WaylandConnection& connection) {
             if (environmentVariable("NEWUI_CLIPBOARD") == "private") {
                 return;

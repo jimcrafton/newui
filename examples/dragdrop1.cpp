@@ -23,6 +23,9 @@
 // On the Mac the same boxes use NSDraggingSession: Finder stands in for Explorer (the virtual file is a file promise),
 // TextEdit for Notepad.
 //
+// On Linux (Wayland) GNOME Files stands in for Explorer and GNOME Text Editor for Notepad. Wayland has no file promises:
+// the virtual file is written to a temporary folder when the drag starts and dragged as a file.
+//
 // Things worth trying:
 // - Drag the Drag Source box's text into Notepad (or the Windows search
 //   box, a browser's address bar, etc.) - watch the shell's own
@@ -78,12 +81,20 @@
 #include "newui/view.h"
 #include "newui/viewstyle.h"
 #include "newui/utils.h"
+#ifdef NEWUI_EXAMPLE_AUTOMATION
+#include "newui/automation.h"
+#endif
 
 #include <cstdio>
 #include <iostream>
 #include <memory>
 #include <string>
 #include <vector>
+
+#ifdef NEWUI_EXAMPLE_AUTOMATION
+// The library's generated reflection (cmake/ReflectGen.cmake): a test driver reads views' properties through it.
+extern void registerReflectionData();
+#endif
 
 namespace {
 
@@ -125,7 +136,7 @@ std::vector<std::uint8_t> toUtf8Bytes(const std::u16string& text) {
 
 }  // namespace
 
-int main() {
+int main(int argc, char** argv) {
     std::cout << "newui " << newui::version() << " - drag-and-drop example\n";
     std::cout << "Press and drag from inside the \"Drag Source\" box - see the comment at\n";
     std::cout << "the top of dragdrop1.cpp for things worth trying, including dragging\n";
@@ -151,6 +162,7 @@ int main() {
     root.setLayout(std::move(rootLayout));
 
     auto* statusLabel = new newui::Label();
+    statusLabel->setName("status");
     statusLabel->setDesiredSize(newui::Size(0.0f, 40.0f));
     statusLabel->setText("Ready.");
     root.addChild(statusLabel);
@@ -169,6 +181,7 @@ int main() {
     fieldRow->addChild(fieldLabel);
 
     auto* textField = new newui::TextField();
+    textField->setName("dragText");
     textField->setLayoutParams(std::make_unique<newui::FlexLayoutParams>(1.0f));
     textField->setText(u"Hello from newui drag!");
     fieldRow->addChild(textField);
@@ -184,6 +197,7 @@ int main() {
     // events over its own bounds and this box's own DragSource gesture
     // would never be detected there.
     auto* dragSource = new newui::SubView();
+    dragSource->setName("dragSource");
     dragSource->setVisible(true);
     dragSource->setLayoutParams(std::make_unique<newui::FlexLayoutParams>(1.0f));
     dragSource->style().setBackgroundColor(newui::UIColorManager::colorFor(newui::UIColorRole::ControlBackground));
@@ -198,6 +212,7 @@ int main() {
 
     // Same "no nested Label" reasoning as dragSource above.
     auto* dragFileSource = new newui::SubView();
+    dragFileSource->setName("dragFileSource");
     dragFileSource->setVisible(true);
     dragFileSource->setLayoutParams(std::make_unique<newui::FlexLayoutParams>(1.0f));
     dragFileSource->style().setBackgroundColor(newui::UIColorManager::colorFor(newui::UIColorRole::ControlBackground));
@@ -215,6 +230,7 @@ int main() {
     // shell's accept cursor should only ever show over a View that
     // actually registered a DropTarget, not the whole window.
     auto* dropTargetBox = new newui::SubView();
+    dropTargetBox->setName("dropTarget");
     dropTargetBox->setVisible(true);
     dropTargetBox->setLayoutParams(std::make_unique<newui::FlexLayoutParams>(1.0f));
     dropTargetBox->style().setBackgroundColor(newui::UIColorManager::colorFor(newui::UIColorRole::ControlBackground));
@@ -239,6 +255,7 @@ int main() {
     droppedTextLabel->setDesiredSize(newui::Size(90.0f, 24.0f));
     droppedTextRow->addChild(droppedTextLabel);
     auto* droppedTextField = new newui::TextField();
+    droppedTextField->setName("droppedText");
     droppedTextField->setLayoutParams(std::make_unique<newui::FlexLayoutParams>(1.0f));
     droppedTextRow->addChild(droppedTextField);
 
@@ -248,6 +265,7 @@ int main() {
     droppedFilesLabel->setDesiredSize(newui::Size(90.0f, 24.0f));
     droppedFilesRow->addChild(droppedFilesLabel);
     auto* droppedFilesField = new newui::TextField();
+    droppedFilesField->setName("droppedFiles");
     droppedFilesField->setLayoutParams(std::make_unique<newui::FlexLayoutParams>(1.0f));
     droppedFilesRow->addChild(droppedFilesField);
 
@@ -348,7 +366,23 @@ int main() {
         return newui::SyncReturn::Handled;
     });
 
+#ifdef NEWUI_EXAMPLE_AUTOMATION
+    // `dragdrop1 --automation <name>` serves the window to a GUI test driver (automation.md; examples/tests/gui).
+    registerReflectionData();
+    for (int i = 1; i + 1 < argc; ++i) {
+        if (std::string(argv[i]) == "--automation") {
+            newui::Automation::expose(root);
+            newui::Automation::start(argv[i + 1], app.runLoop());
+        }
+    }
+#else
+    (void)argc;
+    (void)argv;
+#endif
     app.run();
+#ifdef NEWUI_EXAMPLE_AUTOMATION
+    newui::Automation::stop();
+#endif
 
     return 0;
 }

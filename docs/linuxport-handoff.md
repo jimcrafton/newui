@@ -10,7 +10,41 @@ and what's open. Claude doesn't commit; changes stay in the working tree.
 
 ## Status
 
-### Phase 2b, step 2 (input methods) (2026-12-17): not yet committed
+### Phase 2b, step 3 (drag and drop) (2026-12-17): not yet committed
+
+* `src/linux/wayland/dragndrop_wayland.*`. The data device stays `clipboard_wayland.cpp`'s (one per seat); it passes a
+  drag's enter/motion/leave/drop on, and now records each offer's `source_actions` and chosen `action`. It exposes the
+  device, an offer's types and actions, reading an offer and writing a pipe (`clipboard_wayland.h`).
+* Incoming: the offer's types become the shared `DropOffer` (`drop_routing.h`): `text/uri-list` is files (a file
+  manager's names-as-text are ignored, as on Windows/Mac), `image/png`/`jpeg`/`bmp` an image, the UTF-8 text types text.
+  Text is read when the drag comes in (hover handlers get it); files and images at the drop. `wl_data_offer.accept` and
+  `set_actions(copy)` only where a View would take it; `finish` after a delivered drop, else the offer is just destroyed
+  (the source sees cancelled). A modal dialog's owner takes no drops.
+* Outgoing: `startNativeDrag()` (the stub in `rootview_wayland.cpp` is gone) makes a `wl_data_source` with the text types,
+  or `text/uri-list` for files, copy only (as Windows and the Mac), and `start_drag` with the latest press's serial and
+  an icon (the text's first line or the file names, in the UI font on a rounded panel, at the window's integer scale).
+  Virtual files are written to `$TMPDIR/newui-drag-XXXXXX/` when the drag starts (no file promises on Wayland), removed
+  at exit. `done` gets `dnd_finished` (with the target's action) or `cancelled` (None). RootView's capture is cleared at
+  the start: the compositor has the pointer and the release never comes back.
+* Our drags carry `application/x-newui-drag-<pid>`; over our own windows they are read in the app (a pipe read would wait
+  for our own source).
+* Injected input has no serial, so a drag it starts runs in the app (`dragInApp*`): injected moves hover, the release
+  drops, Escape cancels, and the pointer then re-enters the window under it (`pointerAfterDrag()`).
+* `dragdrop1` now builds on Linux, with `--automation` and view names; `examples/tests/gui/test_dragdrop1_gui.py` (5).
+  `test_dragndrop_linux.cpp` (7): file names, actions, which types count as what.
+* Checked with real compositor drags in a headless GNOME Shell 46 (`~/build/linuxport-tools/dnd/run.sh EXE`: Mutter's
+  RemoteDesktop pointer, a GTK 3 program as the other side): newui to newui, newui text and a virtual file to GTK (the
+  file is real and right), GTK text and a GTK file to newui, refusals over a box without a target, over the desktop, and
+  GTK's drag over a box that takes nothing: 8/8. (The rig's reference point is the bottom-right corner: the top-left is
+  GNOME's hot corner and opens the overview.)
+* `newui_tests`: 938 pass with GCC and Clang, 849 headless; GUI suites mvc1, popuptool1, command1, dialogs1, dragdrop1 pass
+  on WSLg. `dragdrop1.cpp` syntax-checked against the MSVC headers.
+* For your hand test on GNOME: drag text to and from GNOME Text Editor, files from Files onto the drop target, the
+  virtual file into a Files folder, an image from a browser; look at the drag icon (also at 200%).
+* Left: the icon at a fractional scale uses the nearest integer one; a drag to a sandboxed (Flatpak) app gets a path it
+  may not be able to read (the document portal isn't used); `ask` and `move` aren't offered.
+
+### Phase 2b, step 2 (input methods) (2026-12-17): committed (cc3f227)
 
 * `textinput_wayland.*`: `text-input-unstable-v3` (vendored with the other protocols). The compositor runs the input
   method; newui tells it the focused `TextField`/`TextControl`, the text around the caret (at most 4000 bytes; never a
@@ -142,7 +176,7 @@ Mac `themes1.cpp`.
   an image as `image/png` plus `image/bmp` made on request (Windows programs through WSLg take that one); other mime
   types as themselves. Reading an image takes PNG, else any `image/*` Blend2D decodes.
 * `wl_data_device_manager` is bound (v3) and the device made at connect, so the selection is followed from the start.
-  Drag-and-drop offers are only freed for now (TODO(linuxport), Phase 2b).
+  Drag-and-drop offers were only freed then; Phase 2b step 3 handles them.
 * `NEWUI_CLIPBOARD=private` keeps the clipboard inside the app; `unittests/test_clipboard_linux.cpp` sets it for the whole
   binary, so running the tests leaves your clipboard alone (checked: a marker on the Windows clipboard survived a full
   run). 9 tests: the contract (text, custom types, mime sets, file lists with effect, images, delayed renderers) and

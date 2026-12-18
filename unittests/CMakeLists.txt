@@ -50,7 +50,8 @@ if(NOT WIN32)
             target_sources(newui_tests PRIVATE test_xkbkeyboard_linux.cpp test_cursor_linux.cpp
                 test_uiinputmanager_linux.cpp test_textinput_linux.cpp)
             target_sources(newui_tests PRIVATE test_automation.cpp test_automation_linux.cpp)
-            target_sources(newui_tests PRIVATE test_menus_linux.cpp test_messagebox_linux.cpp test_clipboard_linux.cpp)
+            target_sources(newui_tests PRIVATE test_menus_linux.cpp test_messagebox_linux.cpp test_clipboard_linux.cpp
+                test_dragndrop_linux.cpp)
             target_link_libraries(newui_tests PRIVATE newui_automation)
             target_include_directories(newui_tests PRIVATE "${CMAKE_SOURCE_DIR}/src/linux/wayland")
         endif()

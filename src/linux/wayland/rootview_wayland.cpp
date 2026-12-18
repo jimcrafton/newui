@@ -23,11 +23,7 @@ namespace newui {
             }
         }
 
-        // TODO(linuxport): Phase 2b (wl_data_device).
-        void startNativeDrag(NativeWindowHandle, std::vector<VirtualFile>&, const std::u16string&, bool, const Point&,
-                             std::function<void(DropEffect)> done) {
-            done(DropEffect::None);
-        }
+        // startNativeDrag(): dragndrop_wayland.cpp.
 
         void debugOutput(const char*) {}
 

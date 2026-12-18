@@ -1,6 +1,7 @@
 // The Wayland connection: globals, the seat's pointer and cursors, and the run loop's display source
 // (docs/linux-wayland-port-plan.md sections 6, 7.5). Windows are window_wayland.cpp.
 #include "wayland.h"
+#include "dragndrop_wayland.h"
 #include "textinput_wayland.h"
 #include "newui/uicolormanager.h"
 #include "newui/runloop.h"
@@ -568,6 +569,7 @@ namespace newui {
         }
 
         void WaylandConnection::forgetWindow(WaylandWindow* window) {
+            dragForgetWindow(window);
             if (textInput != nullptr) {
                 textInput->forgetWindow(window);
             }
@@ -917,6 +919,11 @@ namespace newui {
             }
             WaylandWindow* window = toplevel->windowAt(screen);
             const Point local = window->surfacePoint(screen);
+            injectedScreen_ = screen;
+            if (dragInApp()) {
+                dragInAppMoved(window, local.x, local.y);   // the drag has the pointer, as the compositor's would
+                return;
+            }
             pending_ = PendingPointer{};
             pending_.x = wl_fixed_from_double(local.x);
             pending_.y = wl_fixed_from_double(local.y);
@@ -940,6 +947,13 @@ namespace newui {
             if (pressed) {
                 lastInputInjected = true;
             }
+            if (dragInApp()) {
+                if (!pressed && button == 0) {
+                    dragInAppReleased();
+                    pointerAfterDrag();
+                }
+                return;
+            }
             if (pointerFocus_ == nullptr) {
                 // Over none of our windows: a click on another app, which ends our popups.
                 if (pressed && WaylandWindow::dismissPopupsOutside(nullptr)) {
@@ -957,6 +971,24 @@ namespace newui {
             pending_.button = button == 1 ? BTN_RIGHT : button == 2 ? BTN_MIDDLE : BTN_LEFT;
             pending_.buttonState = pressed ? WL_POINTER_BUTTON_STATE_PRESSED : WL_POINTER_BUTTON_STATE_RELEASED;
             pending_.buttonTime = injectedTime();
+            dispatchPointerFrame();
+        }
+
+        // A drag that ran in the app is over: as after the compositor's, the pointer enters the window it is over afresh
+        // (which forgets the press that started the drag).
+        void WaylandConnection::pointerAfterDrag() {
+            WaylandWindow* toplevel = WaylandWindow::injectionTarget();
+            if (toplevel == nullptr) {
+                return;
+            }
+            WaylandWindow* window = toplevel->windowAt(injectedScreen_);
+            const Point local = window->surfacePoint(injectedScreen_);
+            pending_ = PendingPointer{};
+            pending_.left = pointerFocus_ != nullptr;
+            pending_.entered = true;
+            pending_.enterWindow = window;
+            pending_.x = wl_fixed_from_double(local.x);
+            pending_.y = wl_fixed_from_double(local.y);
             dispatchPointerFrame();
         }
 

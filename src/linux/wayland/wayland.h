@@ -170,6 +170,8 @@ namespace newui {
             void injectMove(const Point& screen);
             void injectButton(int button, bool pressed);   // 0 left, 1 right, 2 middle
             void injectWheel(int notches);                 // positive: up
+            // An in-app drag (dragndrop_wayland.cpp) ended: the pointer enters the window under it afresh.
+            void pointerAfterDrag();
             void injectKey(std::uint32_t vk, bool pressed);
             void injectText(const std::string& text);
             WaylandWindow* keyboardWindow() const { return keyboardFocus_; }
@@ -249,6 +251,7 @@ namespace newui {
             };
             PendingPointer pending_;
             std::uint32_t injectedKeys_ = 0;        // modifiers held by injected keys (kmShift, kmCtrl, kmAlt)
+            Point injectedScreen_;                  // where the last injected move went
             std::uint32_t swallowedButtons_ = 0;    // presses that dismissed a popup: their releases go nowhere
             WaylandWindow* pointerFocus_ = nullptr;
             std::uint32_t enterSerial_ = 0;
@@ -405,6 +408,8 @@ namespace newui {
             WaylandWindow* windowAt(const Point& screen);
             Point surfacePoint(const Point& screen) const;
             Point screenPoint(double x, double y) const;   // the other way round
+            // A point in surface coordinates (logical) in the client area's (the view's; device pixels).
+            Point clientPoint(double x, double y) const;
             // A press at window (null: none of ours) dismisses the shown popups that aren't window or under it, as
             // Windows does: those opened by injected input have no grab for the compositor to end, and a grab lets
             // presses on the app's own windows through. Whether any was.
@@ -523,7 +528,6 @@ namespace newui {
 
             Area hitTest(double x, double y, std::uint32_t& resizeEdges) const;
             void setHover(Area area, double x, double y);
-            Point clientPoint(double x, double y) const;
             void toggleMaximized();
             // The caption buttons shown, right to left (close always; maximize and minimize if the compositor can);
             // returns how many.
