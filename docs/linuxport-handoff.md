@@ -10,7 +10,32 @@ and what's open. Claude doesn't commit; changes stay in the working tree.
 
 ## Status
 
-### Phase 2b, step 4 (newui file dialog where there is no portal) (2026-12-17): not yet committed. Phase 2b is done.
+### Phase 3, step 1 (colour emoji) (2026-12-17): not yet committed
+
+* Decided: no FreeType. HarfBuzz's paint API reads the colour glyph (COLR v0/v1 layers, gradients, groups and
+  composite modes; CBDT/sbix PNG bitmaps) and `src/linux/colorglyphs_linux.cpp` draws what it says with Blend2D: clip
+  glyphs as paths, linear/radial/sweep gradients as `BLGradient`s, PNGs through Blend2D's codec (halved first when much
+  larger than drawn), groups as layers composited with Blend2D's matching comp op (the four HSL modes fall back to
+  source-over). Blend2D clips only to rectangles: a paint fills the innermost clip path, and any outer ones are applied
+  as masks.
+* Each glyph is rendered once per face, size in device pixels and text colour into an image, kept (per thread, cleared
+  past 2048), and blitted at 1/scale onto whole device pixels, so emoji are sharp at 200% and under rotation still drawn.
+* Fonts: `loadFontFace()` (`fontmanager_linux.cpp`) loads bitmap-only colour fonts (Ubuntu's and Fedora's Noto Color
+  Emoji are CBDT, with no `glyf`) by adding an empty `glyf`/`loca` in memory, which Blend2D needs; colour fonts are no
+  longer skipped as fallbacks. `emojiFont()` is fontconfig's `emoji` family when it is a colour font.
+* Presentation (`wantsEmoji()`): a cluster is shown as an emoji when its first character is Emoji_Presentation (a
+  built-in table, near enough), or it has U+FE0F, a keycap, skin tone, tag or regional indicator; U+FE0E asks for text.
+  Such clusters come from the emoji font even where the UI font has a plain glyph (U+2764 alone stays text, U+2764
+  U+FE0F is red). ZWJ sequences, flags and keycaps are one cluster and one caret stop.
+* Checked with Google Fonts' COLRv1 Noto Color Emoji and Ubuntu's CBDT one through `FONTCONFIG_FILE` (WSL has no emoji
+  font): `TextShapingLinux.EmojiSample` images at 100% and 200% for both, and emoji typed into dragdrop1's text field.
+* Tests: `test_textshaping_linux.cpp` +4 (presentation rules; colour, and twice the pixels at 200%; a ZWJ family one
+  glyph wide; the sample image). The two that need an emoji font skip without one.
+* `newui_tests`: 951 pass with GCC and Clang, 850 headless (953/852 with an emoji font, either kind); GUI suites pass.
+  Linux-only files and the Linux source list in `CMakeLists.txt`.
+* Left: SVG-only colour fonts (none common on Linux) aren't drawn; the sweep gradient's repeat/reflect modes pad.
+
+### Phase 2b, step 4 (newui file dialog where there is no portal) (2026-12-17): committed (1489169, 9f8d0f6). Phase 2b is done.
 
 * `src/common/filedialog.*` (shared, internal, like the message box): Open (one or several files), Save and Select
   Folder, built from the library's controls: Up and an editable path (Enter goes there), places (Home, Desktop,
@@ -102,8 +127,7 @@ and what's open. Claude doesn't commit; changes stay in the working tree.
   them in visual order. So a range can have several rects in a row, and a caret before a right-to-left character stands
   at its right edge. A line's base direction is its first strong character's; every line still starts at the left.
 * Characters a font lacks come from the font fontconfig would use (`fallbackFont()` in `fontmanager_linux.cpp`), a whole
-  grapheme cluster at a time. Colour fonts are skipped: Blend2D can't draw them, so colour emoji show only where an
-  outline font has them.
+  grapheme cluster at a time. (Colour fonts were skipped here; Phase 3 step 1 draws them.)
 * Rows break where UAX 14 allows (CJK without spaces, after hyphens), a word wider than the row between clusters.
   Clicks and carets keep to whole clusters.
 * Text pieces of one colour are drawn as one, so a ligature or joined letters across them aren't cut or drawn twice.

@@ -399,8 +399,17 @@ namespace newui::text {
             }
 
             // Characters a font doesn't have come from the one the desktop would use instead, whole clusters at a time.
+            // Emoji come from the colour emoji font when there is one, even where the font has a plain glyph for them.
             for (std::size_t c = 0; c < n;) {
                 const std::size_t next = line.nextStop(c, n);
+                if (!simple && line.text[c] != u'\t' && newui::detail::wantsEmoji(line.text, c, next)) {
+                    const BLFont* emoji = newui::detail::emojiFont(fontOf[c].font->size());
+                    if (emoji != nullptr && newui::detail::fontCovers(*emoji, line.text, c, next)) {
+                        std::fill(fontOf.begin() + std::ptrdiff_t(c), fontOf.begin() + std::ptrdiff_t(next), Face{ emoji, false });
+                        c = next;
+                        continue;
+                    }
+                }
                 if (line.text[c] != u'\t' && !newui::detail::fontCovers(*fontOf[c].font, line.text, c, next)) {
                     const bool pair = next > c + 1 && isHighSurrogate(line.text[c]) && isLowSurrogate(line.text[c + 1]);
                     const char32_t character = pair
@@ -957,7 +966,10 @@ namespace newui::text {
                         glyphRun.glyph_advance = static_cast<std::int8_t>(sizeof(std::uint32_t));
                         glyphRun.placement_advance = static_cast<std::int8_t>(sizeof(BLPoint));
                         glyphRun.placement_type = BL_GLYPH_PLACEMENT_TYPE_USER_UNITS;
-                        if (run.oblique) {
+                        if (newui::detail::isColorFont(*run.font)) {   // emoji: never slanted
+                            newui::detail::drawColorGlyphs(ctx, *run.font, impl_->glyphs.data(), impl_->positions.data(),
+                                                           impl_->glyphs.size(), BLPoint(0.0, baseline), color);
+                        } else if (run.oblique) {
                             ctx.save();
                             ctx.translate(0.0, baseline);
                             ctx.apply_transform(BLMatrix2D(1.0, 0.0, -kObliqueSlant, 1.0, 0.0, 0.0));

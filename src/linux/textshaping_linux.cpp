@@ -92,6 +92,8 @@ namespace newui {
 
         }
 
+        hb_font_t* harfBuzzFont(const BLFont& font) { return shapingFont(font).font; }
+
         void shapeText(const BLFont& font, const std::u16string& text, std::size_t from, std::size_t to, bool rightToLeft,
                        std::uint32_t script, std::vector<ShapedGlyph>& out) {
             out.clear();

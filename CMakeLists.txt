@@ -394,7 +394,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         "src/linux/runloop_linux.cpp"
         "src/linux/fontmanager_linux.cpp"
         "src/linux/text_linux.cpp"
-        "src/linux/textshaping_linux.h" "src/linux/textshaping_linux.cpp"
+        "src/linux/textshaping_linux.h" "src/linux/textshaping_linux.cpp" "src/linux/colorglyphs_linux.cpp"
         "src/linux/bundle_linux.cpp"
         "src/linux/specialfolders_linux.cpp"
         "src/linux/uicolormanager_linux.cpp"

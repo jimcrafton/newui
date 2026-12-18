@@ -7,6 +7,9 @@
 
 #include <fontconfig/fontconfig.h>
 
+#include <algorithm>
+#include <cstdio>
+#include <cstring>
 #include <map>
 #include <memory>
 #include <string>
@@ -180,7 +183,7 @@ namespace detail {
             return fonts;
         }
 
-        // The face a sorted pattern names, loaded once; empty if Blend2D can't draw it (bitmap, Type 1 and colour fonts).
+        // The face a pattern names, loaded once; empty if it can't be drawn (bitmap and Type 1 fonts).
         const BLFontFace& patternFace(FcPattern* pattern) {
             static std::map<std::pair<std::string, int>, BLFontFace> faces;
             static const BLFontFace none;
@@ -188,34 +191,167 @@ namespace detail {
             if (FcPatternGetString(pattern, FC_FILE, 0, &file) != FcResultMatch) {
                 return none;
             }
-            FcBool color = FcFalse;
-            FcPatternGetBool(pattern, FC_COLOR, 0, &color);
             FcChar8* format = nullptr;
             FcPatternGetString(pattern, FC_FONTFORMAT, 0, &format);
             const std::string kind = format != nullptr ? reinterpret_cast<const char*>(format) : "";
-            if (color || (kind != "TrueType" && kind != "CFF")) {
+            if (kind != "TrueType" && kind != "CFF") {
                 return none;
             }
             const std::string path = reinterpret_cast<const char*>(file);
             // The upper bits name a variable font's instance: Blend2D draws its default one.
             const int index = integer(pattern, FC_INDEX, 0) & 0xFFFF;
             const auto [entry, added] = faces.try_emplace({ path, index });
-            if (added) {
-                BLFontData data;
-                if (data.create_from_file(path.c_str(), BL_FILE_READ_MMAP_ENABLED) != BL_SUCCESS ||
-                    entry->second.create_from_data(data, std::uint32_t(index)) != BL_SUCCESS) {
-                    entry->second.reset();
-                }
+            if (added && !loadFontFace(path, std::uint32_t(index), entry->second)) {
+                entry->second.reset();
             }
             return entry->second;
         }
 
+        const BLFont* sizedFont(const BLFontFace& face, float size) {
+            static std::map<std::pair<std::uint64_t, float>, std::unique_ptr<BLFont>> sized;
+            std::unique_ptr<BLFont>& font = sized[{ face.unique_id(), size }];
+            if (font == nullptr) {
+                font = std::make_unique<BLFont>();
+                if (font->create_from_face(face, size) != BL_SUCCESS) {
+                    font.reset();
+                }
+            }
+            return font.get();
+        }
+
+        bool hasOutlines(const std::vector<std::uint8_t>& bytes) {
+            if (bytes.size() < 12) {
+                return true;
+            }
+            const auto u16 = [&](std::size_t at) { return std::uint32_t(bytes[at] << 8 | bytes[at + 1]); };
+            const std::size_t tables = u16(4);
+            for (std::size_t i = 0; i < tables && 12 + 16 * i + 16 <= bytes.size(); ++i) {
+                const char* tag = reinterpret_cast<const char*>(&bytes[12 + 16 * i]);
+                if (std::memcmp(tag, "glyf", 4) == 0 || std::memcmp(tag, "CFF ", 4) == 0 || std::memcmp(tag, "CFF2", 4) == 0) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        // bytes (one font, not a collection) with an empty glyf and a loca table that says every glyph is empty.
+        bool withEmptyOutlines(const std::vector<std::uint8_t>& bytes, BLArray<std::uint8_t>& out) {
+            const auto u16 = [&](std::size_t at) { return std::uint32_t(bytes[at] << 8 | bytes[at + 1]); };
+            const auto u32 = [&](std::size_t at) { return u16(at) << 16 | u16(at + 2); };
+            struct Table { std::string tag; std::size_t offset, length; };
+            std::vector<Table> tables;
+            const std::size_t count = u16(4);
+            std::uint32_t glyphs = 0;
+            int locaFormat = 0;
+            for (std::size_t i = 0; i < count; ++i) {
+                const std::size_t at = 12 + 16 * i;
+                if (at + 16 > bytes.size()) {
+                    return false;
+                }
+                Table table{ std::string(reinterpret_cast<const char*>(&bytes[at]), 4), u32(at + 8), u32(at + 12) };
+                if (table.offset + table.length > bytes.size()) {
+                    return false;
+                }
+                if (table.tag == "maxp" && table.length >= 6) {
+                    glyphs = u16(table.offset + 4);
+                } else if (table.tag == "head" && table.length >= 54) {
+                    locaFormat = int(u16(table.offset + 50));
+                } else if (table.tag == "loca" || table.tag == "glyf") {
+                    continue;
+                }
+                tables.push_back(table);
+            }
+            if (glyphs == 0) {
+                return false;
+            }
+            std::vector<std::vector<std::uint8_t>> added;
+            added.emplace_back(4, 0);                                                    // glyf
+            added.emplace_back(std::size_t(glyphs + 1) * (locaFormat == 0 ? 2 : 4), 0);  // loca
+            tables.push_back({ "glyf", 0, 4 });
+            tables.push_back({ "loca", 0, added[1].size() });
+            std::sort(tables.begin(), tables.end(), [](const Table& a, const Table& b) { return a.tag < b.tag; });
+            std::vector<std::uint8_t> font(12 + 16 * tables.size(), 0);
+            std::memcpy(font.data(), bytes.data(), 4);
+            font[4] = std::uint8_t(tables.size() >> 8);
+            font[5] = std::uint8_t(tables.size());
+            const auto put32 = [&](std::size_t at, std::size_t value) {
+                for (int b = 0; b < 4; ++b) { font[at + std::size_t(b)] = std::uint8_t(value >> (24 - 8 * b)); }
+            };
+            for (std::size_t i = 0; i < tables.size(); ++i) {
+                const Table& table = tables[i];
+                const std::uint8_t* data = table.tag == "glyf" ? added[0].data()
+                                         : table.tag == "loca" ? added[1].data() : &bytes[table.offset];
+                const std::size_t at = 12 + 16 * i;
+                std::memcpy(&font[at], table.tag.data(), 4);
+                put32(at + 8, font.size());
+                put32(at + 12, table.length);
+                font.insert(font.end(), data, data + table.length);
+                font.resize((font.size() + 3) & ~std::size_t(3), 0);
+            }
+            out.reset();
+            return out.append_data(font.data(), font.size()) == BL_SUCCESS;
+        }
+
+    }
+
+    bool loadFontFace(const std::string& path, std::uint32_t index, BLFontFace& face) {
+        BLFontData data;
+        if (data.create_from_file(path.c_str(), BL_FILE_READ_MMAP_ENABLED) != BL_SUCCESS) {
+            return false;
+        }
+        if (face.create_from_data(data, index) == BL_SUCCESS) {
+            return true;
+        }
+        // Bitmap-only colour fonts (Noto Color Emoji): Blend2D wants outlines. Not for collections.
+        std::FILE* file = std::fopen(path.c_str(), "rb");
+        if (file == nullptr) {
+            return false;
+        }
+        std::vector<std::uint8_t> bytes;
+        std::uint8_t buffer[65536];
+        for (std::size_t got; (got = std::fread(buffer, 1, sizeof buffer, file)) > 0;) {
+            bytes.insert(bytes.end(), buffer, buffer + got);
+        }
+        std::fclose(file);
+        BLArray<std::uint8_t> patched;
+        if (index != 0 || bytes.size() < 12 || std::memcmp(bytes.data(), "ttcf", 4) == 0 || hasOutlines(bytes) ||
+            !withEmptyOutlines(bytes, patched)) {
+            return false;
+        }
+        BLFontData patchedData;
+        return patchedData.create_from_data(patched) == BL_SUCCESS && face.create_from_data(patchedData, 0) == BL_SUCCESS;
+    }
+
+    const BLFont* emojiFont(float size) {
+        static const BLFontFace* const face = []() -> const BLFontFace* {
+            if (!FcInit()) {
+                return nullptr;
+            }
+            FcPattern* pattern = FcPatternCreate();
+            FcPatternAddString(pattern, FC_FAMILY, reinterpret_cast<const FcChar8*>("emoji"));
+            FcPatternAddBool(pattern, FC_COLOR, FcTrue);
+            FcConfigSubstitute(nullptr, pattern, FcMatchPattern);
+            FcDefaultSubstitute(pattern);
+            FcResult result = FcResultNoMatch;
+            FcPattern* match = FcFontMatch(nullptr, pattern, &result);
+            FcPatternDestroy(pattern);
+            const BLFontFace* found = nullptr;
+            FcBool color = FcFalse;
+            if (match != nullptr && FcPatternGetBool(match, FC_COLOR, 0, &color) == FcResultMatch && color) {
+                const BLFontFace& loaded = patternFace(match);
+                found = loaded.is_valid() ? &loaded : nullptr;
+            }
+            if (match != nullptr) {
+                FcPatternDestroy(match);
+            }
+            return found;
+        }();
+        return face != nullptr ? sizedFont(*face, size) : nullptr;
     }
 
     FallbackFont fallbackFont(char32_t character, const std::string& family, float size, bool bold, bool italic) {
         // Which of the sorted fonts has the character (-1: none), then that font at the size.
         static std::map<std::tuple<std::string, bool, bool, char32_t>, int> chosen;
-        static std::map<std::pair<std::uint64_t, float>, std::unique_ptr<BLFont>> sized;
         FcFontSet* fonts = sortedFonts(family, bold, italic);
         if (fonts == nullptr) {
             return {};
@@ -235,16 +371,11 @@ namespace detail {
             return {};
         }
         FcPattern* pattern = fonts->fonts[choice->second];
-        const BLFontFace& face = patternFace(pattern);
-        std::unique_ptr<BLFont>& font = sized[{ face.unique_id(), size }];
+        const BLFont* font = sizedFont(patternFace(pattern), size);
         if (font == nullptr) {
-            font = std::make_unique<BLFont>();
-            if (font->create_from_face(face, size) != BL_SUCCESS) {
-                font.reset();
-                return {};
-            }
+            return {};
         }
-        return { font.get(), integer(pattern, FC_SLANT, FC_SLANT_ROMAN) != FC_SLANT_ROMAN };
+        return { font, integer(pattern, FC_SLANT, FC_SLANT_ROMAN) != FC_SLANT_ROMAN };
     }
 
 }  // namespace detail

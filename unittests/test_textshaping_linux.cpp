@@ -7,6 +7,7 @@
 #include "newui/fontmanager.h"
 #include "newui/text.h"
 
+#include <algorithm>
 #include <cstdlib>
 #include <string>
 
@@ -244,4 +245,97 @@ TEST(TextShapingLinux, Sample) {
         { TextColorRun{ text.find(u"\u0639\u0644\u064A"), 3, Color(0.8f, 0.0f, 0.0f, 1.0f) } });
     ctx.end();
     image.write_to_file((std::string(dir) + "/text_sample.png").c_str());
+}
+
+// ---- Colour emoji (src/linux/colorglyphs_linux.cpp). The machine's emoji font: without one these skip. ----
+
+TEST(TextShapingLinux, EmojiPresentation) {
+    const auto wants = [](const std::u16string& s) { return detail::wantsEmoji(s, 0, s.size()); };
+    EXPECT_TRUE(wants(u"\U0001F600"));                       // grinning face: an emoji by default
+    EXPECT_TRUE(wants(u"\U0001F44D\U0001F3FD"));             // thumbs up, skin tone
+    EXPECT_TRUE(wants(u"\U0001F468\u200D\U0001F469\u200D\U0001F467"));   // family (ZWJ)
+    EXPECT_TRUE(wants(u"\U0001F1EC\U0001F1E7"));             // flag: regional indicators
+    EXPECT_TRUE(wants(u"\u2764\uFE0F"));                     // heart, asked for as emoji
+    EXPECT_TRUE(wants(u"1\uFE0F\u20E3"));                    // keycap
+    EXPECT_TRUE(wants(u"\u2B50"));                           // star: an emoji by default
+    EXPECT_FALSE(wants(u"\u2764"));                          // heart: text by default
+    EXPECT_FALSE(wants(u"\U0001F600\uFE0E"));                // asked for as text
+    EXPECT_FALSE(wants(u"A"));
+    EXPECT_FALSE(wants(u"\u263A"));                          // white smiling face: text by default
+}
+
+namespace {
+
+    // The image text comes out as, in black on white.
+    BLImage drawn(const std::u16string& text, float size, int w, int h, double scale = 1.0) {
+        BLImage image(w, h, BL_FORMAT_PRGB32);
+        BLContext ctx(image);
+        ctx.fill_all(BLRgba32(0xFFFFFFFF));
+        ctx.scale(scale);
+        TextStorage storage(text);
+        TextLayoutEngine e;
+        e.update(storage, uiFont(size), float(w / scale), float(h / scale), true);
+        TextRenderer renderer;
+        renderer.render(ctx, int(w / scale), int(h / scale), e, Color(0.0f, 0.0f, 0.0f, 1.0f), 0.0f, {});
+        ctx.end();
+        return image;
+    }
+
+    // Pixels that are neither white, black nor a grey between: colour.
+    int colourful(const BLImage& image) {
+        BLImageData data{};
+        image.get_data(&data);
+        int count = 0;
+        for (int y = 0; y < data.size.h; ++y) {
+            const auto* row = reinterpret_cast<const std::uint32_t*>(static_cast<const std::uint8_t*>(data.pixel_data) + y * data.stride);
+            for (int x = 0; x < data.size.w; ++x) {
+                const int r = (row[x] >> 16) & 0xFF, g = (row[x] >> 8) & 0xFF, b = row[x] & 0xFF;
+                count += std::max({ r, g, b }) - std::min({ r, g, b }) > 60;
+            }
+        }
+        return count;
+    }
+
+}
+
+TEST(TextShapingLinux, EmojiComeInColour) {
+    if (detail::emojiFont(20.0f) == nullptr) { GTEST_SKIP() << "no colour emoji font"; }
+    EXPECT_TRUE(detail::isColorFont(*detail::emojiFont(20.0f)));
+    EXPECT_FALSE(detail::isColorFont(*detail::fallbackFont(U'A', uiFont().name(), 20.0f, false, false).font));
+    EXPECT_GT(colourful(drawn(u"\U0001F600", 24.0f, 60, 40)), 50);
+    EXPECT_GT(colourful(drawn(u"\u2764\uFE0F", 24.0f, 60, 40)), 50);
+    EXPECT_EQ(colourful(drawn(u"Abc", 24.0f, 60, 40)), 0);
+    // Twice the pixels at twice the scale, drawn at the device's size rather than enlarged.
+    const int once = colourful(drawn(u"\U0001F600", 24.0f, 60, 40));
+    const int twice = colourful(drawn(u"\U0001F600", 24.0f, 120, 80, 2.0));
+    EXPECT_GT(twice, once * 3);
+    EXPECT_LT(twice, once * 5);
+}
+
+TEST(TextShapingLinux, EmojiClustersAreOneCaretStop) {
+    if (detail::emojiFont(20.0f) == nullptr) { GTEST_SKIP() << "no colour emoji font"; }
+    const std::u16string family = u"a\U0001F468\u200D\U0001F469\u200D\U0001F467b";
+    TextLayoutEngine e;
+    layOut(e, family);
+    const std::size_t b = family.size() - 1;
+    // One glyph wide, as wide as a single face.
+    TextLayoutEngine single;
+    layOut(single, u"a\U0001F600b");
+    EXPECT_NEAR(xAt(e, b) - xAt(e, 1), xAt(single, 3) - xAt(single, 1), 1.0f);
+}
+
+TEST(TextShapingLinux, EmojiSample) {
+    const char* dir = std::getenv("NEWUI_GALLERY_DIR");
+    if (dir == nullptr) { GTEST_SKIP() << "set NEWUI_GALLERY_DIR to write emoji_sample.png"; }
+    const std::u16string text =
+        u"Faces \U0001F600\U0001F602\U0001F60D\U0001F914\U0001F631 hands \U0001F44D\U0001F44D\U0001F3FD\U0001F44B\U0001F3FF\n"
+        u"Family \U0001F468\u200D\U0001F469\u200D\U0001F467 flags \U0001F1EC\U0001F1E7\U0001F1EF\U0001F1F5 keycap 1\uFE0F\u20E3\n"
+        u"Heart \u2764 vs \u2764\uFE0F star \u2B50 fire \U0001F525 rainbow \U0001F308\n"
+        u"Food \U0001F355\U0001F363\U0001F369 \U0001F680\U0001F30D\U0001F3B8 in text, then on.";
+    const char* name[] = { "emoji_sample.png", "emoji_sample_2x.png" };
+    for (int i = 0; i < 2; ++i) {
+        const double scale = i + 1.0;
+        BLImage image = drawn(text, 20.0f, int(520 * scale), int(150 * scale), scale);
+        image.write_to_file((std::string(dir) + "/" + name[i]).c_str());
+    }
 }

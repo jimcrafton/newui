@@ -10,6 +10,8 @@
 #include <string>
 #include <vector>
 
+struct hb_font_t;
+
 namespace newui {
 
     namespace detail {
@@ -43,6 +45,31 @@ namespace newui {
         // The font the desktop would draw character with where family doesn't have it, at size pixels. Kept for the life
         // of the process, as FontManager's are.
         FallbackFont fallbackFont(char32_t character, const std::string& family, float size, bool bold, bool italic);
+
+        // Loads a font file's face as patternFace does: a colour font with only bitmaps (CBDT, sbix; no glyf or CFF
+        // table, which Blend2D needs) gets empty outlines added in memory, so its metrics and tables can be read and
+        // HarfBuzz can paint it.
+        bool loadFontFace(const std::string& path, std::uint32_t index, BLFontFace& face);
+
+        // The colour emoji font the desktop has (fontconfig's "emoji" family) at size pixels, if any.
+        const BLFont* emojiFont(float size);
+
+        // ---- Colour glyphs (colorglyphs_linux.cpp) ----
+
+        // Whether font draws in colour (COLR, CBDT or sbix): its glyphs go through drawColorGlyphs, not fill_glyph_run.
+        bool isColorFont(const BLFont& font);
+
+        // Draws count glyphs of a colour font at placements (user units from origin, y down), as ctx's fill_glyph_run
+        // would place them. foreground: the colour a COLR glyph's "text colour" layers take.
+        void drawColorGlyphs(BLContext& ctx, const BLFont& font, const std::uint32_t* glyphs, const BLPoint* placements,
+                             std::size_t count, BLPoint origin, BLRgba32 foreground);
+
+        // Whether the grapheme cluster text[from, to) is shown as an emoji: a character shown so by default, or one
+        // asked for with U+FE0F, a keycap, skin tone, flag; U+FE0E asks for text instead.
+        bool wantsEmoji(const std::u16string& text, std::size_t from, std::size_t to);
+
+        // HarfBuzz's font for font's face (font units), as shapeText uses.
+        hb_font_t* harfBuzzFont(const BLFont& font);
 
         // ---- Analysis ----
 

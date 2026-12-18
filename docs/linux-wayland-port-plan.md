@@ -473,7 +473,8 @@ the fork's Windows backend; Linux follows. The subsurface route (1) doesn't need
 * ~~UI font for the Fluent look on Linux: system `sans-serif` or a bundled font.~~ Decided 2026-12-15: Selawik, bundled
   (`3rdparty/selawik`), for Segoe UI's metrics; GNOME's text-scaling factor on top later.
 * Should the in-window title bar be customisable by apps from Phase 1 (curvy's shell), or later?
-* Colour emoji: accept monochrome/missing, or FreeType for emoji only.
+* ~~Colour emoji: accept monochrome/missing, or FreeType for emoji only.~~ Decided 2026-12-17: neither; HarfBuzz paint
+  drawn with Blend2D (`src/linux/colorglyphs_linux.cpp`), COLR v0/v1 and CBDT/sbix.
 * GPU Blend2D fork: D3D11 or D3D12, compute-based or not, and what it renders into (a `BLImage`/`BLContext` on a GPU
   texture, or its own target type). Decides the shape of `PresentSurface::image()` on every platform.
 * Mac GPU backend: MoltenVK (reuse the Vulkan backend) or native Metal.
