@@ -325,7 +325,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
 
         # Client header and marshalling code for each vendored protocol (3rdparty/wayland-protocols/README.md).
         set(newui_wayland_protocols xdg-shell viewporter fractional-scale-v1 xdg-decoration-unstable-v1 cursor-shape-v1 tablet-v2
-            xdg-dialog-v1 xdg-foreign-unstable-v2 primary-selection-unstable-v1 text-input-unstable-v3)
+            xdg-dialog-v1 xdg-foreign-unstable-v2 primary-selection-unstable-v1 text-input-unstable-v3 xdg-activation-v1)
         set(newui_wayland_generated)
         if(WAYLAND_SCANNER AND NOT NEWUI_WAYLAND_PREGENERATED)
             set(newui_wayland_generated_dir "${CMAKE_CURRENT_BINARY_DIR}/wayland-protocols")

@@ -12,6 +12,7 @@
 #include "xdg-decoration-unstable-v1-client-protocol.h"
 #include "cursor-shape-v1-client-protocol.h"
 #include "xdg-dialog-v1-client-protocol.h"
+#include "xdg-activation-v1-client-protocol.h"
 #include "xdg-foreign-unstable-v2-client-protocol.h"
 #include "primary-selection-unstable-v1-client-protocol.h"
 #include "text-input-unstable-v3-client-protocol.h"
@@ -458,6 +459,8 @@ namespace newui {
                 textInputManager = static_cast<zwp_text_input_manager_v3*>(bind(&zwp_text_input_manager_v3_interface, 1));
             } else if (std::strcmp(interface, zxdg_exporter_v2_interface.name) == 0) {
                 exporter = static_cast<zxdg_exporter_v2*>(bind(&zxdg_exporter_v2_interface, 1));
+            } else if (std::strcmp(interface, xdg_activation_v1_interface.name) == 0) {
+                activation = static_cast<xdg_activation_v1*>(bind(&xdg_activation_v1_interface, 1));
             } else if (std::strcmp(interface, xdg_wm_dialog_v1_interface.name) == 0) {
                 wmDialog = static_cast<xdg_wm_dialog_v1*>(bind(&xdg_wm_dialog_v1_interface, 1));
             } else if (std::strcmp(interface, zxdg_decoration_manager_v1_interface.name) == 0) {
@@ -616,6 +619,7 @@ namespace newui {
                 if (!window->isShown() && window->showToplevel()) {
                     // Sizes the frame and its view from the first configure, and shows the first frame.
                     window->start();
+                    window->activate();
                 }
             }
         }

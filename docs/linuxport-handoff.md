@@ -10,7 +10,25 @@ and what's open. Claude doesn't commit; changes stay in the working tree.
 
 ## Status
 
-### Phase 3, step 1 (colour emoji) (2026-12-17): not yet committed
+### Phase 3, step 2 (xdg-activation) (2026-12-17): not yet committed
+
+* `xdg-activation-v1` vendored (`3rdparty/wayland-protocols`, `generated/` regenerated with wayland-scanner 1.22.0) and
+  bound where offered. `WaylandWindow::activate()` runs when a Frame is created and when a Dialog is shown (modal or
+  not); not for a ToolFrame, which Windows shows with `SW_SHOWNOACTIVATE`, nor popups.
+* The first such window takes the launcher's token (`XDG_ACTIVATION_TOKEN`), which is then removed from the environment
+  with `DESKTOP_STARTUP_ID`, so programs the app starts don't inherit it. That also ends GNOME's launch feedback for the
+  app. A later window asks for a token with the latest real input (`lastInputSerial`) in the window that has the
+  keyboard, and activates itself when it arrives (the request is destroyed with the window's surface). Injected input
+  has no serial: nothing is asked for.
+* Checked on headless GNOME Shell 46 with a rig (`~/build/linuxport-tools/act/run.sh dragdrop1 dialogs1`; real keys and
+  clicks through Mutter's RemoteDesktop, a GTK 3 window that gets a token as a launcher does): the first window is
+  activated with the launcher's token and gets the typed keys; without a token nothing is activated; a dialog opened by a
+  real click asks for a token with that click's serial (`set_serial`, `set_surface`, `set_app_id`) and activates with it.
+  10/10. GNOME 46 also focuses a new window without a token, so the difference shows where a compositor holds new
+  windows back (KDE's focus stealing prevention, GNOME when the user has moved on) and in the launch feedback ending.
+* `newui_tests`: 951 GCC and Clang, 850 headless; GUI suites pass on WSLg (whose compositor has no xdg-activation).
+
+### Phase 3, step 1 (colour emoji) (2026-12-17): committed (a487342, 007fe5c)
 
 * Decided: no FreeType. HarfBuzz's paint API reads the colour glyph (COLR v0/v1 layers, gradients, groups and
   composite modes; CBDT/sbix PNG bitmaps) and `src/linux/colorglyphs_linux.cpp` draws what it says with Blend2D: clip

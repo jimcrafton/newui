@@ -171,6 +171,7 @@ namespace newui {
                 return false;
             }
             window->start();
+            window->activate();
         }
         return true;
     }

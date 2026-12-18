@@ -25,6 +25,7 @@
 #include "viewporter-client-protocol.h"
 #include "fractional-scale-v1-client-protocol.h"
 #include "xdg-dialog-v1-client-protocol.h"
+#include "xdg-activation-v1-client-protocol.h"
 #include "xdg-foreign-unstable-v2-client-protocol.h"
 
 #include <linux/input-event-codes.h>
@@ -32,6 +33,7 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <cstdlib>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -448,6 +450,10 @@ namespace newui {
                 xdg_dialog_v1_destroy(dialog_);
                 dialog_ = nullptr;
             }
+            if (activationToken_ != nullptr) {
+                xdg_activation_token_v1_destroy(activationToken_);
+                activationToken_ = nullptr;
+            }
             if (exported_ != nullptr) {
                 zxdg_exported_v2_destroy(exported_);
                 exported_ = nullptr;
@@ -597,6 +603,65 @@ namespace newui {
             } else {
                 xdg_dialog_v1_unset_modal(dialog_);
             }
+        }
+
+        namespace {
+
+            // The token the launcher gave the process, taken once (empty: none, or used).
+            std::string takeLaunchToken() {
+                static bool taken = false;
+                if (taken) {
+                    return std::string();
+                }
+                taken = true;
+                const char* token = std::getenv("XDG_ACTIVATION_TOKEN");
+                std::string value = token != nullptr ? token : "";
+                unsetenv("XDG_ACTIVATION_TOKEN");
+                unsetenv("DESKTOP_STARTUP_ID");   // X11's, which some launchers set alongside
+                return value;
+            }
+
+        }
+
+        struct WaylandWindow::ActivationEvents {
+            static void done(void* data, xdg_activation_token_v1* token, const char* value) {
+                auto* window = static_cast<WaylandWindow*>(data);
+                WaylandConnection* connection = WaylandConnection::existing();
+                if (connection != nullptr && connection->activation != nullptr && window->surface_ != nullptr && value != nullptr) {
+                    xdg_activation_v1_activate(connection->activation, value, window->surface_);
+                }
+                xdg_activation_token_v1_destroy(token);
+                window->activationToken_ = nullptr;
+            }
+            static const xdg_activation_token_v1_listener* listener() {
+                static const xdg_activation_token_v1_listener l = { &done };
+                return &l;
+            }
+        };
+
+        void WaylandWindow::activate() {
+            WaylandConnection* connection = WaylandConnection::existing();
+            const std::string launch = takeLaunchToken();
+            if (connection == nullptr || connection->activation == nullptr || surface_ == nullptr || popupRole_) {
+                return;
+            }
+            if (!launch.empty()) {
+                xdg_activation_v1_activate(connection->activation, launch.c_str(), surface_);
+                return;
+            }
+            WaylandWindow* focused = connection->keyboardWindow();
+            if (focused == nullptr || focused == this || focused->surface_ == nullptr || connection->lastInputInjected ||
+                connection->lastInputSerial == 0 || activationToken_ != nullptr) {
+                return;
+            }
+            activationToken_ = xdg_activation_v1_get_activation_token(connection->activation);
+            xdg_activation_token_v1_add_listener(activationToken_, ActivationEvents::listener(), this);
+            xdg_activation_token_v1_set_serial(activationToken_, connection->lastInputSerial, connection->seat);
+            xdg_activation_token_v1_set_surface(activationToken_, focused->toplevel()->surface_);
+            if (!appId_.empty()) {
+                xdg_activation_token_v1_set_app_id(activationToken_, appId_.c_str());
+            }
+            xdg_activation_token_v1_commit(activationToken_);
         }
 
         struct WaylandWindow::ExportEvents {

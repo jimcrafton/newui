@@ -56,6 +56,8 @@ struct xdg_dialog_v1;
 struct zxdg_exporter_v2;
 struct zxdg_exported_v2;
 struct zwp_text_input_manager_v3;
+struct xdg_activation_v1;
+struct xdg_activation_token_v1;
 
 namespace newui {
 
@@ -152,6 +154,7 @@ namespace newui {
             wp_cursor_shape_manager_v1* cursorShapeManager = nullptr;
             xdg_wm_dialog_v1* wmDialog = nullptr;   // xdg-dialog-v1: dialogs and modality (GNOME 47 and later, KDE)
             zxdg_exporter_v2* exporter = nullptr;   // xdg-foreign-unstable-v2: handles for other programs (portals)
+            xdg_activation_v1* activation = nullptr;   // xdg-activation-v1: focus for windows shown later (see activate())
             wl_data_device_manager* dataDeviceManager = nullptr;   // the clipboard (and later drag and drop)
             zwp_primary_selection_device_manager_v1* primarySelection = nullptr;   // middle-click paste (not on WSLg)
             zwp_text_input_manager_v3* textInputManager = nullptr;   // input methods (not on WSLg)
@@ -359,6 +362,13 @@ namespace newui {
             void disable();
             void enable();
             bool isEnabled() const { return disabled_ == 0; }
+
+            // Asks the compositor to give a newly shown toplevel the keyboard (xdg-activation), as Windows' SW_SHOW does;
+            // a compositor that prevents focus stealing (GNOME) otherwise may leave it behind with an "is ready" notice.
+            // The first window takes the token the launcher gave the process (XDG_ACTIVATION_TOKEN, taken out of the
+            // environment so programs the app starts don't reuse it); a later one asks for a token with the latest real
+            // input in the window that has the keyboard. Nothing where neither applies (injected input: no serial).
+            void activate();
 
             // A handle another program can make its window a child of (xdg-foreign), as a portal's parent_window
             // "wayland:<handle>"; empty where the compositor has no exporter or the window isn't shown. Made once per
@@ -581,6 +591,8 @@ namespace newui {
             int disabled_ = 0;                  // disable() calls not yet matched by enable()
             xdg_dialog_v1* dialog_ = nullptr;
             zxdg_exported_v2* exported_ = nullptr;
+            xdg_activation_token_v1* activationToken_ = nullptr;   // asked for, not yet given
+            struct ActivationEvents;
             std::string exportedHandle_;
             struct ExportEvents;
             void updateDialog();                // the xdg_dialog_v1 made and told whether it is modal

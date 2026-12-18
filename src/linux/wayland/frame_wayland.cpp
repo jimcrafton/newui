@@ -82,6 +82,7 @@ namespace newui {
         }
         // Sizes the frame and its view from the first configure, and shows the first frame.
         window->start();
+        window->activate();
         return true;
     }
 
