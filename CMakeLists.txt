@@ -366,6 +366,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
             "src/common/menupopup.cpp"
             "src/common/messagebox.h"
             "src/common/messagebox.cpp"
+            "src/common/filedialog.h"
+            "src/common/filedialog.cpp"
             "src/linux/wayland/dialogs_wayland.cpp"
             "src/linux/wayland/clipboard_wayland.h"
             "src/linux/wayland/clipboard_wayland.cpp"

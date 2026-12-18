@@ -9,13 +9,17 @@
 // centres a dialog on its parent. Closing takes down only the window; the views stay until the Dialog is freed.
 //
 // The message box is one newui draws (common/messagebox.h); the file pickers are the desktop's own, through the portal
-// (portal_linux.h).
+// (portal_linux.h), or where there is no portal (or NEWUI_FILE_DIALOG=newui) one newui draws (common/filedialog.h).
 #include "wayland.h"
 #include "newui/application.h"
 #include "newui/dialogs.h"
 #include "../../dialogs_platform.h"
+#include "../../common/filedialog.h"
 #include "../../common/messagebox.h"
 #include "../portal_linux.h"
+
+#include <cstdlib>
+#include <string>
 
 namespace newui {
 
@@ -39,11 +43,42 @@ namespace newui {
 
     namespace {
 
+        // A file dialog newui draws (common/filedialog.h), modal over owner. False when cancelled.
+        bool chooseWithOwnDialog(detail::PortalFileRequest::Kind kind, bool multiple, NativeWindowHandle owner,
+                                 const FileDialogOptions& options, std::vector<std::string>& paths) {
+            const detail::FileDialogKind dialogKind = kind == detail::PortalFileRequest::Kind::Save ? detail::FileDialogKind::Save
+                : kind == detail::PortalFileRequest::Kind::Folder ? detail::FileDialogKind::Folder : detail::FileDialogKind::Open;
+            Dialog dialog;
+            std::vector<std::string> chosen;
+            const Size client = detail::buildFileDialog(dialog, dialogKind, multiple, options, chosen);
+            detail::WaylandWindow* ownerWindow = detail::windowOf(owner);
+            const float scale = ownerWindow != nullptr ? ownerWindow->toplevel()->scale() : 1.0f;
+            const Size extra = detail::WaylandWindow::decorationExtent(scale);
+            dialog.setBounds(Rect(0.0f, 0.0f, client.width + extra.width, client.height + extra.height));
+            detail::messageBoxShown(dialog.rootView());   // GUI automation exposes it, as a message box
+            if (dialog.showModal(owner) != DialogResult::Ok || chosen.empty()) {
+                return false;
+            }
+            paths = std::move(chosen);
+            return true;
+        }
+
+        bool ownDialogWanted() {
+            const char* setting = std::getenv("NEWUI_FILE_DIALOG");
+            return setting != nullptr && std::string(setting) == "newui";
+        }
+
         // The desktop's file chooser through the portal (portal_linux.h), belonging to owner's window where the
-        // compositor can say so (xdg-foreign). False when cancelled, or with no portal to ask (TODO(linuxport): a
-        // file dialog newui draws, Phase 2b).
+        // compositor can say so (xdg-foreign); with no portal to ask (or NEWUI_FILE_DIALOG=newui), one newui draws.
+        // False when cancelled.
         bool chooseFiles(detail::PortalFileRequest::Kind kind, bool multiple, NativeWindowHandle owner,
                          const FileDialogOptions& options, std::vector<std::string>& paths) {
+            if (detail::WaylandConnection::get() == nullptr) {
+                return false;
+            }
+            if (ownDialogWanted()) {
+                return chooseWithOwnDialog(kind, multiple, owner, options, paths);
+            }
             detail::PortalFileRequest request;
             request.kind = kind;
             request.multiple = multiple;
@@ -64,6 +99,9 @@ namespace newui {
             // Still there: it refused its close button meanwhile, and the app was waiting here.
             if (window != nullptr) {
                 window->enable();
+            }
+            if (outcome == detail::PortalOutcome::Unavailable) {
+                return chooseWithOwnDialog(kind, multiple, owner, options, paths);
             }
             if (outcome != detail::PortalOutcome::Chosen) {
                 return false;

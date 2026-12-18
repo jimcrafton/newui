@@ -10,7 +10,30 @@ and what's open. Claude doesn't commit; changes stay in the working tree.
 
 ## Status
 
-### Phase 2b, step 3 (drag and drop) (2026-12-17): not yet committed
+### Phase 2b, step 4 (newui file dialog where there is no portal) (2026-12-17): not yet committed. Phase 2b is done.
+
+* `src/common/filedialog.*` (shared, internal, like the message box): Open (one or several files), Save and Select
+  Folder, built from the library's controls: Up and an editable path (Enter goes there), places (Home, Desktop,
+  Documents, Downloads when they exist and differ, Computer), the folder's contents (folders first with a trailing `/`,
+  then files through the chosen filter, by name without regard to case, hidden ones not listed), a name field (also takes
+  a path: relative, absolute or `~/`), the filters (a DropDownList) and Cancel / Open|Save|Select Folder.
+* As Windows: double click or Enter opens a folder and chooses a file; a folder typed opens it; Save adds the default
+  extension to a name without one and asks "x already exists. Do you want to replace it?" (Yes/No); Escape and the close
+  button cancel; a name that isn't there or a missing folder gets a warning box. Several files picked for a multiple Open
+  show quoted in the name field and are all chosen.
+* `dialogs_wayland.cpp`: the portal first; `PortalOutcome::Unavailable` (no session bus, no portal, the request failed)
+  falls back to this dialog, modal over the owner like the message box (its views exposed to GUI automation the same way).
+  `NEWUI_FILE_DIALOG=newui` asks for it even with a portal (tests, or a desktop whose chooser misbehaves). Checked: with
+  the session bus pointed nowhere, `dialogs1`'s Open shows it at once.
+* Tests: `test_filedialog_linux.cpp` (12: patterns, listing, paths, extension, and the dialog driven through its views
+  headless); `test_dialogs1_gui.py` `OwnFileDialogTests` (6: Escape, a typed path + Enter, a double click after going to a
+  folder, Save's extension, the replace question both ways, a folder).
+* `newui_tests`: 950 pass with GCC and Clang, 849 headless; GUI suites mvc1, popuptool1, command1, dialogs1 (20),
+  dragdrop1 pass on WSLg. No shared file outside `src/common`'s Linux-only pair and `dialogs_wayland.cpp` changed.
+* Left: no icons (the library has no bundled icon images yet); no hidden-file toggle; no sizes or dates; no typed-name
+  completion; the window is a fixed 680 x 460 (device pixels).
+
+### Phase 2b, step 3 (drag and drop) (2026-12-17): committed (c02999d, 2e77bfa)
 
 * `src/linux/wayland/dragndrop_wayland.*`. The data device stays `clipboard_wayland.cpp`'s (one per seat); it passes a
   drag's enter/motion/leave/drop on, and now records each offer's `source_actions` and chosen `action`. It exposes the
