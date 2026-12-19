@@ -14,6 +14,7 @@
 #include "newui/text.h"
 #include "../text_platform.h"
 #include "textshaping_linux.h"
+#include "appearance_linux.h"
 #include "newui/font.h"
 #include "newui/fontmanager.h"
 
@@ -28,7 +29,6 @@
 namespace newui::text {
 
     namespace {
-        constexpr unsigned kCaretBlinkMs = 530;   // TODO(linuxport): the desktop's cursor-blink-time (portal)
 
         struct FontKey {
             std::string name;
@@ -64,7 +64,8 @@ namespace newui::text {
     }
 
     namespace detail {
-        unsigned caretBlinkMilliseconds() { return kCaretBlinkMs; }
+        // GNOME's cursor-blink and cursor-blink-time, through the settings portal (appearance_linux.h); 530 elsewhere.
+        unsigned caretBlinkMilliseconds() { return newui::detail::desktopCaretBlinkMs(); }
     }
 
     std::uint32_t Caret::systemCaretWidth() {

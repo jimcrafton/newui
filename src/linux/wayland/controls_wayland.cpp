@@ -1,13 +1,14 @@
 // The Wayland half of controls.cpp's native-window touchpoints (see src/controls_platform.h).
 #include "wayland.h"
 #include "../../controls_platform.h"
+#include "../appearance_linux.h"
 #include "newui/frame.h"
 #include "newui/rootview.h"
 
 namespace newui::detail {
 
-    // TODO(linuxport): the desktop's double-click time (settings portal, Phase 2a).
-    unsigned doubleClickMilliseconds() { return 500; }
+    // GNOME's, through the settings portal (appearance_linux.h); 500 elsewhere.
+    unsigned doubleClickMilliseconds() { return desktopDoubleClickMs(); }
     float doubleClickSlopX() { return 2.0f; }
     float doubleClickSlopY() { return 2.0f; }
 

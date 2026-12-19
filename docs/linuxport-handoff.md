@@ -10,7 +10,31 @@ and what's open. Claude doesn't commit; changes stay in the working tree.
 
 ## Status
 
-### manyrows demo on Linux (2026-12-18): not yet committed
+### GNOME's double-click time, caret blink and text scaling (2026-12-18): not yet committed
+
+* The settings portal's ReadAll now asks for `org.gnome.desktop.interface` and `org.gnome.desktop.peripherals.mouse`
+  too (the keys GTK reads through it), and SettingChanged is followed for them: `double-click` (i, ms),
+  `cursor-blink` (b), `cursor-blink-time` (i, a whole cycle), `text-scaling-factor` (d). `PortalAppearance`
+  (`portal_linux.h`) carries them; `uicolormanager_linux.cpp` keeps them beside the colours, read the same way (first
+  use waits at most 500 ms; changes on the run loop). Types checked against the GSettings schemas.
+* Used by: `doubleClickMilliseconds()` (`controls_wayland.cpp`; 500 without), `caretBlinkMilliseconds()`
+  (`text_linux.cpp`: half the cycle, 0 when blinking is off; 530 without), `FontManager::getSystemFont()`
+  (`fontmanager_linux.cpp`: 12 px times the factor). A scaling change calls `FontManager::refreshSystemUiFont()`,
+  which fires `onUiFontChanged` (every RootView re-measures), as Windows does on WM_SETTINGCHANGE. Out-of-range values
+  (0 or less) mean the default. Other desktops' portals don't have these keys: the defaults.
+* Not followed: GNOME's `cursor-blink-timeout` (blinking stops after 10 s idle); the caret's blink interval is taken
+  when it starts blinking, so a change applies from the next focus.
+* Tests: `LinuxAppearance.GnomesSettingsAndTheirDefaults`; against the fake portal `LinuxPortalBus.GnomesSettingsAreRead`,
+  and the change test now also changes the text scaling (the UI font grows 1.5 times, `onUiFontChanged` fires, back
+  again) and the double-click time. `newui_tests` 954 GCC and Clang, 853 headless; GUI suites and sketch's pass.
+* Not checked against a real portal here: Ubuntu's xdg-desktop-portal-gtk 1.15 didn't offer Settings on a private bus
+  in this setup. A Fedora hand test: Settings > Accessibility > Large Text makes the UI text bigger at once in a
+  running example; Settings > Accessibility > Cursor Blinking off stops the caret; Settings > Mouse > Double-Click
+  speed applies.
+* Caution for later checks: `gsettings set` under `dbus-run-session` starts a dconf service that writes to the real
+  `~/.config/dconf/user`, whatever `XDG_CONFIG_HOME` the script set afterwards. Reset with `dconf reset` the same way.
+
+### manyrows demo on Linux (2026-12-18): committed
 
 * `add_subdirectory(demos/manyrows)` in the Linux block of the top-level CMakeLists.txt. It needed no code changes:
   the Mac port had already made it portable.

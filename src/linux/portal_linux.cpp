@@ -7,8 +7,8 @@
 // old portals: then we subscribe there instead), wait for Response(u response, a{sv} results). response: 0 chosen,
 // 1 cancelled, 2 ended some other way.
 //
-// The settings portal (the desktop's light/dark choice and accent colour) is plain calls and signals: ReadAll, and
-// SettingChanged for each change.
+// The settings portal (the desktop's light/dark choice and accent colour, GNOME's double-click time, caret blink and
+// text scaling) is plain calls and signals: ReadAll, and SettingChanged for each change.
 #include "portal_linux.h"
 #include "displaysource.h"
 
@@ -374,15 +374,47 @@ namespace newui {
 
             constexpr const char* kSettingsInterface = "org.freedesktop.portal.Settings";
             constexpr const char* kAppearance = "org.freedesktop.appearance";
+            constexpr const char* kInterface = "org.gnome.desktop.interface";
+            constexpr const char* kMouse = "org.gnome.desktop.peripherals.mouse";
 
-            // One setting of the appearance namespace, from the variant m is at (which is read past, whatever it is).
-            void readSetting(sd_bus_message* m, const char* key, PortalAppearance& out) {
+            bool isOurs(const char* space) {
+                return space != nullptr &&
+                    (std::strcmp(space, kAppearance) == 0 || std::strcmp(space, kInterface) == 0 || std::strcmp(space, kMouse) == 0);
+            }
+
+            // One setting, from the variant m is at (which is read past, whatever it is).
+            void readSetting(sd_bus_message* m, const char* space, const char* key, PortalAppearance& out) {
                 const char* contents = nullptr;
                 char type = 0;
                 if (sd_bus_message_peek_type(m, &type, &contents) <= 0 || type != SD_BUS_TYPE_VARIANT || contents == nullptr) {
                     return;
                 }
-                if (std::strcmp(key, "color-scheme") == 0 && std::strcmp(contents, "u") == 0) {
+                const auto is = [&](const char* inSpace, const char* name, const char* signature) {
+                    return std::strcmp(space, inSpace) == 0 && std::strcmp(key, name) == 0 && std::strcmp(contents, signature) == 0;
+                };
+                if (is(kMouse, "double-click", "i")) {
+                    std::int32_t ms = 0;
+                    if (sd_bus_message_read(m, "v", "i", &ms) > 0) {
+                        out.doubleClickMs = ms;
+                    }
+                } else if (is(kInterface, "cursor-blink", "b")) {
+                    int on = 1;
+                    if (sd_bus_message_read(m, "v", "b", &on) > 0) {
+                        out.caretBlink = on != 0;
+                    }
+                } else if (is(kInterface, "cursor-blink-time", "i")) {
+                    std::int32_t ms = 0;
+                    if (sd_bus_message_read(m, "v", "i", &ms) > 0) {
+                        out.caretBlinkTimeMs = ms;
+                    }
+                } else if (is(kInterface, "text-scaling-factor", "d")) {
+                    double factor = 1.0;
+                    if (sd_bus_message_read(m, "v", "d", &factor) > 0) {
+                        out.textScaling = factor;
+                    }
+                } else if (std::strcmp(space, kAppearance) != 0) {
+                    sd_bus_message_skip(m, "v");
+                } else if (std::strcmp(key, "color-scheme") == 0 && std::strcmp(contents, "u") == 0) {
                     std::uint32_t scheme = 0;
                     if (sd_bus_message_read(m, "v", "u", &scheme) > 0) {
                         out.colorScheme = scheme;
@@ -406,12 +438,11 @@ namespace newui {
                 while (sd_bus_message_enter_container(m, SD_BUS_TYPE_DICT_ENTRY, "sa{sv}") > 0) {
                     const char* space = nullptr;
                     sd_bus_message_read(m, "s", &space);
-                    if (space != nullptr && std::strcmp(space, kAppearance) == 0 &&
-                        sd_bus_message_enter_container(m, SD_BUS_TYPE_ARRAY, "{sv}") > 0) {
+                    if (isOurs(space) && sd_bus_message_enter_container(m, SD_BUS_TYPE_ARRAY, "{sv}") > 0) {
                         while (sd_bus_message_enter_container(m, SD_BUS_TYPE_DICT_ENTRY, "sv") > 0) {
                             const char* key = nullptr;
                             if (sd_bus_message_read(m, "s", &key) > 0) {
-                                readSetting(m, key, result);
+                                readSetting(m, space, key, result);
                             }
                             sd_bus_message_exit_container(m);
                         }
@@ -425,13 +456,13 @@ namespace newui {
                 return result;
             }
 
-            // The ReadAll call for the appearance settings; null if it can't be made.
+            // The ReadAll call for our namespaces; null if it can't be made.
             sd_bus_message* settingsCall(sd_bus* bus) {
                 sd_bus_message* m = nullptr;
                 if (sd_bus_message_new_method_call(bus, &m, kPortalService, kPortalPath, kSettingsInterface, "ReadAll") < 0) {
                     return nullptr;
                 }
-                if (sd_bus_message_append(m, "as", 1, kAppearance) < 0) {
+                if (sd_bus_message_append(m, "as", 3, kAppearance, kInterface, kMouse) < 0) {
                     sd_bus_message_unref(m);
                     return nullptr;
                 }
@@ -452,9 +483,9 @@ namespace newui {
                 static int onChanged(sd_bus_message* m, void* data, sd_bus_error*) {
                     const char* space = nullptr;
                     const char* key = nullptr;
-                    if (sd_bus_message_read(m, "ss", &space, &key) > 0 && std::strcmp(space, kAppearance) == 0) {
+                    if (sd_bus_message_read(m, "ss", &space, &key) > 0 && isOurs(space)) {
                         PortalAppearance change;
-                        readSetting(m, key, change);
+                        readSetting(m, space, key, change);
                         static_cast<AppearanceWatch*>(data)->reported(change);
                     }
                     return 0;

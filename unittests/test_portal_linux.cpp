@@ -5,6 +5,7 @@
 #include "../src/linux/appearance_linux.h"
 
 #include "newui/application.h"
+#include "newui/fontmanager.h"
 #include "newui/runloop.h"
 #include "newui/uicolormanager.h"
 
@@ -76,6 +77,11 @@ namespace {
         bool fail = false;   // answer the method with an error
         std::atomic<std::uint32_t> colorScheme{ 0 };
         std::atomic<bool> silent{ false };   // ReadAll gets no answer
+        std::atomic<bool> gnome{ false };    // ReadAll also answers GNOME's namespaces, with these
+        std::atomic<std::int32_t> doubleClick{ 300 };
+        std::atomic<bool> blink{ false };
+        std::atomic<std::int32_t> blinkTime{ 1000 };
+        std::atomic<double> scaling{ 1.25 };
 
         // SettingChanged, sent from the portal's own thread. accent: channels in 0 to 1, or outside for "none".
         void changeColorScheme(std::uint32_t scheme) {
@@ -88,6 +94,18 @@ namespace {
             run([this, r, g, b]() {
                 sd_bus_emit_signal(bus_, "/org/freedesktop/portal/desktop", "org.freedesktop.portal.Settings", "SettingChanged",
                                    "ssv", "org.freedesktop.appearance", "accent-color", "(ddd)", r, g, b);
+            });
+        }
+        void changeTextScaling(double factor) {
+            run([this, factor]() {
+                sd_bus_emit_signal(bus_, "/org/freedesktop/portal/desktop", "org.freedesktop.portal.Settings", "SettingChanged",
+                                   "ssv", "org.gnome.desktop.interface", "text-scaling-factor", "d", factor);
+            });
+        }
+        void changeDoubleClick(std::int32_t ms) {
+            run([this, ms]() {
+                sd_bus_emit_signal(bus_, "/org/freedesktop/portal/desktop", "org.freedesktop.portal.Settings", "SettingChanged",
+                                   "ssv", "org.gnome.desktop.peripherals.mouse", "double-click", "i", ms);
             });
         }
         // Another namespace's, and a key and type we don't know.
@@ -171,11 +189,25 @@ namespace {
             sd_bus_message* reply = nullptr;
             sd_bus_message_new_method_return(m, &reply);
             // A namespace that wasn't asked for, then ours with a key we don't know among the others.
-            sd_bus_message_append(reply, "a{sa{sv}}", 2,
-                                  "org.example.other", 1, "color-scheme", "u", 1u,
-                                  "org.freedesktop.appearance", 3, "contrast", "u", 0u,
-                                  "color-scheme", "u", self->colorScheme.load(),
-                                  "accent-color", "(ddd)", 0.2, 0.4, 0.6);
+            if (self->gnome) {
+                sd_bus_message_append(reply, "a{sa{sv}}", 4,
+                                      "org.example.other", 1, "color-scheme", "u", 1u,
+                                      "org.freedesktop.appearance", 3, "contrast", "u", 0u,
+                                      "color-scheme", "u", self->colorScheme.load(),
+                                      "accent-color", "(ddd)", 0.2, 0.4, 0.6,
+                                      "org.gnome.desktop.interface", 4, "gtk-theme", "s", "Adwaita",
+                                      "cursor-blink", "b", int(self->blink.load()),
+                                      "cursor-blink-time", "i", self->blinkTime.load(),
+                                      "text-scaling-factor", "d", self->scaling.load(),
+                                      "org.gnome.desktop.peripherals.mouse", 2, "double-click", "i", self->doubleClick.load(),
+                                      "speed", "d", 0.0);
+            } else {
+                sd_bus_message_append(reply, "a{sa{sv}}", 2,
+                                      "org.example.other", 1, "color-scheme", "u", 1u,
+                                      "org.freedesktop.appearance", 3, "contrast", "u", 0u,
+                                      "color-scheme", "u", self->colorScheme.load(),
+                                      "accent-color", "(ddd)", 0.2, 0.4, 0.6);
+            }
             sd_bus_send(nullptr, reply, nullptr);
             sd_bus_message_unref(reply);
             return 1;
@@ -412,6 +444,21 @@ TEST_F(LinuxPortalBus, TheAppearanceIsRead) {
     EXPECT_DOUBLE_EQ(now.accent->b, 0.6);
 }
 
+TEST_F(LinuxPortalBus, GnomesSettingsAreRead) {
+    portal_.gnome = true;
+    PortalAppearance now;
+    ASSERT_TRUE(readPortalAppearance(now, 5000));
+    ASSERT_TRUE(now.colorScheme.has_value()) << "the appearance as well";
+    ASSERT_TRUE(now.doubleClickMs.has_value());
+    EXPECT_EQ(*now.doubleClickMs, 300);
+    ASSERT_TRUE(now.caretBlink.has_value());
+    EXPECT_FALSE(*now.caretBlink);
+    ASSERT_TRUE(now.caretBlinkTimeMs.has_value());
+    EXPECT_EQ(*now.caretBlinkTimeMs, 1000);
+    ASSERT_TRUE(now.textScaling.has_value());
+    EXPECT_DOUBLE_EQ(*now.textScaling, 1.25);
+}
+
 TEST_F(LinuxPortalBus, APortalThatDoesNotAnswerIsGivenUpOn) {
     portal_.silent = true;
     PortalAppearance now;
@@ -480,6 +527,28 @@ static void changesReachTheColorsAndTheApplication(FakePortal& portal, RunLoop& 
     ASSERT_TRUE(pumpUntil([&]() { return accents > 2; }));
     EXPECT_EQ(highlight(), fallback);
     EXPECT_EQ(themes, 2);
+
+    // GNOME's text scaling: the UI font is read again, and everything told once it's a different size.
+    const float plain = FontManager::getSystemFont(SystemUIFont::Message).size();
+    int fontChanges = 0;
+    ScopedConnection font = FontManager::instance().onUiFontChanged.add([&](FontManager&) {
+        ++fontChanges;
+        return SyncReturn(SyncReturn::Ignored);
+    });
+    FontManager::uiFont();   // the UI font base read before the change, as an application's would be
+    portal.changeTextScaling(1.5);
+    ASSERT_TRUE(pumpUntil([&]() { return fontChanges > 0; }));
+    EXPECT_FLOAT_EQ(FontManager::getSystemFont(SystemUIFont::Message).size(), plain * 1.5f);
+    portal.changeTextScaling(1.0);
+    ASSERT_TRUE(pumpUntil([&]() { return fontChanges > 1; }));
+    EXPECT_FLOAT_EQ(FontManager::getSystemFont(SystemUIFont::Message).size(), plain);
+    EXPECT_EQ(themes, 2) << "not a theme change";
+
+    // The double-click time is simply used from then on.
+    portal.changeDoubleClick(250);
+    ASSERT_TRUE(pumpUntil([&]() { return desktopDoubleClickMs() == 250u; }));
+    portal.changeDoubleClick(0);   // out of range: the default
+    ASSERT_TRUE(pumpUntil([&]() { return desktopDoubleClickMs() == 500u; }));
 }
 
 TEST_F(LinuxPortalBus, ChangesReachTheColorsAndTheApplication) {

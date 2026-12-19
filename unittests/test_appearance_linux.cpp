@@ -43,6 +43,16 @@ namespace {
             UIColorManager::isDarkMode();   // the first read, if nothing made it yet
             adoptAppearance(scheme(0));
             adoptAppearance(accent(-1, -1, -1));
+            adoptAppearance(desktopDefaults());
+        }
+        // Back to what a desktop that reports nothing gets.
+        static PortalAppearance desktopDefaults() {
+            PortalAppearance a;
+            a.doubleClickMs = 0;
+            a.caretBlink = true;
+            a.caretBlinkTimeMs = 0;
+            a.textScaling = 1.0;
+            return a;
         }
     };
 
@@ -84,4 +94,35 @@ TEST_F(LinuxAppearance, TheAccentIsTheHighlightWithReadableText) {
 TEST_F(LinuxAppearance, BlackIsAnAccentToo) {
     EXPECT_TRUE(adoptAppearance(accent(0.0, 0.0, 0.0)).accent);
     EXPECT_EQ(UIColorManager::colorFor(UIColorRole::HighlightBackground), Color(0x000000u, false));
+}
+
+TEST_F(LinuxAppearance, GnomesSettingsAndTheirDefaults) {
+    EXPECT_EQ(desktopDoubleClickMs(), 500u) << "nothing reported: Windows' default";
+    EXPECT_EQ(desktopCaretBlinkMs(), 530u);
+    EXPECT_DOUBLE_EQ(desktopTextScaling(), 1.0);
+
+    PortalAppearance gnome;
+    gnome.doubleClickMs = 400;
+    gnome.caretBlinkTimeMs = 1200;   // GNOME's default: a whole cycle
+    gnome.textScaling = 1.25;
+    const AppearanceChange change = adoptAppearance(gnome);
+    EXPECT_TRUE(change.textScaling);
+    EXPECT_FALSE(change.mode || change.accent);
+    EXPECT_EQ(desktopDoubleClickMs(), 400u);
+    EXPECT_EQ(desktopCaretBlinkMs(), 600u) << "each half of the cycle";
+    EXPECT_DOUBLE_EQ(desktopTextScaling(), 1.25);
+    EXPECT_FALSE(adoptAppearance(gnome).textScaling) << "no change";
+
+    PortalAppearance off;
+    off.caretBlink = false;
+    adoptAppearance(off);
+    EXPECT_EQ(desktopCaretBlinkMs(), 0u) << "no blinking";
+    EXPECT_EQ(desktopDoubleClickMs(), 400u) << "not reported: kept";
+
+    PortalAppearance odd;
+    odd.doubleClickMs = -5;
+    odd.textScaling = 0.0;
+    EXPECT_TRUE(adoptAppearance(odd).textScaling);
+    EXPECT_EQ(desktopDoubleClickMs(), 500u) << "out of range: the default";
+    EXPECT_DOUBLE_EQ(desktopTextScaling(), 1.0);
 }

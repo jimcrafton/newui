@@ -4,6 +4,7 @@
 #include "newui/font.h"
 #include "../fontmanager_platform.h"
 #include "textshaping_linux.h"
+#include "appearance_linux.h"
 
 #include <fontconfig/fontconfig.h>
 
@@ -382,11 +383,11 @@ namespace detail {
 
     // Selawik, bundled (3rdparty/selawik): Segoe UI's metrics, so the Fluent look comes out the size it is on Windows.
     // Sizes are pixels, as on Windows: 12px is Windows' 9pt message font at 100%. The desktop's sans-serif only if the
-    // bundled copy couldn't be loaded.
-    // TODO(linuxport): GNOME's text-scaling-factor (settings portal, Phase 2a) on top.
+    // bundled copy couldn't be loaded. GNOME's text scaling (Accessibility > Large Text, or Tweaks' scaling factor) on
+    // top, through the settings portal (appearance_linux.h), as GTK applies it.
     Font FontManager::getSystemFont(SystemUIFont) {
         static const std::string family = FontManager::isAvailable("Selawik") ? std::string("Selawik") : uiFontFamily();
-        return Font(family, 12.0f);
+        return Font(family, float(12.0 * detail::desktopTextScaling()));
     }
 
 }

@@ -1,13 +1,16 @@
 // The Linux half of UIColorManager: the Fluent palette (light and dark), as the Fluent look Linux draws with expects
 // (docs/linux-wayland-port-plan.md 7.10), with the desktop's light/dark choice and accent colour from the settings
-// portal. A desktop that reports neither: light, with the default Fluent blue.
+// portal. A desktop that reports neither: light, with the default Fluent blue. GNOME's double-click time, caret blink and
+// text scaling come with them (appearance_linux.h).
 #include "newui/uicolormanager.h"
 #include "../uicolormanager_platform.h"
 #include "appearance_linux.h"
 #include "portal_linux.h"
 #include "newui/application.h"
+#include "newui/fontmanager.h"
 #include "newui/themedata.h"
 
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <mutex>
@@ -21,6 +24,10 @@ namespace newui {
             // What the portal last reported. Read from any thread, as the colours are.
             std::atomic<bool> systemDark{ false };
             std::atomic<std::uint32_t> systemAccent{ 0 };   // 0: none; else 0xFF000000 | RGB
+            std::atomic<std::int32_t> doubleClickMs{ 0 };   // 0: not reported
+            std::atomic<bool> caretBlinks{ true };
+            std::atomic<std::int32_t> caretBlinkTimeMs{ 0 };   // a whole cycle; 0: not reported
+            std::atomic<double> textScaling{ 1.0 };
             std::once_flag firstRead;
 
             // The first colour an application asks for may come before its run loop (building its window): the portal is
@@ -56,12 +63,48 @@ namespace newui {
                     ? 0xFF000000u | (channel(c.r) << 16) | (channel(c.g) << 8) | channel(c.b) : 0u;
                 change.accent = systemAccent.exchange(accent) != accent;
             }
+            if (reported.doubleClickMs.has_value()) {
+                doubleClickMs = std::max(*reported.doubleClickMs, 0);
+            }
+            if (reported.caretBlink.has_value()) {
+                caretBlinks = *reported.caretBlink;
+            }
+            if (reported.caretBlinkTimeMs.has_value()) {
+                caretBlinkTimeMs = std::max(*reported.caretBlinkTimeMs, 0);
+            }
+            if (reported.textScaling.has_value()) {
+                const double factor = *reported.textScaling > 0.0 ? *reported.textScaling : 1.0;
+                change.textScaling = textScaling.exchange(factor) != factor;
+            }
             return change;
+        }
+
+        unsigned desktopDoubleClickMs() {
+            ensureRead();
+            const std::int32_t ms = doubleClickMs.load();
+            return ms > 0 ? unsigned(ms) : 500u;
+        }
+
+        unsigned desktopCaretBlinkMs() {
+            ensureRead();
+            if (!caretBlinks.load()) {
+                return 0;
+            }
+            const std::int32_t cycle = caretBlinkTimeMs.load();
+            return cycle > 0 ? std::max(unsigned(cycle) / 2u, 1u) : 530u;
+        }
+
+        double desktopTextScaling() {
+            ensureRead();
+            return textScaling.load();
         }
 
         // Windows' order: the theme data of the new mode, everything redrawn, then the application told.
         void appearanceReported(const PortalAppearance& reported) {
             const AppearanceChange change = adoptAppearance(reported);
+            if (change.textScaling) {
+                FontManager::refreshSystemUiFont();   // tells onUiFontChanged when the UI font's size changed
+            }
             if (!change.mode && !change.accent) {
                 return;
             }
