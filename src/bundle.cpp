@@ -204,6 +204,7 @@ namespace newui {
         appName_.clear();
         appVersion_.clear();
         company_.clear();
+        identifier_.clear();
 
         if (packaged_) {
             detail::readPackageInfo(executableDir_, appName_, appVersion_, company_);
@@ -218,6 +219,12 @@ namespace newui {
         appName_ = doc["name"].get_c_str("");
         appVersion_ = doc["version"].get_c_str("");
         company_ = doc["company"].get_c_str("");
+        identifier_ = doc["identifier"].get_c_str("");
+    }
+
+    const std::string& Bundle::appIdentifier() const {
+        ensureInfoLoaded();
+        return identifier_;
     }
 
     const std::string& Bundle::company() const {

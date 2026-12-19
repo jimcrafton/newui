@@ -10,7 +10,30 @@ and what's open. Claude doesn't commit; changes stay in the working tree.
 
 ## Status
 
-### Phase 3, step 2 (xdg-activation) (2026-12-17): not yet committed
+### Phase 3, step 3 (.desktop file and icon) (2026-12-18): not yet committed
+
+* App id: `Bundle::appIdentifier()` (shared: `bundle.h/.cpp`) reads an optional reverse-DNS `"identifier"` from
+  Info.json; on Linux `detail::applicationId()` makes it the windows' app id (Frame, Dialog, ToolFrame, and the
+  xdg-activation token's), else `Application::getName()` as before. `tools/bundlegen --identifier` writes it.
+* `newui_add_desktop_entry(target ID NAME [ICON .svg/.png] [COMMENT] [CATEGORIES] [STARTUP_WM_CLASS])` (top-level
+  `CMakeLists.txt`, does nothing off Linux): `<ID>.desktop` (Name, Icon, Categories, StartupNotify, StartupWMClass:
+  the target's name unless given, which is the app id when there's no identifier) and the icon under
+  `share/icons/hicolor` (scalable, or 256x256 for a PNG), installed by `cmake --install`. Targets
+  `<target>-desktop-user` / `-desktop-user-remove` put them in (take them out of) `~/.local/share` with `Exec` at the
+  program as built, for a build run from its folder.
+* The Linux examples have entries: `org.newui.examples.<name>`, "newui <name>", `examples/example-icon.svg`. On Fedora:
+  `cmake --build . --target controls1-desktop-user`, then run `./controls1`: the dock and Alt+Tab show "newui
+  controls1" with the icon. Without it GNOME shows the program's name and a generic icon.
+* Checked on headless GNOME Shell 46 (`~/build/linuxport-tools/appid/run.sh ~/build/newui-gcc`; an extension in the
+  private session turns on unsafe mode so `Eval` can ask `Shell.WindowTracker`): no .desktop gives a window-only app;
+  the generated one is matched through StartupWMClass and its Name shown; with an Info.json identifier the app id is
+  the identifier and the file is matched by name. 4/4. `desktop-file-validate` passes on both generated files.
+* Tests: `test_bundle_linux.cpp` +1 (the identifier, and none without the key or the file). `newui_tests`: 952 GCC and
+  Clang, 851 headless; GUI suites pass.
+* Left: no per-window icon (xdg-toplevel-icon: KDE has it, GNOME 46 doesn't); the Mac reads its identifier from
+  Info.plist, not this key.
+
+### Phase 3, step 2 (xdg-activation) (2026-12-17): committed (5a8ac7a, 858458c)
 
 * `xdg-activation-v1` vendored (`3rdparty/wayland-protocols`, `generated/` regenerated with wayland-scanner 1.22.0) and
   bound where offered. `WaylandWindow::activate()` runs when a Frame is created and when a Dialog is shown (modal or

@@ -332,6 +332,11 @@ namespace newui {
         // SettingsManager to pick the settings folder (<root>\<company>\<app>); no fallback.
         const std::string& company() const;
 
+        // Info.json's optional "identifier" key, reverse-DNS ("org.example.MyApp") - "" if the file or the key is
+        // absent; no fallback. On Linux it is the windows' app id, which the desktop matches to the app's .desktop
+        // file (named <identifier>.desktop); without it the app id is Application::getName().
+        const std::string& appIdentifier() const;
+
     private:
         Bundle();
 
@@ -353,6 +358,7 @@ namespace newui {
         mutable std::string appName_;      // from Info.json only ("" if absent) - never overwritten by the fallback
         mutable std::string appVersion_;
         mutable std::string company_;
+        mutable std::string identifier_;
         mutable std::string resolvedAppName_;  // scratch buffer for appName()'s live Application fallback
 
         // loadCachedImage()'s own cache - keyed by "<relativePath>@<width>x<height>"

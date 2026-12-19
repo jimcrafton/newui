@@ -3,6 +3,7 @@
 #include "wayland.h"
 #include "../appearance_linux.h"
 #include "newui/application.h"
+#include "newui/bundle.h"
 #include "newui/themedata.h"
 #include "../../application_platform.h"
 #include "../../dialogs_platform.h"
@@ -67,10 +68,19 @@ namespace newui {
 
     }
 
+    namespace detail {
+
+        std::string applicationId() {
+            const std::string& identifier = Bundle::instance().appIdentifier();
+            return identifier.empty() ? Application::instance().getName() : identifier;
+        }
+
+    }
+
     bool Frame::initialize() {
         auto* window = new detail::WaylandWindow(*this);
         // The app id names the application to the desktop (its .desktop file, the dock's grouping).
-        if (!window->create(title_, Application::instance().getName(), bounds_.size())) {
+        if (!window->create(title_, detail::applicationId(), bounds_.size())) {
             delete window;
             return false;
         }

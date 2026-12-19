@@ -3,14 +3,14 @@
 (include/newui/bundle.h) expects to find next to an app's .exe:
 
     <target_dir>/
-        Info.json          ("name"/"version", read by Bundle::appName()/appVersion())
+        Info.json          ("name"/"version"/"identifier", read by Bundle::appName()/appVersion()/appIdentifier())
         Resources/
             Fonts/
             Images/
             UIs/           (saveViewTree()/saveViewTreeToFile() output)
 
 Usage:
-    python bundlegen.py <target_dir> --name "My App" [--version 1.0.0] [--force]
+    python bundlegen.py <target_dir> --name "My App" [--version 1.0.0] [--identifier org.example.MyApp] [--force]
 
 target_dir is wherever you want this layout to live - point it straight at
 a build output directory for quick manual testing, or at a source-tree
@@ -51,7 +51,7 @@ def ensure_dir_with_gitkeep(path: str) -> bool:
     return created
 
 
-def write_info_json(target_dir: str, name: str, version: str, force: bool) -> bool:
+def write_info_json(target_dir: str, name: str, version: str, force: bool, identifier: str = "") -> bool:
     """Writes Info.json (see newui::Bundle::ensureInfoLoaded()). Returns
     True if it was written, False if left alone (already exists, no
     --force)."""
@@ -62,6 +62,8 @@ def write_info_json(target_dir: str, name: str, version: str, force: bool) -> bo
     info = {"name": name}
     if version:
         info["version"] = version
+    if identifier:
+        info["identifier"] = identifier
 
     with open(path, "w", encoding="utf-8") as f:
         json.dump(info, f, indent=2)
@@ -78,6 +80,9 @@ def main() -> int:
     parser.add_argument("--name", required=True, help='App name written to Info.json\'s "name" field.')
     parser.add_argument("--version", default="",
         help='App version written to Info.json\'s "version" field (field is omitted entirely if not given).')
+    parser.add_argument("--identifier", default="",
+        help='Reverse-DNS id written to Info.json\'s "identifier" field (Linux: the app id, which names the app\'s '
+             '.desktop file; omitted if not given).')
     parser.add_argument("--force", action="store_true",
         help="Overwrite an existing Info.json instead of leaving it alone.")
     args = parser.parse_args()
@@ -90,7 +95,7 @@ def main() -> int:
         print(f"{'created' if created else 'exists '}  {subdir}")
 
     info_path = os.path.join(args.target_dir, "Info.json")
-    if write_info_json(args.target_dir, args.name, args.version, args.force):
+    if write_info_json(args.target_dir, args.name, args.version, args.force, args.identifier):
         print(f"created  {info_path}")
     else:
         print(f"skipped  {info_path} (already exists - pass --force to overwrite)")

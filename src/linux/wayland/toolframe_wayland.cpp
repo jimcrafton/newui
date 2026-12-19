@@ -31,7 +31,7 @@ namespace newui {
         owner_ = owner;
 
         auto* window = new detail::WaylandWindow(*this);
-        window->prepare(title_, Application::instance().getName(), bounds_.size(), ownerWindow->toplevel());
+        window->prepare(title_, detail::applicationId(), bounds_.size(), ownerWindow->toplevel());
         window->setMinimumSize(minimumSize_);
         window->setTakesKeyboard(activatesOnClick_);
         window->onCloseRequested = [this]() {
@@ -60,7 +60,7 @@ namespace newui {
         setBounds(screenBounds);
         detail::WaylandWindow* window = detail::windowOf(frameHandle_);
         if (window != nullptr && !window->isShown()) {
-            window->prepare(title_, Application::instance().getName(), screenBounds.size(), window->owner());
+            window->prepare(title_, detail::applicationId(), screenBounds.size(), window->owner());
             updateViewBounds();
         }
     }

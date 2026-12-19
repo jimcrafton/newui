@@ -380,7 +380,7 @@ the `input` command, `LinuxApp` in the driver, `examples/tests/gui/test_mvc1_gui
 | Service                | Linux                                                                          |
 |------------------------|--------------------------------------------------------------------------------|
 | Bundle path            | `/proc/self/exe`; `Resources/` and `Info.json` next to it, as on Windows        |
-| App identity           | `app_id` = reverse-DNS from `Info.json` (matches the `.desktop` file name)      |
+| App identity           | `app_id` = Info.json `"identifier"` (reverse-DNS, the `.desktop` file name), else the app name (`StartupWMClass`) |
 | Settings               | `$XDG_CONFIG_HOME/<company>/<app>/settings.json`; machine scope read from `/etc/xdg/<company>/<app>/` (not writable by users: machine writes fail, as for sandboxed Apple apps) |
 | Special folders        | XDG base dirs and `user-dirs.dirs`                                             |
 | File watcher           | inotify                                                                        |

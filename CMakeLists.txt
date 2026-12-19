@@ -543,6 +543,86 @@ function(newui_add_bundle_info target infoJsonPath)
     endif()
 endfunction()
 
+# Linux: the .desktop file that names a program to the desktop (its name and icon in the dock, the app grid, Alt+Tab),
+# and its icon. ID: reverse-DNS, the file's name (<ID>.desktop) and the icon's; NAME: what the desktop shows. The
+# desktop finds the file for a window by its app id: Info.json's "identifier" (which should then be ID), else
+# Application::getName(), which StartupWMCLASS (default: the target's name) names.
+#
+#   newui_add_desktop_entry(target ID org.example.MyApp NAME "My App"
+#                           [ICON path/to/icon.svg|.png (256x256)] [COMMENT "..."] [CATEGORIES "Utility;"]
+#                           [STARTUP_WM_CLASS name])
+#
+# `cmake --install` puts both under <prefix>/share (installing the program itself to <prefix>/bin is the app's own
+# install(TARGETS) call). The target <target>-desktop-user puts them in ~/.local/share for the program as built, so a
+# build run from its folder shows with its name and icon; <target>-desktop-user-remove takes them out again.
+# Elsewhere than Linux this does nothing.
+function(newui_add_desktop_entry target)
+    if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        return()
+    endif()
+    cmake_parse_arguments(entry "" "ID;NAME;ICON;COMMENT;STARTUP_WM_CLASS" "CATEGORIES" ${ARGN})
+    if(NOT entry_ID OR NOT entry_NAME)
+        message(FATAL_ERROR "newui_add_desktop_entry(${target}): ID and NAME are required")
+    endif()
+    if(NOT entry_STARTUP_WM_CLASS)
+        set(entry_STARTUP_WM_CLASS "${target}")
+    endif()
+    if(NOT entry_CATEGORIES)
+        set(entry_CATEGORIES "Utility")
+    endif()
+    list(JOIN entry_CATEGORIES ";" categories)
+    include(GNUInstallDirs)
+    set(icon "application-x-executable")
+    if(entry_ICON)
+        get_filename_component(iconPath "${entry_ICON}" ABSOLUTE)
+        get_filename_component(iconExt "${iconPath}" LAST_EXT)
+        string(TOLOWER "${iconExt}" iconExt)
+        if(iconExt STREQUAL ".svg")
+            set(iconDir "icons/hicolor/scalable/apps")
+        elseif(iconExt STREQUAL ".png")
+            set(iconDir "icons/hicolor/256x256/apps")
+        else()
+            message(FATAL_ERROR "newui_add_desktop_entry(${target}): ICON must be .svg or .png")
+        endif()
+        set(icon "${entry_ID}")
+    endif()
+    set(body "[Desktop Entry]\nType=Application\nName=${entry_NAME}\n")
+    if(entry_COMMENT)
+        string(APPEND body "Comment=${entry_COMMENT}\n")
+    endif()
+    string(APPEND body "Icon=${icon}\nCategories=${categories};\nStartupNotify=true\nStartupWMClass=${entry_STARTUP_WM_CLASS}\n")
+    set(out "${CMAKE_CURRENT_BINARY_DIR}/newui-desktop/${target}")
+    file(GENERATE OUTPUT "${out}/installed/${entry_ID}.desktop"
+         CONTENT "${body}Exec=\"${CMAKE_INSTALL_FULL_BINDIR}/$<TARGET_FILE_NAME:${target}>\"\n")
+    file(GENERATE OUTPUT "${out}/user/${entry_ID}.desktop"
+         CONTENT "${body}Exec=\"$<TARGET_FILE:${target}>\"\n")
+    install(FILES "${out}/installed/${entry_ID}.desktop" DESTINATION "${CMAKE_INSTALL_DATADIR}/applications")
+    set(userData "$ENV{XDG_DATA_HOME}")
+    if(NOT userData)
+        set(userData "$ENV{HOME}/.local/share")
+    endif()
+    set(copyIcon "")
+    set(removeIcon "")
+    if(entry_ICON)
+        install(FILES "${iconPath}" DESTINATION "${CMAKE_INSTALL_DATADIR}/${iconDir}" RENAME "${entry_ID}${iconExt}")
+        set(copyIcon COMMAND ${CMAKE_COMMAND} -E make_directory "${userData}/${iconDir}"
+                     COMMAND ${CMAKE_COMMAND} -E copy "${iconPath}" "${userData}/${iconDir}/${entry_ID}${iconExt}")
+        set(removeIcon COMMAND ${CMAKE_COMMAND} -E rm -f "${userData}/${iconDir}/${entry_ID}${iconExt}")
+    endif()
+    add_custom_target(${target}-desktop-user
+        COMMAND ${CMAKE_COMMAND} -E make_directory "${userData}/applications"
+        COMMAND ${CMAKE_COMMAND} -E copy "${out}/user/${entry_ID}.desktop" "${userData}/applications/${entry_ID}.desktop"
+        ${copyIcon}
+        COMMENT "Putting ${entry_ID}.desktop for ${target} in ${userData}"
+        VERBATIM)
+    add_dependencies(${target}-desktop-user ${target})
+    add_custom_target(${target}-desktop-user-remove
+        COMMAND ${CMAKE_COMMAND} -E rm -f "${userData}/applications/${entry_ID}.desktop"
+        ${removeIcon}
+        COMMENT "Taking ${entry_ID}.desktop for ${target} out of ${userData}"
+        VERBATIM)
+endfunction()
+
 # The app, examples, demos, automation and unit tests are still Windows-only (TODO(macport): Step 4.4 brings the
 # platform-neutral tests over).
 if(WIN32)
@@ -583,6 +663,11 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NEWUI_WAYLAND)
     foreach(example example1 layout1 animation1 themes1 controls1 mvc1 popuptool1 command1 dialogs1 dragdrop1)
         add_executable(${example} examples/${example}.cpp)
         target_link_libraries(${example} PRIVATE newui)
+    endforeach()
+    # Their .desktop files and icon (`cmake --build . --target dialogs1-desktop-user` for a build run from here).
+    foreach(example example1 layout1 animation1 themes1 controls1 mvc1 popuptool1 command1 dialogs1 dragdrop1)
+        newui_add_desktop_entry(${example} ID org.newui.examples.${example} NAME "newui ${example}"
+            ICON "${CMAKE_CURRENT_SOURCE_DIR}/examples/example-icon.svg" COMMENT "A newui example" CATEGORIES "Development")
     endforeach()
     # GUI automation (automation.md): `mvc1 --automation <name>` serves it to the test driver (examples/tests/gui).
     foreach(example mvc1 popuptool1 command1 dialogs1 dragdrop1)

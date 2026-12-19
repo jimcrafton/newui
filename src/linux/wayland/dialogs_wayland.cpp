@@ -156,7 +156,7 @@ namespace newui {
 
         auto* window = new detail::WaylandWindow(*this);
         window->setDialog();
-        window->prepare(title_, Application::instance().getName(), bounds_.size(), owner);
+        window->prepare(title_, detail::applicationId(), bounds_.size(), owner);
         frameHandle_ = window;
         if (!frameCreated()) {
             frameHandle_ = nullptr;

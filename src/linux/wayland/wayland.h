@@ -83,6 +83,10 @@ namespace newui {
         };
 
         // The window of a frame or view handle; null for anything else.
+        // The windows' app id, which the desktop matches to the app's .desktop file: Info.json's "identifier"
+        // (Bundle::appIdentifier()), else Application::getName().
+        std::string applicationId();
+
         WaylandWindow* windowOf(NativeWindowHandle handle);
 
         class WaylandConnection;
