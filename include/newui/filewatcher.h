@@ -15,8 +15,8 @@ namespace newui {
 
 class RunLoop;
 
-// Watches folders for file changes. Each watch runs on its own worker thread (blocked in
-// ReadDirectoryChangesW), so watching never touches the UI thread. Raw OS notifications are
+// Watches folders for file changes. Each watch runs on its own worker (a thread blocked in
+// ReadDirectoryChangesW on Windows, an FSEvents stream and its queue on macOS), so watching never touches the UI thread. Raw OS notifications are
 // coalesced over a quiet period (an editor save is several events) and delivered as one batch:
 // the worker posts to the RunLoop given at construction, and that task fires onChanged on the
 // loop's own thread.
@@ -74,9 +74,11 @@ public:
 
     Delegate<FileWatcher, const Changes&> onChanged;
 
-private:
+    // Implementation details (the per-platform workers in src/ name them); not part of the API.
     struct Watch;
     struct State;
+
+private:
     struct FileEntry {
         Watch* watch = nullptr;
         std::string key;   // the file's lower-cased path

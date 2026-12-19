@@ -213,7 +213,7 @@ if(WIN32)
         "src/win32/themedstyles.cpp"
         "src/bundle_frames.cpp"
         "src/win32/bundle_win32.cpp"
-        "src/filewatcher.cpp"
+        "src/filewatcher.cpp" "src/filewatcher_internal.h" "src/win32/filewatcher_win32.cpp"
         "src/win32/cursor_win32.cpp"
         "src/win32/uiinputmanager_win32.cpp"
         "src/win32/graphics_win32.cpp"
@@ -269,6 +269,7 @@ if(APPLE)
         "src/bundle_frames.cpp"
         "src/apple/bundle_apple.cpp"
         "src/apple/specialfolders_apple.cpp"
+        "src/apple/stringutils_apple.cpp"
         "src/apple/runloop_apple.cpp"
         "src/apple/text_apple.cpp"
         "src/text.cpp"
@@ -300,9 +301,9 @@ if(APPLE)
             "src/macos/textinput_macos.mm"
             "src/macos/dragndrop_macos.mm"
             "src/macos/appearance_macos.mm")
-        target_sources(newui PRIVATE ${newui_macos_sources})
+        target_sources(newui PRIVATE ${newui_macos_sources} "src/filewatcher.cpp" "src/filewatcher_internal.h" "src/macos/filewatcher_macos.cpp")
         set_source_files_properties(${newui_macos_sources} PROPERTIES COMPILE_FLAGS "-fobjc-arc")
-        target_link_libraries(newui PUBLIC "-framework AppKit" "-framework QuartzCore"
+        target_link_libraries(newui PUBLIC "-framework CoreServices" "-framework AppKit" "-framework QuartzCore"
                               "-framework UniformTypeIdentifiers")
     endif()
 endif()

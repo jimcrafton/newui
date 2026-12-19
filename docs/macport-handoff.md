@@ -784,6 +784,20 @@ it is not notarized for distribution; the automation build is for development on
 when it ends normally, but not if it is killed outright, so a stray automation-enabled `manyrows` may be left listening
 (same-user only): `pkill manyrows` and delete leftover `ng_*.sock` files in `$TMPDIR`.
 
+## FileWatcher on the Mac (2026-12-18), Windows build pending
+
+`FileWatcher` (include/newui/filewatcher.h) was entirely Win32. Now split: `src/filewatcher.cpp` is portable (delivery to the
+loop, watch/watchFile bookkeeping), `src/filewatcher_internal.h` has the shared pieces (`State`, `Watch`, `Pending`),
+`src/win32/filewatcher_win32.cpp` is the old worker moved verbatim (plus `Watch::Native`), and
+`src/macos/filewatcher_macos.cpp` is new: one FSEvents stream per watch on a private serial queue, debounce by a timer on that
+queue. `Watch` and `State` are now public (declared) in the header, as implementation details the per-platform files name.
+FSEvents flags are cumulative and include events from just before the stream started, so a startup scan of the tree
+(`Worker::scan`) decides added / modified / removed, with `lstat` at event time. The cost is one directory scan per watch.
+Also new: `src/apple/stringutils_apple.cpp` (`toLowerCase` via CoreFoundation; it was Windows-only). Not built on iOS (no
+FSEvents) or Linux (inotify later). `test_filewatcher.cpp` now builds on the Mac (it used `GetCurrentProcessId`).
+Mac: 23 FileWatcher tests pass, repeated 6 times; whole suite 882 pass. **Windows: please build and run
+`newui_tests` (the code moved but should be identical).**
+
 ## Upstream merge brought onto the Mac (2026-12-13), Windows build pending
 
 Fast-forwarded `macport` to `6f1a02d` (the user merged `main`'s ownership / control-size / input-manager work, via

@@ -11,17 +11,30 @@
 #include <mutex>
 #include <thread>
 
+#ifndef _WIN32
+#include <unistd.h>
+#endif
+
 namespace fs = std::filesystem;
 using newui::FileWatcher;
 
 namespace {
+
+    unsigned long processId()
+    {
+#ifdef _WIN32
+        return ::GetCurrentProcessId();
+#else
+        return static_cast<unsigned long>(::getpid());
+#endif
+    }
 
     // A temp folder, a RunLoop on its own thread, and a FileWatcher whose batches are collected.
     class FileWatcherTest : public ::testing::Test {
     protected:
         void SetUp() override
         {
-            dir_ = fs::temp_directory_path() / ("newui_filewatcher_" + std::to_string(::GetCurrentProcessId()) + "_" +
+            dir_ = fs::temp_directory_path() / ("newui_filewatcher_" + std::to_string(processId()) + "_" +
                                                ::testing::UnitTest::GetInstance()->current_test_info()->name());
             fs::remove_all(dir_);
             fs::create_directories(dir_);
