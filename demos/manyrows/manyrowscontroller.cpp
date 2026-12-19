@@ -178,7 +178,8 @@ namespace manyrows {
                 showError("Could not open " + loader->path() + "\n\n" + loader->error());
                 break;
             case ManyRowsLoader::State::Cancelled:
-            case ManyRowsLoader::State::Running:
+            case ManyRowsLoader::State::Running:         // not finished: not reached
+            case ManyRowsLoader::State::AwaitingSheet:   // likewise
                 onStatus(*this, "Load of " + name + " cancelled");
                 break;
         }

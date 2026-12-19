@@ -10,7 +10,18 @@ and what's open. Claude doesn't commit; changes stay in the working tree.
 
 ## Status
 
-### Phase 3, step 6 (the sketch demo on Linux) (2026-12-18): not yet committed
+### manyrows demo on Linux (2026-12-18): not yet committed
+
+* `add_subdirectory(demos/manyrows)` in the Linux block of the top-level CMakeLists.txt. It needed no code changes:
+  the Mac port had already made it portable.
+* One Clang -Wswitch warning: `ManyRowsController::finishLoad()` had no case for `AwaitingSheet`; like `Running` it
+  can't be reached there (it runs once the loader has finished). Grouped with them.
+* Tests: `manyrows_tests` 131 (GCC and Clang); `manyrows --check` and `manyrows_lite --check` load the 1,000,000-row
+  model. Driven through automation (newui's file dialog): a click selects B1 and fills the name box and formula bar,
+  typing edits the cell, Ctrl+Z undoes it, Z-A sorts, Ctrl+End reaches J1000000, File > Save As writes a CSV of all
+  1,000,001 lines. Screenshots of both apps under sway look right. No GUI suite of its own yet.
+
+### Phase 3, step 6 (the sketch demo on Linux) (2026-12-18): committed
 
 Phase 3's goal was "curvy runs on Linux"; curvy is another repository, so the sketch demo (`demos/sketch`, a vector
 editor of about 27,000 lines) stands in for it.
@@ -36,6 +47,7 @@ editor of about 27,000 lines) stands in for it.
   GUI suites pass.
 * Note: `newui_add_resources` copies `Resources/` after a link only, so a changed `.newui` reaches the build folder
   when the program relinks (all platforms, unchanged).
+* Fedora hand test (2026-12-18, the user): sketch runs; drawing, blend modes and gradient fills work.
 * A pen draws in sketch as the mouse does; sketch doesn't read `penState()` (no pressure) on any platform yet.
 
 ### Phase 3, step 5 (KDE and sway smoke test) (2026-12-18): not yet committed (one example fix)
