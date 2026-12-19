@@ -27,6 +27,11 @@ from newui_guitest import AppTestCase, dark, differs, main      # noqa: E402
 
 SKETCH_EXE = os.path.join(REPO, "build", "demos", "sketch", "Debug", "sketch.exe")     # the default; --exe overrides it
 
+# On Linux the desktop's file dialog is another program (the portal's): sketch shows the one newui draws, which the tests
+# can drive. Read when the app starts, so set for every test.
+if sys.platform.startswith("linux"):
+    os.environ["NEWUI_FILE_DIALOG"] = "newui"
+
 
 def stroke_blue(p):
     """The default stroke colour (#2f5fb3): clearly bluer than the pale fill (#d9e6ff), the white page and the grey grid."""
@@ -314,14 +319,34 @@ class Files(SketchCase):
         self.assertIsNotNone(item, "no 'Export As PDF...' in the File menu")
         self.app.click_at(item.box.center, False, False)
 
-        self.app.wait_for_dialog()               # only type into it once it is the foreground window
-        time.sleep(0.5)
-        self.app.type_raw(out)
-        self.app.key_raw("enter")
+        if sys.platform.startswith("linux"):
+            # newui's own dialog: the folder in its path box, the name in its name box.
+            self.app.wait_until(lambda: self._file_dialog_open(), "the save dialog to open", timeout=5)
+            for field, text in (("fileDialogPath", os.path.dirname(out)), ("fileDialogName", os.path.basename(out))):
+                self.app.click(field)
+                self.app.key("ctrl+a")
+                self.app.type(text)
+                if field == "fileDialogPath":
+                    self.app.key("enter")
+                    self.app.wait_until(lambda: self.app.text_of("fileDialogPath") == os.path.dirname(out),
+                                        "the dialog to show the folder", timeout=5)
+            self.app.click("fileDialogOk", settle=False)
+        else:
+            self.app.wait_for_dialog()               # only type into it once it is the foreground window
+            time.sleep(0.5)
+            self.app.type_raw(out)
+            self.app.key_raw("enter")
 
         self.app.wait_until(lambda: os.path.exists(out) and os.path.getsize(out) > 100, "the PDF to be written", timeout=20)
         with open(out, "rb") as f:
             self.assertEqual(b"%PDF-1.4", f.read(8))
+
+    def _file_dialog_open(self):
+        try:
+            self.app.find("fileDialogRoot")
+            return True
+        except Exception:
+            return False
 
 
 if __name__ == "__main__":

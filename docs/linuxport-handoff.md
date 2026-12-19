@@ -10,7 +10,50 @@ and what's open. Claude doesn't commit; changes stay in the working tree.
 
 ## Status
 
-### Phase 3, step 4 (pen: tablet-v2) (2026-12-18): not yet committed
+### Phase 3, step 6 (the sketch demo on Linux) (2026-12-18): not yet committed
+
+Phase 3's goal was "curvy runs on Linux"; curvy is another repository, so the sketch demo (`demos/sketch`, a vector
+editor of about 27,000 lines) stands in for it.
+* Built on Linux (`add_subdirectory(demos/sketch)` in the Linux block of the top-level CMakeLists.txt; WIC's
+  `windowscodecs`/`ole32` only on Windows - images are Blend2D's readers off Windows, already the code's fallback).
+  `winheaders.h` is empty off Windows, so its includes stay.
+* sketch's own Windows calls, now portable: the wheel's Ctrl/Shift (`GetKeyState`) is `newui::currentKeyModifiers()`;
+  the effects menu opens under its button (`localToScreen`) instead of at `GetCursorPos`; the dialogs take
+  `frameHandle()` itself (no `win32::toHWND`); `std::vector<bool>::swap` for MSVC's `std::swap` of two `vector<bool>`
+  elements; a missing `<cstdint>`.
+* Its panel headers named "Segoe UI", which no other platform has: a font that doesn't resolve throws in
+  `LabelStyle::paint`. They now use the UI font (`name: ""`, size 12 = the standard size; Segoe UI on Windows still),
+  in `tools/gen_newui.py` and the regenerated `Resources/sketch.newui` (only those 11 lines changed).
+* Library (shared): `Font::blFont()` for a style the family doesn't have (Selawik, the bundled Linux UI font, has no
+  italic) now falls back to the nearest face it has - Bold Italic, Bold, plain - instead of returning null. Text
+  drawing already did this; sketch takes glyph outlines straight from `blFont()`, so italic text came out empty (and
+  was left out of saved files). Only changes what used to be a null font.
+* Also: the appearance list named no paint for a pattern (Clang's -Wswitch).
+* Tests: `sketch_tests` 253 (GCC and Clang); the GUI suite `demos/sketch/tests/gui/test_sketch_gui.py --exe
+  ~/build/newui-gcc/demos/sketch/sketch` 16/16 (twice, and with the Clang build) - on Linux it sets
+  `NEWUI_FILE_DIALOG=newui` and drives newui's own Save dialog for the PDF export; `sketch --check-tools` 395 ok and
+  `--check-newdoc` 32 ok, no failures. Screenshot under sway looks right. `newui_tests` 952 GCC/Clang, 851 headless;
+  GUI suites pass.
+* Note: `newui_add_resources` copies `Resources/` after a link only, so a changed `.newui` reaches the build folder
+  when the program relinks (all platforms, unchanged).
+* A pen draws in sketch as the mouse does; sketch doesn't read `penState()` (no pressure) on any platform yet.
+
+### Phase 3, step 5 (KDE and sway smoke test) (2026-12-18): not yet committed (one example fix)
+
+* sway 1.9 (wlroots) and KWin 5.27, both Ubuntu 24.04's packages unpacked without installing
+  (`~/build/linuxport-tools/sway/start.sh`, `~/build/linuxport-tools/kwin/start.sh`: headless, private sockets; sway with
+  the pixman renderer, KWin `--virtual` in its own D-Bus session). The GUI suites with `WAYLAND_DISPLAY` pointed at
+  each: mvc1 8, popuptool1 10, command1 13, dialogs1 20 (2 skipped: both compositors draw the decorations, so there is
+  no newui close button), dragdrop1 5 - all pass on both. controls1, themes1, layout1, dialogs1 run without errors or
+  warnings on both.
+* Under sway (screenshots with grim): the main window tiles to the whole output with sway's own title bar (newui
+  draws none, through xdg-decoration); a Dialog (fixed size) floats, centred, with focus.
+* themes1 wrote its generated cursor into the current folder off the Mac (a desktop launch: the home folder): it uses
+  the temp folder on Linux too now (`examples/themes1.cpp`, shared, Linux-only branch).
+* Not covered: real input on these compositors (the suites use automation's in-app input), KWin with its Breeze
+  decorations (not unpacked), KDE Plasma 6. A hand test on a KDE desktop is still worth doing.
+
+### Phase 3, step 4 (pen: tablet-v2) (2026-12-18): committed
 
 * Once a client binds `zwp_tablet_manager_v2` the compositor stops making pointer events from a pen for it, so
   `src/linux/wayland/tablet_wayland.cpp` does: a tool's proximity, motion, tip and stylus buttons, gathered per tool

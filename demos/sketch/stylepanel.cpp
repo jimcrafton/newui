@@ -1,5 +1,4 @@
 #include "stylepanel.h"
-#include "newui/win32/nativehandles.h"
 #include "newui/win32/winheaders.h"
 
 #include "numberscrubber.h"
@@ -708,6 +707,7 @@ namespace sketch {
                 case SketchPaint::Kind::Solid: text += "Solid " + item.paint.color().toHex(); break;
                 case SketchPaint::Kind::Linear: text += "Linear gradient"; break;
                 case SketchPaint::Kind::Radial: text += "Radial gradient"; break;
+                case SketchPaint::Kind::Pattern: text += "Pattern"; break;
             }
             if (item.opacity < 1.0) {
                 text += "   " + std::to_string(int(item.opacity * 100.0 + 0.5)) + "%";
@@ -1359,10 +1359,14 @@ namespace sketch {
             };
             menu->addChild(item);
         }
-        POINT cursor{0, 0};
-        ::GetCursorPos(&cursor);
+        // Under the button that asked for it.
+        Point at(0.0f, 0.0f);
+        if (auto* button = find<SubView>("newEffectButton")) {
+            at = root_.accumulatedOffset(button) + Point(0.0f, button->bounds().height());
+        }
+        const Point screen = root_.localToScreen(at);
         ContextMenu popup;
-        popup.show(root_.windowHandle(), *menu, cursor.x, cursor.y);
+        popup.show(root_.windowHandle(), *menu, int(screen.x), int(screen.y));
         menu->free();
     }
 

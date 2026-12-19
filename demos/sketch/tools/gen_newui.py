@@ -114,7 +114,7 @@ def hbox(name, children, spacing=ROW_GAP, h=24, weight=None, cross="Center", pad
 def label(text, w=None, h=20, align="Left", name=None, bold=False, weight=None):
     style = {"type": "LabelStyle", "text": text, "textAlignment": align}
     if bold:
-        style["font"] = {"type": "Font", "name": "Segoe UI", "size": 12, "bold": True}
+        style["font"] = {"type": "Font", "name": "", "size": 12, "bold": True}   # "": the UI font (Segoe UI on Windows), 12 = its standard size
     return node("Label", name, w=w, h=h, weight=weight, text=text, textAlignment=align, style=style)
 
 

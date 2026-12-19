@@ -417,8 +417,9 @@ newui::SubView* MakePanel(const std::string& name, const std::string& background
 // instead and reference it by name alone (see Bundle, bundle.h -
 // loadCursorFromFile() already falls back to that location).
 std::string DotCursorPath() {
-#ifdef __APPLE__
-    // An app opened from the Finder runs in "/", which it can't write to.
+#if defined(__APPLE__) || defined(__linux__)
+    // An app opened from the Finder runs in "/", which it can't write to; one started from a Linux desktop runs in the
+    // home folder, which it shouldn't litter.
     return (std::filesystem::temp_directory_path() / "themes1_dot_cursor.png").string();
 #else
     return "themes1_dot_cursor.png";

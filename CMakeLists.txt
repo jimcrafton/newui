@@ -675,6 +675,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NEWUI_WAYLAND)
         target_link_libraries(${example} PRIVATE newui_automation)
         target_compile_definitions(${example} PRIVATE NEWUI_EXAMPLE_AUTOMATION)
     endforeach()
+    # The demos that run on Linux so far.
+    add_subdirectory(demos/sketch)
     # popuptool1's card, in Resources/ beside the program, where Bundle looks.
     add_custom_command(TARGET popuptool1 POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/examples/popup-card.svg"
