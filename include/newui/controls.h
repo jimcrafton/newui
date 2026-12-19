@@ -2841,6 +2841,12 @@ namespace newui {
         // edge is not a click. An application can sort by the column, for instance - selection has already moved.
         ColumnHeaderClickedDelegate onColumnHeaderClicked;
 
+        typedef Delegate<TableView, std::size_t, std::size_t, const Point&> CellContextMenuDelegate;
+        // Fired when the right (secondary) button goes down on a cell, after the table has made that cell the active
+        // one, with its row, its column and the point in this view's coordinates. An application shows its context
+        // menu from it (a ContextMenu at localToScreen(point)). The right button does not start a selection drag.
+        CellContextMenuDelegate onCellContextMenu;
+
         typedef Delegate<TableView, std::size_t> ColumnResizedDelegate;
         // Fired after a header drag changed a column's width, with that column's index.
         ColumnResizedDelegate onColumnResized;

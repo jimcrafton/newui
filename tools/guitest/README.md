@@ -33,7 +33,11 @@ The same driver and the same tests, with `CGEvent` for input and the Accessibili
   is Option. Letter shortcuts assume an ANSI (US) keyboard layout.
 * Menus are the global menu bar, read through the Accessibility API: `open_menu(bar, menu)` (`bar` is ignored),
   `choose_menu("menuBar", "View", "Show Headers")` (nested submenus work), `close_menu()`. Items report `checked` and
-  `enabled`. Context menus are looked for as an open `AXMenu` of the app, but that is untried.
+  `enabled`.
+* Context menus: `open_context_menu(target)` (a view name or a point) right-clicks, returns the items and leaves the
+  menu open; `choose_context_item(target, "Copy")` also clicks the item (more labels walk submenus). A context menu is
+  not in the app's Accessibility children, so it is found by hit-testing near the pointer: it has to be where the pointer
+  is. The menu is up while the button is down, so the driver holds the button until it is visible.
 * Native dialogs: `wait_for_dialog()` returns `"AXSheet"` or the dialog's subrole once an open/save panel is up (and waits a
   second for the panel to load); then `key_raw("esc")`, `type_raw(...)` or `press_dialog_button("Cancel")`.
 * After choosing a menu item, wait a moment before reading state that the item changes (`wait_idle` is not enough for

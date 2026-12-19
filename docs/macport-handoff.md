@@ -714,8 +714,16 @@ Next: live check of the input, then step 3 (menus, `menuBar`, native dialogs).
   menu, submenu, or an `AXMenu` child of the app), `close_menu` (+0.3 s fade-out), `wait_for_dialog` (`AXSheet`, +1 s),
   `press_dialog_button`; `_require_ours_at` retries 0.6 s. Live-tested on `manyrows`: View > Show Headers toggles, File >
   Open... sheet appears and closes with Esc or Cancel, manyrows > Services submenu lists.
+* Context menu (2026-12-18, live-tested): `manyrows` got a right-click menu in the grid (Cut / Copy / Paste / Clear Cells).
+  The framework needed a new `TableView::onCellContextMenu(row, column, point)` delegate: `TableView`'s own mouse-down
+  handler returns `Handled`, which stops the delegate chain, so an app could not see a right click. It fires for the
+  right button on a cell (selecting the cell first unless it is already inside the selection) and the right button
+  no longer starts a drag selection. `SpreadsheetController::setContextMenu()` shows a `ContextMenu` from it. Driver:
+  `MacApp.open_context_menu` / `choose_context_item`. NOTE for Windows: this changes right-click in every `TableView`
+  there too (build `sketch`/examples and try a right-click). `bring_to_front` falls back to System Events when
+  Accessibility's `AXFrontmost` is refused (AnyDesk in front).
 * Server `popupMenu` on the Mac still answers "not supported", and `menuBar` has no Mac meaning (the in-window bar is hidden):
-  the driver does not need either. Untried: a context menu (right-click), a save panel, `key_raw` with a Command chord.
+  the driver does not need either. Untried: a save panel, `key_raw` with a Command chord.
 
 
 ## Security notes for GUI automation on the Mac (2026-12-18)

@@ -170,6 +170,18 @@ def is_frontmost(pid):
         CFRelease(application)
 
 
+def element_at(x, y):
+    """The accessibility element on screen at this point (points), retained, or None."""
+    system = AXUIElementCreateSystemWide()
+    element = c_void_p()
+    try:
+        if AXUIElementCopyElementAtPosition(system, x, y, ctypes.byref(element)) != 0 or not element.value:
+            return None
+        return element.value
+    finally:
+        CFRelease(system)
+
+
 def pid_at(x, y):
     """The process that owns what is on screen at this point, or 0."""
     system = AXUIElementCreateSystemWide()

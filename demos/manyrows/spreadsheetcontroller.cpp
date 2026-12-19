@@ -6,7 +6,9 @@
 
 #include <newui/clipboardmgr.h>
 #include "newui/win32/winheaders.h"
+#include <newui/frame.h>
 #include <newui/keyboard_constants.h>
+#include <newui/mouse_constants.h>
 #include <newui/rootview.h>
 #include <newui/utils.h>
 
@@ -119,6 +121,38 @@ namespace manyrows {
             item.setChecked(table_.headersVisible());
         });
         bindMenuItem(connections(), menuBar, "View", "Reset Render Stats", [this](newui::MenuItem&) { table_.resetPaintStats(); });
+    }
+
+    void SpreadsheetController::setContextMenu() {
+        if (cellMenu_ != nullptr) {
+            return;
+        }
+        cellMenu_ = createOwned<newui::MenuItem>("cells");
+        auto add = [this](const char* text, std::function<void()> action) {
+            auto* item = new newui::MenuItem(text);
+            cellMenu_->addChild(item);
+            connections().add(item->onClick, [action](newui::MenuItem&) {
+                action();
+                return newui::SyncReturn::Handled;
+            });
+        };
+        add("Cut", [this]() { cut(); });
+        add("Copy", [this]() { copy(); });
+        add("Paste", [this]() { paste(); });
+        cellMenu_->addChild(newui::MenuItem::Separator());
+        add("Clear Cells", [this]() { clearSelection(); });
+
+        connect(table_.onCellContextMenu, [this](newui::TableView& sender, std::size_t, std::size_t, const newui::Point& pt) {
+            newui::RootView* root = sender.rootView();
+            newui::Frame* frame = root != nullptr ? root->getFrame() : nullptr;
+            if (frame == nullptr || frame->frameHandle() == nullptr) {
+                return newui::SyncReturn::Ignored;
+            }
+            const newui::Point at = sender.localToScreen(pt);
+            newui::ContextMenu popup;
+            popup.show(frame->frameHandle(), *cellMenu_, int(at.x), int(at.y));
+            return newui::SyncReturn::Handled;
+        });
     }
 
     // ---- commands ----

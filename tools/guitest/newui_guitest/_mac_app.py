@@ -206,6 +206,13 @@ class MacApp(App):
             if attempt % 20 == 19:
                 m.activate(self.pid)
             time.sleep(0.025)
+        # Another app (a remote-control tool such as AnyDesk) can refuse the Accessibility request: ask System Events.
+        subprocess.run(["osascript", "-e", 'tell application "System Events" to set frontmost of (first process whose '
+                        'unix id is %d) to true' % self.pid], capture_output=True, timeout=10)
+        for _ in range(60):
+            if m.is_frontmost(self.pid):
+                return
+            time.sleep(0.025)
         raise GuiTestError("could not bring the app to the foreground")
 
     def _to_points(self, point):
@@ -246,12 +253,8 @@ class MacApp(App):
                             m.release(child)
                 m.release(item)
             m.release(bar)
-        if menu is None:                                    # a context menu is a child of the application
-            for child in m.children(application):
-                if menu is None and m.role(child) == "AXMenu" and self._box(child):
-                    menu = child
-                else:
-                    m.release(child)
+        if menu is None:
+            menu = self._context_menu_near_pointer()
         while menu is not None:                             # follow the selected items into open submenus
             deeper = None
             for item in m.children(menu):
@@ -267,6 +270,23 @@ class MacApp(App):
             m.release(menu)
             menu = deeper
         return menu
+
+    def _context_menu_near_pointer(self):
+        """A context menu is not listed among the application's children, but it is hit-testable: look just right of and
+        below the pointer (where the menu opens) and climb to the AXMenu. Retained, or None."""
+        x, y = self._position
+        for dx, dy in ((10, 10), (10, 30), (10, -10), (-10, 10), (0, 0)):
+            element = m.element_at(x + dx, y + dy)
+            while element:
+                if m.role(element) == "AXMenu" and self._box(element):
+                    return element
+                parent = m.attribute(element, "AXParent")
+                m.release(element)
+                element = parent
+                if element and m.role(element) in ("AXWindow", "AXApplication", "AXMenuBar"):
+                    m.release(element)
+                    element = None
+        return None
 
     def _popup_entries(self):
         application = m.application(self.pid)
@@ -289,6 +309,32 @@ class MacApp(App):
             return entries
         finally:
             m.release(application)
+
+    def open_context_menu(self, target):
+        """Right-clicks a view name or a screen point (device pixels) and returns the context menu's items. The menu stays
+        open for choose_context_item(), click_at(entry.box.center, False, False) or close_menu()."""
+        point = self._point(target)
+        self.bring_to_front()
+        self._require_ours_at(point)
+        self._move_to(point)
+        self._send([self._mouse(RIGHT_DOWN)])
+        try:                                                # the menu is up while the button is down (the app is modal)
+            return self.wait_until(self._popup_entries, "the context menu to open", timeout=5.0, interval=0.05)
+        finally:
+            self._send([self._mouse(RIGHT_UP)])
+
+    def choose_context_item(self, target, *path: str):
+        """open_context_menu(target), then clicks the item (through submenus when path has more than one label)."""
+        entries = self.open_context_menu(target)
+        for level, label in enumerate(path):
+            entry = next((e for e in entries if not e.separator and e.text == label), None)
+            if entry is None or not entry.enabled:
+                self.close_menu()
+                raise GuiTestError("no enabled item %r in the context menu (%r)" % (label, [e.text for e in entries]))
+            self.click_at(entry.box.center, False, False)
+            if level < len(path) - 1:
+                entries = self.wait_until(lambda: self._offered(path[level + 1]), "the submenu of %r" % label, timeout=5.0, interval=0.05)
+        self.wait_idle()
 
     def open_menu(self, bar: str, menu: str):
         """Opens a top-level menu of the global menu bar (bar is ignored: there is one) and returns its items."""
