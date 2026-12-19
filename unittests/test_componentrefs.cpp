@@ -208,6 +208,19 @@ TEST(ComponentRefs, AKnownComponentResolvesAReferenceTheTextDoesntHold) {
     view->free();
 }
 
+// readExisting applies only the keys the text has, to an object known by its class.
+TEST(ComponentRefs, ReadExistingAppliesOnlyTheGivenKeys) {
+    TestOwner owner;
+    auto* button = owner.make<Button>();
+    button->setText("before");
+    button->setName("keep");
+    reflection::ObjectReader reader;
+    ASSERT_EQ(json5::from_string(R"({ text: "after" })", reader.doc), json5::error::none);
+    reader.readExisting(reflection::classinfo(typeid(*button)), dynamic_cast<void*>(button));
+    EXPECT_EQ(button->text(), "after");
+    EXPECT_EQ(button->name(), "keep");
+}
+
 // Every registered class, freshly made and planned as a document: no constructor-made part may come out as a
 // "components" entry or an "@" reference - it would be made a second time on read. Mark such a part internal.
 TEST(ComponentRefs, NoFreshInstanceListsComponentsOrReferences) {

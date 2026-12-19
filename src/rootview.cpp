@@ -1546,7 +1546,14 @@ namespace newui {
 					// drag that goes outside the window's bounds. Released
 					// on the matching button-up below (or via
 					// WM_CAPTURECHANGED if something else steals it first).
-					::SetCapture(viewHwnd_);
+					// Not when the button is already up: a handler that ran a modal loop (a context menu) had its
+					// button-up eaten, and capturing now would swallow the next click anywhere else.
+					const int button = message == WM_LBUTTONDOWN ? VK_LBUTTON : (message == WM_MBUTTONDOWN ? VK_MBUTTON : VK_RBUTTON);
+					if ((::GetKeyState(button) & 0x8000) != 0) {
+						::SetCapture(viewHwnd_);
+					} else {
+						capturedSubView_ = nullptr;
+					}
 				}
 				result = true;
 			}

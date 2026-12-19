@@ -910,6 +910,21 @@ namespace newui::reflection {
         // just written duplicates children rather than replacing them; a
         // real load path would read into a freshly createInstance()'d
         // (empty) tree instead.
+        // read() for an instance known by its Class: instance is the most-derived object (dynamic_cast<void*>), clazz its
+        // class. Only the keys doc holds are applied - what an edit of a few properties needs.
+        void readExisting(const Class* clazz, void* instance) {
+            if (clazz == nullptr || instance == nullptr) {
+                return;
+            }
+            stack.clear();
+            cursorStack.clear();
+            stack.push_back(doc);
+            cursorStack.push_back(0);
+            bool onHeap = false;
+            readInto(clazz, instance, onHeap);
+            resolveReferences();
+        }
+
         template <typename InstanceT>
         void read(InstanceT* inst) {
             const Class* clazz = classinfo<InstanceT>();
