@@ -23,10 +23,21 @@ The same driver and the same tests, with `CGEvent` for input and the Accessibili
 * `--exe` takes the `.app` bundle or the program inside it.
 * To send input, the program running the tests (Terminal, an IDE) needs **System Settings > Privacy & Security >
   Accessibility**. `check` and questions need no permission.
+* **Security:** the Accessibility permission lets whatever runs in that terminal drive every app on the desktop, so grant it
+  to one terminal on a machine you control and revoke it afterwards. Over SSH it does not apply (and do not grant it to
+  `sshd-keygen-wrapper`): start the driver in the GUI session instead, e.g. with `osascript` and Terminal.app. The app's
+  automation socket is same-user only (mode 0600, uid checked) and exists only with `--automation`, and the apps' CMake files leave the server out of Release,
+  MinSizeRel and RelWithDebInfo builds. Details: `docs/macport-handoff.md`, "Security notes for GUI automation on the Mac".
 * Coordinates stay in device pixels, as on Windows.
 * In `key()`, `"ctrl"` (or `"cmd"`) is Command, the framework's shortcut key; the Control key is `"maccontrol"`; `"alt"`
   is Option. Letter shortcuts assume an ANSI (US) keyboard layout.
-* Menus and native dialogs are not supported yet.
+* Menus are the global menu bar, read through the Accessibility API: `open_menu(bar, menu)` (`bar` is ignored),
+  `choose_menu("menuBar", "View", "Show Headers")` (nested submenus work), `close_menu()`. Items report `checked` and
+  `enabled`. Context menus are looked for as an open `AXMenu` of the app, but that is untried.
+* Native dialogs: `wait_for_dialog()` returns `"AXSheet"` or the dialog's subrole once an open/save panel is up (and waits a
+  second for the panel to load); then `key_raw("esc")`, `type_raw(...)` or `press_dialog_button("Cancel")`.
+* After choosing a menu item, wait a moment before reading state that the item changes (`wait_idle` is not enough for
+  the menu's own check mark).
 * The app is killed when the test or the driver ends normally, but not if the driver is killed outright.
 
 ## What the app needs from newui

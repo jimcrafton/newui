@@ -65,11 +65,14 @@ add_executable(sketch
 target_link_libraries(sketch PRIVATE newui zlib_static windowscodecs ole32)
 
 # GUI automation (see automation.md at the repository root): `sketch.exe --automation <pipe>` lets the Python GUI tests in demos/sketch/tests/gui (driver: tools/guitest) drive the
-# window. Turn it OFF for a build that is shipped - nothing of it is then compiled in.
+# window. Never in a release build: Release, MinSizeRel and RelWithDebInfo neither link the server nor define SKETCH_GUI_AUTOMATION,
+# whatever the option says (the test is per configuration, so it also holds for Xcode and Visual Studio). Turn the option
+# OFF to drop it from Debug builds too.
 option(SKETCH_GUI_AUTOMATION "Build sketch with newui's automation server" ON)
 if(SKETCH_GUI_AUTOMATION)
-    target_link_libraries(sketch PRIVATE newui_automation)
-    target_compile_definitions(sketch PRIVATE SKETCH_GUI_AUTOMATION)
+    set(_sketch_automation_config "$<NOT:$<CONFIG:Release,MinSizeRel,RelWithDebInfo>>")
+    target_link_libraries(sketch PRIVATE "$<${_sketch_automation_config}:newui_automation>")
+    target_compile_definitions(sketch PRIVATE "$<${_sketch_automation_config}:SKETCH_GUI_AUTOMATION>")
 endif()
 target_include_directories(sketch PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 

@@ -57,11 +57,14 @@ add_executable(manyrows MACOSX_BUNDLE
 )
 target_link_libraries(manyrows PRIVATE manyrows_files)
 # GUI automation (see automation.md): `manyrows --automation <name>` lets a test driver ask about the window.
-# Turn it OFF for a build that is shipped - nothing of it is then compiled in.
+# Never in a release build: Release, MinSizeRel and RelWithDebInfo neither link the server nor define MANYROWS_GUI_AUTOMATION, whatever the
+# option says (the test is per configuration, so it also holds for Xcode and Visual Studio). Turn the option OFF to drop it
+# from Debug builds too.
 option(MANYROWS_GUI_AUTOMATION "Build manyrows with newui's automation server" ON)
 if(MANYROWS_GUI_AUTOMATION)
-    target_link_libraries(manyrows PRIVATE newui_automation)
-    target_compile_definitions(manyrows PRIVATE MANYROWS_GUI_AUTOMATION)
+    set(_manyrows_automation_config "$<NOT:$<CONFIG:Release,MinSizeRel,RelWithDebInfo>>")
+    target_link_libraries(manyrows PRIVATE "$<${_manyrows_automation_config}:newui_automation>")
+    target_compile_definitions(manyrows PRIVATE "$<${_manyrows_automation_config}:MANYROWS_GUI_AUTOMATION>")
 endif()
 newui_add_resources(manyrows "${CMAKE_CURRENT_SOURCE_DIR}/Resources")
 

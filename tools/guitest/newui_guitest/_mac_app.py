@@ -16,7 +16,8 @@ import uuid
 import weakref
 
 from . import _mac as m
-from .app import LEFT_DOWN, LEFT_UP, RIGHT_DOWN, RIGHT_UP, WHEEL, WHEEL_DELTA, App, GuiTestError, UserBusyError
+from .app import (LEFT_DOWN, LEFT_UP, RIGHT_DOWN, RIGHT_UP, WHEEL, WHEEL_DELTA, App, GuiTestError, MenuEntry, Rect,
+                  UserBusyError)
 
 # parse_key_combination() gives Windows virtual-key codes; these are the same keys as macOS key codes (ANSI layout).
 _LETTERS = dict(zip("ABCDEFGHIJKLMNOPQRSTUVWXYZ",
@@ -211,18 +212,174 @@ class MacApp(App):
         return (point[0] / self.scale, point[1] / self.scale)
 
     def _require_ours_at(self, point):
-        if m.pid_at(*self._to_points(point)) != self.pid:
-            raise GuiTestError("another window covers (%d,%d)" % (point[0], point[1]))
+        deadline = time.monotonic() + 0.6           # a menu that is still opening is not hit-testable yet
+        while m.pid_at(*self._to_points(point)) != self.pid:
+            if time.monotonic() > deadline:
+                raise GuiTestError("another window covers (%d,%d)" % (point[0], point[1]))
+            time.sleep(0.05)
 
     def foreground_class(self):
         """There are no window classes on macOS: ("", whether the app is in front)."""
         return "", m.is_frontmost(self.pid)
 
-    def wait_for_dialog(self, timeout: float = 6.0) -> str:
-        raise GuiTestError("native dialogs are not supported on macOS yet")
+    # ---- menus and dialogs (through the Accessibility tree: the menus are in the global menu bar) --------------------
+
+    def _box(self, element):
+        """The element's rectangle in the device pixels of the replies, or None when it has no size (a closed menu)."""
+        f = m.frame(element)
+        if f is None or f[2] <= 0 or f[3] <= 0:
+            return None
+        s = self.scale
+        return Rect(f[0] * s, f[1] * s, f[2] * s, f[3] * s, True)
+
+    def _open_menu_element(self, application):
+        """The deepest menu that is showing (a menu bar menu, a submenu or a context menu), retained, or None."""
+        menu = None
+        bar = m.attribute(application, "AXMenuBar")
+        if bar:
+            for item in m.children(bar):
+                if menu is None and m.flag(item, "AXSelected"):
+                    for child in m.children(item):
+                        if menu is None and m.role(child) == "AXMenu" and self._box(child):
+                            menu = child
+                        else:
+                            m.release(child)
+                m.release(item)
+            m.release(bar)
+        if menu is None:                                    # a context menu is a child of the application
+            for child in m.children(application):
+                if menu is None and m.role(child) == "AXMenu" and self._box(child):
+                    menu = child
+                else:
+                    m.release(child)
+        while menu is not None:                             # follow the selected items into open submenus
+            deeper = None
+            for item in m.children(menu):
+                if deeper is None and m.flag(item, "AXSelected"):
+                    for child in m.children(item):
+                        if deeper is None and m.role(child) == "AXMenu" and self._box(child):
+                            deeper = child
+                        else:
+                            m.release(child)
+                m.release(item)
+            if deeper is None:
+                break
+            m.release(menu)
+            menu = deeper
+        return menu
+
+    def _popup_entries(self):
+        application = m.application(self.pid)
+        try:
+            menu = self._open_menu_element(application)
+            if menu is None:
+                return None
+            entries, last = [], None
+            for item in m.children(menu):
+                box = self._box(item)
+                title = m.text(item, "AXTitle")
+                key = None if box is None else (box.x, box.y, box.w, box.h)
+                if box is not None and key != last:         # the hidden "alternate" items sit on top of their primary
+                    submenu = any(m.role(c) == "AXMenu" for c in m.children(item))
+                    entries.append(MenuEntry(title, title == "", m.flag(item, "AXEnabled", True) and title != "",
+                                             m.text(item, "AXMenuItemMarkChar") != "", submenu, box))
+                    last = key
+                m.release(item)
+            m.release(menu)
+            return entries
+        finally:
+            m.release(application)
 
     def open_menu(self, bar: str, menu: str):
-        raise GuiTestError("menus are not supported on macOS yet (they are in the global menu bar)")
+        """Opens a top-level menu of the global menu bar (bar is ignored: there is one) and returns its items."""
+        self.bring_to_front()
+        application = m.application(self.pid)
+        try:
+            menu_bar = m.attribute(application, "AXMenuBar")
+            if not menu_bar:
+                raise GuiTestError("the app has no menu bar")
+            target = None
+            for item in m.children(menu_bar):
+                if target is None and m.text(item, "AXTitle").replace("&", "") == menu:
+                    target = item
+                else:
+                    m.release(item)
+            m.release(menu_bar)
+            if target is None:
+                raise GuiTestError("no menu named %r in the menu bar" % menu)
+            f = m.frame(target)
+            m.release(target)
+        finally:
+            m.release(application)
+        s = self.scale
+        point = (int((f[0] + f[2] / 2) * s), int((f[1] + f[3] / 2) * s))
+        for attempt in range(3):            # a click while the last menu is still fading out is swallowed: try again
+            self.click_at(point, False, False)
+            try:
+                return self.wait_until(self._popup_entries, "the %r menu to open" % menu, timeout=1.5, interval=0.05)
+            except GuiTestError:
+                if attempt == 2:
+                    raise
+
+    def close_menu(self):
+        super().close_menu()
+        time.sleep(0.3)                     # the menu fades out; a click on the menu bar meanwhile does nothing
+
+    def _sheet_buttons(self, application):
+        """Every button in the app's dialogs and sheets, retained."""
+        found, pending = [], []
+        for window in m.children(application, "AXWindows"):
+            pending.append(window)
+            pending.extend(c for c in m.children(window) if m.role(c) == "AXSheet")
+        while pending:
+            element = pending.pop()
+            for child in m.children(element):
+                (found if m.role(child) == "AXButton" else pending).append(child)
+            if m.role(element) != "AXWindow":
+                pass
+        return found
+
+    def press_dialog_button(self, title: str):
+        """Presses the button with this title in the app's open dialog or sheet (Cancel, Open, Save ...)."""
+        application = m.application(self.pid)
+        try:
+            buttons = self._sheet_buttons(application)
+            hit = next((b for b in buttons if m.text(b, "AXTitle") == title), None)
+            titles = [m.text(b, "AXTitle") for b in buttons]
+            ok = hit is not None and m.perform(hit, "AXPress")
+            m.release_all(buttons)
+        finally:
+            m.release(application)
+        if not ok:
+            raise GuiTestError("no dialog button %r (buttons: %r)" % (title, titles))
+        self.wait_idle()
+
+    def _dialog_windows(self):
+        """(subrole, title) of each window of the app that is a dialog or has a sheet."""
+        found = []
+        application = m.application(self.pid)
+        try:
+            for window in m.children(application, "AXWindows"):
+                subrole = m.text(window, "AXSubrole")
+                if subrole in ("AXDialog", "AXSystemDialog", "AXFloatingWindow"):
+                    found.append((subrole, m.text(window, "AXTitle")))
+                for child in m.children(window):
+                    if m.role(child) == "AXSheet":
+                        found.append(("AXSheet", m.text(child, "AXTitle")))
+                    m.release(child)
+                m.release(window)
+        finally:
+            m.release(application)
+        return found
+
+    def wait_for_dialog(self, timeout: float = 6.0) -> str:
+        """Waits until the app shows a dialog or a sheet (a save/open panel is one); returns its subrole, e.g. "AXDialog"."""
+        def dialog():
+            found = self._dialog_windows()
+            return found[0][0] if found else None
+        kind = self.wait_until(dialog, "a dialog to appear", timeout=timeout, interval=0.1)
+        time.sleep(1.0)                     # an open/save panel is a remote view: it ignores keys until it has loaded
+        return kind
 
     # ---- raw input ---------------------------------------------------------------------------------------------
 

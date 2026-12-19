@@ -675,7 +675,7 @@ eye or by hand. Known cosmetic gap: the Keyboard Shortcuts help text says "Ctrl"
 * Mac endpoint: a Unix domain socket, `$TMPDIR/<name>.sock` (or `<name>` itself when it starts with `/`), mode 0600 and
   same-user only. A killed app leaves the file; the next start on that name removes it.
 * Shared change (Windows too): a request the loop never runs no longer blocks `stop()`.
-* `manyrows --automation <name>` (CMake option `MANYROWS_GUI_AUTOMATION`, ON).
+* `manyrows --automation <name>` (CMake option `MANYROWS_GUI_AUTOMATION`, ON; since 2026-12-18 only in non-release configurations).
 * `screenshot` needs no Screen Recording permission (the app writes its own frame; `.png` works). This is how to look at
   a Mac build: run it with `--automation` and ask for a screenshot.
 
@@ -703,6 +703,77 @@ display is 1x).
 
 Next: live check of the input, then step 3 (menus, `menuBar`, native dialogs).
 
+## GUI automation on the Mac, step 2 live check and step 3 (2026-12-18), driver only, nothing committed
+
+* Live check of step 2 done through Terminal.app (SSH sessions have no Accessibility identity; run
+  `osascript -e 'tell application "Terminal" to do script "python3 script.py > log 2>&1; exit"'` and read the log):
+  click, double click, typing (screen changed), chords, wheel, drag all ran against `manyrows.app`. Wheel direction, Retina
+  (scale 2), and the user-busy guard are still unverified.
+* Step 3 as a driver-only change (no server change): the Mac menus are the global menu bar, so `_mac_app.py` reads them through
+  Accessibility (`_mac.py` got `application/children/text/flag/frame/perform` helpers). `open_menu`, `_popup_entries` (menu bar
+  menu, submenu, or an `AXMenu` child of the app), `close_menu` (+0.3 s fade-out), `wait_for_dialog` (`AXSheet`, +1 s),
+  `press_dialog_button`; `_require_ours_at` retries 0.6 s. Live-tested on `manyrows`: View > Show Headers toggles, File >
+  Open... sheet appears and closes with Esc or Cancel, manyrows > Services submenu lists.
+* Server `popupMenu` on the Mac still answers "not supported", and `menuBar` has no Mac meaning (the in-window bar is hidden):
+  the driver does not need either. Untried: a context menu (right-click), a save panel, `key_raw` with a Command chord.
+
+
+## Security notes for GUI automation on the Mac (2026-12-18)
+
+Read these before changing the automation server or the driver, or before turning either on outside a dev machine.
+
+**1. The Accessibility permission is a large grant.**
+*Why it exists:* `CGEvent` input and the Accessibility (AX) tree are how the driver clicks, types and reads menus. macOS
+only lets a process do that if it is listed under System Settings > Privacy & Security > Accessibility.
+*Why it matters:* the permission belongs to the whole program (Terminal, an IDE), not to the test. Anything run from it can
+then drive any app on the desktop: read its windows and menus, type into password fields, press "Delete" buttons.
+*How to work with it:* grant it only to the one terminal/IDE you run tests from, on a machine you control. Do not grant it
+to a shared or CI account, and revoke it (remove the entry) when you stop doing GUI tests. The driver checks
+`AXIsProcessTrusted` and stops with an error if it is missing; `check`, screenshots and questions need no permission.
+
+**2. An SSH session cannot be trusted for input, and should not be.**
+*Why:* a process started over SSH is a child of `sshd`, with no GUI identity, so macOS ignores the terminal's grant
+(`AXIsProcessTrusted()` is `False`).
+*How to work with it:* do not add `/usr/libexec/sshd-keygen-wrapper` to Accessibility: that lets every remote login drive
+the desktop. Instead start the driver inside the logged-in GUI session, which already has the grant, and read its log:
+`osascript -e 'tell application "Terminal" to do script "python3 script.py > log 2>&1; exit"'`. This needs someone
+logged in at the console with the screen unlocked, and the real mouse and keyboard move while it runs. Anyone who can run
+`osascript` over SSH can use this too, so it is only as private as your SSH access: keep SSH keys-only and limited.
+
+**3. The automation server is a back door into the app, so it is compiled out of release builds.**
+*Why it exists:* the driver asks the app questions (view positions, text, reflected properties, a screenshot) that the
+screen alone cannot answer. That is also a way to read everything the app shows.
+*How it is switched:* two guards. (a) Build time: each app has a CMake option (`MANYROWS_GUI_AUTOMATION`,
+`SKETCH_GUI_AUTOMATION`, default ON) that, in a Debug build, links the `newui_automation` library and defines the same
+name as a preprocessor symbol; `main.cpp` wraps the start/stop calls in `#ifdef` on it. The
+link and the define are per configuration (`$<NOT:$<CONFIG:Release,MinSizeRel,RelWithDebInfo>>`), so a Release,
+MinSizeRel or RelWithDebInfo build has no server, whatever the option says (the app still recognizes `--automation`, but
+prints "ignored: this build has no automation server" and starts nothing), and this also holds
+for Xcode and Visual Studio, which choose the configuration at build time. The framework itself has no define: a build
+has the server only if an app links `newui_automation`. (b) Run time: even a Debug build serves nothing until it is
+started with `--automation <name>`.
+*How to work with it:* a new app that adds automation must copy the per-configuration guard, not only the option. Do not
+pass `--automation` in a launcher, login item or script that is not a test. To check a release build, run
+`strings` on it for `popupMenu` or `findView` (protocol words): it should find nothing. (`--automation` itself is still in
+the binary, for the "ignored" message, and the `Automation` class's reflection metadata is in the core library.) Turn the option OFF to drop the server from Debug builds too.
+
+**4. The Unix socket is same-user only; keep it that way.**
+`$TMPDIR/<name>.sock` is `chmod 0600`, `$TMPDIR` is per-user, and each connection is checked with `getpeereid` against
+the app's own uid, so another account cannot connect. The file is removed on exit; a killed app leaves it and the next start
+on that name removes it, but only if nothing is answering on it (so a live server is never hijacked). If you pass an
+absolute path as the name, put it in a private folder: a world-writable place like `/tmp` lets others pre-create or
+watch the path. `sun_path` is only 104 bytes, so long names fail rather than get truncated.
+`screenshot` writes to a path the caller names, as the app's user: only same-user callers can reach it, but do not widen
+the socket's access without limiting that.
+
+**5. Screen Recording is deliberately not needed.** The app renders its own frame to a file, so the driver never needs
+Screen Recording permission and cannot see other apps' windows through it. Do not "fix" a screenshot problem by adding
+that permission to the terminal.
+
+**6. Not done yet that affects security.** The app is not signed with the hardened runtime (see "Not yet on the Mac"), so
+it is not notarized for distribution; the automation build is for development only. The driver kills the app it started
+when it ends normally, but not if it is killed outright, so a stray automation-enabled `manyrows` may be left listening
+(same-user only): `pkill manyrows` and delete leftover `ng_*.sock` files in `$TMPDIR`.
 
 ## Upstream merge brought onto the Mac (2026-12-13), Windows build pending
 

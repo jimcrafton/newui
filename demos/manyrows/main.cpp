@@ -57,6 +57,10 @@ int main(int argc, char** argv) {
             checkOnly = true;
         } else if (arg == "--automation" && i + 1 < argc) {
             automationName = argv[++i];
+#ifndef MANYROWS_GUI_AUTOMATION
+            std::fprintf(stderr, "manyrows: --automation ignored: this build has no automation server\n");
+            automationName.clear();
+#endif
         } else if (arg.rfind("--depth=", 0) == 0) {
             checkDepth = std::stoi(arg.substr(8));
         } else if (startupPath.empty() && arg.rfind("--", 0) != 0) {
