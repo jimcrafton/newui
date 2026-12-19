@@ -100,6 +100,14 @@ namespace newui::reflection {
         // keeps writing everything; ObjectWriter (reflectionio.h) is the one
         // real implementation that turns it on, unless setWriteDefaults(true).
         virtual bool omitDefaults() const { return false; }
+
+        // Components: called by TypedClass<T>::write() before it opens an object. True when the writer wrote a
+        // reference to it instead ("@name": it is written in full somewhere else in the document), so the object
+        // itself is skipped. Default false - every object is written in full.
+        virtual bool writeReference(const std::string& name, const Class* clazz, void* instancePtr) { return false; }
+        // Called just before an object's endObject(), inside its scope, to write what belongs to it as a
+        // Component (its "components" list, a name the document needs). Default no-op.
+        virtual void endComponentBody(const Class* clazz, void* instancePtr) {}
     };
 
 
@@ -193,6 +201,10 @@ namespace newui::reflection {
         // never overrides this keeps its exact prior behavior: always treat
         // a nested-Class property as object-shaped).
         virtual bool valueIsString(const std::string& propertyName) const { return false; }
+
+        // A Component-valued property saved as "@name": property is set on instance to the component of that name
+        // once the whole document is read. Default: ignored.
+        virtual void deferReference(void* instance, const Property* property, const std::string& name) {}
 
         virtual void readInt(const std::string& propertyName, std::int32_t& val) = 0;
         virtual void readString(const std::string& propertyName, std::string& val) = 0;
@@ -987,6 +999,15 @@ namespace newui::reflection {
         // (Named getClass(), not class(), since class is a keyword.)
         virtual const Class* getClass(void* instance) const { return nullptr; }
 
+        // The Component this property currently holds (its getter's object), or nullptr: not Component-valued,
+        // not addressable, or unset.
+        virtual Component* componentValue(void* instance) const { return nullptr; }
+        // Points this property at component through its pointer setter. False when it has none, or component
+        // isn't of its type.
+        virtual bool setComponent(void* instance, Component* component) const { return false; }
+        // The class a component pointed at through setComponent() must be, or nullptr when there is no such setter.
+        virtual const Class* settableComponentClass() const { return nullptr; }
+
         // Convenience for a caller that already knows T at compile time -
         // just std::any_cast<T> on top of get(), still throws
         // std::bad_any_cast on a mismatch rather than silently misreading.
@@ -1155,6 +1176,39 @@ namespace newui::reflection {
         // practice (typeid(*ptr) just resolves back to ValueT's own
         // static type, identical to classinfo(type())) - no need to
         // special-case which addressability mode this came from.
+        Component* componentValue(void* instance) const override {
+            if constexpr (std::is_base_of_v<Component, ValueT>) {
+                SourceT* self = static_cast<SourceT*>(instance);
+                if (refGetter_) {
+                    return &refGetter_(*self);
+                }
+                if (ptrGetter_) {
+                    return ptrGetter_(*self);
+                }
+            }
+            return nullptr;
+        }
+
+        bool setComponent(void* instance, Component* component) const override {
+            if constexpr (std::is_base_of_v<Component, ValueT>) {
+                auto* value = dynamic_cast<ValueT*>(component);
+                if (ptrSetter_ && value != nullptr) {
+                    ptrSetter_(*static_cast<SourceT*>(instance), value);
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        const Class* settableComponentClass() const override {
+            if constexpr (std::is_base_of_v<Component, ValueT>) {
+                if (ptrSetter_) {
+                    return classinfo(typeid(ValueT));
+                }
+            }
+            return nullptr;
+        }
+
         const Class* getClass(void* instance) const override {
             if (!isAddressable()) {
                 return classinfo(type());
@@ -1388,6 +1442,17 @@ namespace newui::reflection {
         //     setter by copy.
         void read(void* instancePtr, ClassReader* reader) const override {
             if (const Class* nestedClazz = classinfo(type()); nestedClazz != nullptr) {
+                // "@name": a component written in full elsewhere in the document - set once it is all read.
+                if constexpr (std::is_base_of_v<Component, ValueT>) {
+                    if (reader->valueIsString(name())) {
+                        std::string ref;
+                        reader->readString(name(), ref);
+                        if (ref.size() > 1 && ref[0] == '@') {
+                            reader->deferReference(instancePtr, this, ref.substr(1));
+                        }
+                        return;
+                    }
+                }
                 // Unlike get()/set()/write()'s by-value branches, neither of
                 // these first two cases ever copy-constructs a ValueT - both
                 // only ever box a ValueT* (always copy-constructible
@@ -2995,6 +3060,9 @@ namespace newui::reflection {
         // default instance - everything else follows "whoever receives the pointer owns it".
         virtual void deleteInstance(void* instance) const {}
 
+        // instance (a live object of exactly this Class) as a Component, or nullptr if this class isn't one.
+        virtual Component* asComponent(void* instance) const { return nullptr; }
+
         // name is the key this object should attach itself under in
         // whatever the Writer is building - Writer::beginObject()/
         // endObject()'s own first argument, verbatim. Empty for the two
@@ -3138,6 +3206,25 @@ namespace newui::reflection {
     // 69's hand-inlined copy of this same properties walk, minus the
     // "delegates" block) gets the identical deduplication without
     // duplicating this logic too.
+    // The properties not to write because the component they hold is owned by what a sibling property holds - a
+    // forwarder such as ListView::model(), whose model belongs to the controller written under "controller".
+    inline std::set<const Property*> ownedBySiblingProperties(void* instancePtr, const std::vector<const Property*>& properties) {
+        std::set<const Component*> held;
+        for (const Property* property : properties) {
+            if (const Component* c = property->componentValue(instancePtr)) {
+                held.insert(c);
+            }
+        }
+        std::set<const Property*> skipped;
+        for (const Property* property : properties) {
+            const Component* c = property->componentValue(instancePtr);
+            if (c != nullptr && c->owner() != nullptr && c->owner() != c && held.count(c->owner()) != 0) {
+                skipped.insert(property);
+            }
+        }
+        return skipped;
+    }
+
     inline std::set<void*> collectionElementAddresses(void* instancePtr, const std::vector<const Property*>& properties) {
         std::set<void*> reachable;
         for (const Property* property : properties) {
@@ -3210,6 +3297,14 @@ namespace newui::reflection {
         // Class::createInstance()'s comment) - a genuine type mismatch on a
         // matching-arity overload still throws std::bad_any_cast, same as
         // misusing createInstance() directly would.
+        Component* asComponent(void* instance) const override {
+            if constexpr (std::is_base_of_v<Component, T>) {
+                return static_cast<T*>(instance);
+            } else {
+                return nullptr;
+            }
+        }
+
         void deleteInstance(void* instance) const override {
             if constexpr (std::is_destructible_v<T>) {
                 delete static_cast<T*>(instance);
@@ -3245,6 +3340,10 @@ namespace newui::reflection {
                 }
             }
 
+            if (writer->writeReference(name, this, instancePtr)) {
+                return;
+            }
+
             // See ClassWriter::enterInstance()'s own comment - skips this
             // object (and everything nested under it) entirely when it's
             // already open somewhere up the current write() call chain,
@@ -3273,10 +3372,14 @@ namespace newui::reflection {
             // thumb(), also a real childViews entry) is skipped here rather
             // than written out a second time.
             std::set<void*> reachableElsewhere = collectionElementAddresses(instancePtr, ordered);
+            std::set<const Property*> ownedBySiblings = ownedBySiblingProperties(instancePtr, ordered);
             const bool omitDefaults = writer->omitDefaults();
             for (const Property* property : ordered) {
                 if (void* val = property->addressableValue(instancePtr);
                     val != nullptr && reachableElsewhere.count(val) != 0) {
+                    continue;
+                }
+                if (ownedBySiblings.count(property) != 0) {
                     continue;
                 }
                 if (omitDefaults && isDefaultValue(property, instancePtr)) {
@@ -3305,6 +3408,8 @@ namespace newui::reflection {
                     field->write(instancePtr, writer);
                 }
             }
+
+            writer->endComponentBody(this, instancePtr);
 
             // "delegates" - see Delegate::describedListeners()'s own
             // comment. Collected up front (rather than writing straight

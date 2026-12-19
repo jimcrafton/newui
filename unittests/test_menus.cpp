@@ -1,4 +1,5 @@
 #include "newui/menus.h"
+#include "newui/reflectionio.h"
 #include "newui/viewstyle.h"
 #include "newui/layout.h"
 
@@ -609,4 +610,25 @@ TEST(MenuMnemonics, StripMnemonicsRemovesMarkersAndKeepsEscapedAmpersands)
     EXPECT_EQ(newui::stripMnemonics("Save && E&xit"), "Save & Exit");
     EXPECT_EQ(newui::stripMnemonics("Trailing&"), "Trailing&");
     EXPECT_EQ(newui::stripMnemonics(""), "");
+}
+
+// A signed int is saved as signed, and a file from before that (-1 written as 4294967295) still reads as -1.
+TEST(MenuItem, ARadioGroupOfMinusOneSurvivesSaveAndOldFilesReadBack) {
+    TestOwner owner;
+    auto* item = owner.make<newui::MenuItem>();
+    item->setText("Open");
+
+    newui::reflection::ObjectWriter writer;
+    writer.write(item, /*writeDefaults=*/true);
+    const std::string text = json5::to_string(writer.doc);
+    EXPECT_NE(text.find("radioGroup: -1"), std::string::npos) << text;
+
+    for (const std::string& saved : { text, std::string(R"({ type: "MenuItem", text: "Old", radioGroup: 4294967295 })") }) {
+        newui::reflection::ObjectReader reader;
+        ASSERT_FALSE(json5::from_string(saved, reader.doc));
+        auto* loaded = reader.readNew<newui::MenuItem>();
+        ASSERT_NE(loaded, nullptr);
+        owner.component().addComponent(loaded);
+        EXPECT_EQ(loaded->radioGroup(), -1) << saved;
+    }
 }

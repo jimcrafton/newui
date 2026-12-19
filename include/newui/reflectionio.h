@@ -11,6 +11,7 @@
 #include <iostream>
 #include <set>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 
 namespace newui::reflection {
@@ -56,6 +57,89 @@ namespace newui::reflection {
         std::strftime(buf, sizeof(buf), "%Y-%m-%d", &local);
         return std::string(buf);
     }
+
+    // Where a component is met while writing: the nearest enclosing component, and the property (or "<collection>[]"
+    // for a collection element) it sits in. root: the object a write starts from.
+    struct ComponentLocation {
+        const Component* parent = nullptr;
+        std::string property;
+        bool root = false;
+
+        bool operator==(const ComponentLocation& other) const {
+            return parent == other.parent && property == other.property && root == other.root;
+        }
+    };
+
+    // The enclosing objects and collections of a write in progress, for ComponentLocation.
+    struct ComponentContext {
+        std::vector<const Component*> objects;   // nullptr for an object that isn't a component
+        std::vector<std::string> collections;
+
+        ComponentLocation locate(const std::string& name) const {
+            ComponentLocation at;
+            at.root = objects.empty();
+            for (auto it = objects.rbegin(); it != objects.rend(); ++it) {
+                if (*it != nullptr) {
+                    at.parent = *it;
+                    break;
+                }
+            }
+            at.property = name.empty() && !collections.empty() ? collections.back() + "[]" : name;
+            return at;
+        }
+    };
+
+    // A dry run of a write that records where every component occurs; ObjectWriter::plan() decides from it where
+    // each one is written in full. Walks each component once.
+    class ComponentCollector : public ClassWriter {
+    public:
+        struct Occurrence {
+            const Component* component;
+            ComponentLocation at;
+        };
+
+        ComponentCollector(bool omitDefaults, bool designMode, ComponentContext context = {})
+            : omitDefaults_(omitDefaults), designMode_(designMode), context_(std::move(context)) {}
+
+        std::vector<Occurrence> occurrences;
+
+        bool omitDefaults() const override { return omitDefaults_; }
+        bool isDesignMode() const override { return designMode_; }
+
+        bool writeReference(const std::string& name, const Class* clazz, void* instancePtr) override {
+            const Component* component = clazz->asComponent(instancePtr);
+            if (component == nullptr) {
+                return false;
+            }
+            occurrences.push_back({ component, context_.locate(name) });
+            return !seen_.insert(component).second;
+        }
+        bool enterInstance(const Class* clazz, void* instancePtr) override {
+            if (instancePtr == nullptr) {
+                return true;
+            }
+            if (!inProgress_.insert({ clazz, instancePtr }).second) {
+                return false;
+            }
+            context_.objects.push_back(clazz->asComponent(instancePtr));
+            return true;
+        }
+        void exitInstance(const Class* clazz, void* instancePtr) override {
+            if (instancePtr != nullptr) {
+                inProgress_.erase({ clazz, instancePtr });
+                context_.objects.pop_back();
+            }
+        }
+        void beginCollection(const std::string& propertyName) override { context_.collections.push_back(propertyName); }
+        void endCollection(const std::string&) override { context_.collections.pop_back(); }
+
+    private:
+        bool omitDefaults_;
+        bool designMode_;
+        ComponentContext context_;
+        std::unordered_set<const Component*> seen_;
+        std::set<std::pair<const Class*, void*>> inProgress_;
+    };
 
     // Class::write()/Property::writeValue() hand every leaf/object/array a
     // propertyName (empty for exactly two cases: the true document root, and
@@ -126,19 +210,30 @@ namespace newui::reflection {
             attach(name, builder.pop());
         }
 
+        // A signed value is written as signed: -1, not 4294967295.
         void writeInt8(const std::string& propertyName, std::uint8_t value, bool signedVal) override {
-            attach(propertyName, json5::value(static_cast<double>(value)));
+            attach(propertyName, json5::value(signedVal ? static_cast<double>(static_cast<std::int8_t>(value)) : static_cast<double>(value)));
         }
         void writeInt16(const std::string& propertyName, std::uint16_t value, bool signedVal) override {
-            attach(propertyName, json5::value(static_cast<double>(value)));
+            attach(propertyName, json5::value(signedVal ? static_cast<double>(static_cast<std::int16_t>(value)) : static_cast<double>(value)));
         }
         void writeInt32(const std::string& propertyName, std::uint32_t value, bool signedVal) override {
-            attach(propertyName, json5::value(static_cast<double>(value)));
+            attach(propertyName, json5::value(signedVal ? static_cast<double>(static_cast<std::int32_t>(value)) : static_cast<double>(value)));
         }
         void writeInt64(const std::string& propertyName, std::uint64_t value, bool signedVal) override {
-            attach(propertyName, json5::value(static_cast<double>(value)));
+            attach(propertyName, json5::value(signedVal ? static_cast<double>(static_cast<std::int64_t>(value)) : static_cast<double>(value)));
         }
         void writeString(const std::string& propertyName, const std::string& value) override {
+            // An unnamed component the document refers to by name gets the one plan() made for it.
+            if (propertyName == "name" && value.empty() && !context_.objects.empty()) {
+                if (const Component* component = context_.objects.back(); component != nullptr) {
+                    if (const std::string* generated = generatedName(component)) {
+                        namesWritten_.insert(component);
+                        attach(propertyName, builder.new_string(*generated));
+                        return;
+                    }
+                }
+            }
             attach(propertyName, builder.new_string(value));
         }
         void writeFloat(const std::string& propertyName, float value) override {
@@ -173,21 +268,107 @@ namespace newui::reflection {
         // checks) so it's passed through unconditionally rather than
         // tracked.
         bool enterInstance(const Class* clazz, void* instancePtr) override {
-            return instancePtr == nullptr || inProgress_.insert({clazz, instancePtr}).second;
+            if (instancePtr == nullptr) {
+                return true;
+            }
+            if (!inProgress_.insert({clazz, instancePtr}).second) {
+                return false;
+            }
+            context_.objects.push_back(clazz->asComponent(instancePtr));
+            return true;
         }
         void exitInstance(const Class* clazz, void* instancePtr) override {
             if (instancePtr != nullptr) {
                 inProgress_.erase({clazz, instancePtr});
+                context_.objects.pop_back();
             }
         }
 
         void beginCollection(const std::string& propertyName) override {
             builder.push_array();
             ++depth_;
+            context_.collections.push_back(propertyName);
         }
         void endCollection(const std::string& propertyName) override {
+            context_.collections.pop_back();
             --depth_;
             attach(propertyName, builder.pop());
+        }
+
+        // Components. Every component in a document is written in full once, at its home; everywhere else it is
+        // "@name". The home is, in order: the root, its slot in a "childViews", a property or collection of its
+        // owner, its owner's "components" list (when the owner is in the document), else where it is first met.
+        // A component the document doesn't otherwise reach is listed under its owner's "components"; so is a
+        // reference to one written elsewhere (a view in another view's childViews). Internal components and
+        // classes that aren't registered are left out. An unnamed component that is referred to is given a
+        // document-local name ("listController1"); the object itself isn't renamed.
+        //
+        // plan() records where the components under clazz/instancePtr occur (a dry run of the write); write(),
+        // writeNested() and writeObjects() call it themselves, a caller writing through Class::write() or its own
+        // walk calls it first. Several roots plan into one document.
+        void plan(const Class* clazz, void* instancePtr, const std::string& name = std::string()) {
+            if (clazz == nullptr || instancePtr == nullptr) {
+                return;
+            }
+            ComponentCollector collector(omitDefaults(), designMode_);
+            clazz->write(instancePtr, &collector, name);
+            addOccurrences(collector);
+            // Owned components nothing in the document reaches go in their owner's "components" list.
+            for (std::size_t i = 0; i < planOrder_.size(); ++i) {
+                const Component* owner = planOrder_[i];
+                for (Component* owned : owner->components()) {
+                    if (plan_.count(owned) != 0 || !isListable(*owned)) {
+                        continue;
+                    }
+                    ComponentContext context;
+                    context.objects.push_back(owner);
+                    context.collections.push_back("components");
+                    ComponentCollector listed(omitDefaults(), designMode_, std::move(context));
+                    classinfo(typeid(*owned))->write(owned, &listed, std::string());
+                    addOccurrences(listed);
+                }
+            }
+            placeComponents();
+        }
+
+        bool writeReference(const std::string& name, const Class* clazz, void* instancePtr) override {
+            const Component* component = clazz->asComponent(instancePtr);
+            auto it = component != nullptr ? plan_.find(component) : plan_.end();
+            if (it == plan_.end()) {
+                return false;
+            }
+            if (writtenFull_.count(component) == 0 && context_.locate(name) == it->second.home) {
+                writtenFull_.insert(component);
+                return false;
+            }
+            attach(name, builder.new_string("@" + referenceName(component)));
+            return true;
+        }
+
+        void endComponentBody(const Class* clazz, void* instancePtr) override {
+            const Component* component = clazz->asComponent(instancePtr);
+            if (component == nullptr || plan_.empty()) {
+                return;
+            }
+            if (const std::string* generated = generatedName(component);
+                generated != nullptr && namesWritten_.insert(component).second) {
+                attach("name", builder.new_string(*generated));
+            }
+            std::vector<Component*> listed;
+            for (Component* owned : component->components()) {
+                auto it = plan_.find(owned);
+                if (it != plan_.end() && listedUnder(*owned, it->second.home, component)) {
+                    listed.push_back(owned);
+                }
+            }
+            if (listed.empty()) {
+                return;
+            }
+            beginCollection("components");
+            for (Component* owned : listed) {
+                classinfo(typeid(*owned))->write(owned, this, std::string());
+            }
+            endCollection("components");
         }
 
         // writeDefaults: false (the default) leaves out every property still at its default value
@@ -198,6 +379,7 @@ namespace newui::reflection {
                 writeDefaults_ = true;
             }
             const Class* clazz = classinfo<InstanceT>();
+            plan(clazz, inst);
             clazz->write(inst, this, std::string());
 
             //std::string text = json5::to_string(doc);
@@ -221,6 +403,7 @@ namespace newui::reflection {
             if (clazz == nullptr) {
                 return;
             }
+            plan(clazz, inst, propertyName);
             clazz->write(inst, this, propertyName);
         }
 
@@ -259,6 +442,9 @@ namespace newui::reflection {
             // 1, one level under the true root - doesn't re-trigger the
             // depth_==0 branch and stamp "meta" a second time per object.
             depth_ = 1;
+            for (const NamedObject& obj : objects) {
+                plan(obj.clazz, obj.instance, obj.name);
+            }
             for (const NamedObject& obj : objects) {
                 obj.clazz->write(obj.instance, this, obj.name);
             }
@@ -306,10 +492,104 @@ namespace newui::reflection {
             builder["meta"] = builder.pop();
         }
 
+        struct ComponentPlan {
+            std::vector<ComponentLocation> occurrences;
+            ComponentLocation home;
+            std::string generatedName;   // set when the document refers to an unnamed component
+        };
+
+        static bool isListable(const Component& component) {
+            return !component.isInternal() && !component.isDestroying() && classinfo(typeid(component)) != nullptr;
+        }
+
+        // Whether owner's "components" list names component (home is where it is written in full): in full when
+        // that is the list, as "@name" when it is written outside owner. Not when one of owner's own properties or
+        // collections holds it, nor for a root.
+        static bool listedUnder(const Component& component, const ComponentLocation& home, const Component* owner) {
+            if (component.owner() != owner || home.root || !isListable(component)) {
+                return false;
+            }
+            return home.parent != owner || home.property == "components[]";
+        }
+
+        void addOccurrences(const ComponentCollector& collector) {
+            for (const ComponentCollector::Occurrence& occurrence : collector.occurrences) {
+                auto [it, added] = plan_.try_emplace(occurrence.component);
+                if (added) {
+                    planOrder_.push_back(occurrence.component);
+                }
+                it->second.occurrences.push_back(occurrence.at);
+            }
+        }
+
+        // Picks each component's home and names the unnamed ones the document refers to.
+        void placeComponents() {
+            std::unordered_set<std::string> taken;
+            for (const Component* component : planOrder_) {
+                taken.insert(component->name());
+            }
+            for (const Component* component : planOrder_) {
+                ComponentPlan& entry = plan_[component];
+                const std::vector<ComponentLocation>& seen = entry.occurrences;
+                const Component* owner = component->owner();
+                auto first = [&seen](auto&& pred) {
+                    return std::find_if(seen.begin(), seen.end(), pred);
+                };
+                auto it = first([](const ComponentLocation& at) { return at.root; });
+                if (it == seen.end()) {
+                    it = first([](const ComponentLocation& at) { return at.property == "childViews[]"; });
+                }
+                if (it == seen.end() && owner != nullptr) {
+                    it = first([owner](const ComponentLocation& at) { return at.parent == owner; });
+                }
+                if (it != seen.end()) {
+                    entry.home = *it;
+                } else if (owner != nullptr && plan_.count(owner) != 0) {
+                    entry.home = ComponentLocation{ owner, "components[]", false };
+                } else {
+                    entry.home = seen.front();
+                }
+
+                const bool referenced = std::any_of(seen.begin(), seen.end(),
+                    [&entry](const ComponentLocation& at) { return !(at == entry.home); });
+                const bool listedElsewhere = owner != nullptr && plan_.count(owner) != 0 && listedUnder(*component, entry.home, owner)
+                    && !(entry.home.parent == owner && entry.home.property == "components[]");
+                if ((referenced || listedElsewhere) && component->name().empty() && entry.generatedName.empty()) {
+                    const Class* clazz = classinfo(typeid(*component));
+                    std::string base = clazz != nullptr ? clazz->name() : std::string("component");
+                    if (!base.empty()) {
+                        base[0] = static_cast<char>(std::tolower(static_cast<unsigned char>(base[0])));
+                    }
+                    for (std::size_t n = 1;; ++n) {
+                        std::string candidate = base + std::to_string(n);
+                        if (taken.insert(candidate).second) {
+                            entry.generatedName = candidate;
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+
+        const std::string* generatedName(const Component* component) const {
+            auto it = plan_.find(component);
+            return it != plan_.end() && !it->second.generatedName.empty() ? &it->second.generatedName : nullptr;
+        }
+
+        std::string referenceName(const Component* component) const {
+            const std::string* generated = generatedName(component);
+            return generated != nullptr ? *generated : component->name();
+        }
+
         int depth_ = 0;
         std::set<std::pair<const Class*, void*>> inProgress_;
         bool designMode_ = false;
         bool writeDefaults_ = false;
+        ComponentContext context_;
+        std::unordered_map<const Component*, ComponentPlan> plan_;
+        std::vector<const Component*> planOrder_;
+        std::unordered_set<const Component*> writtenFull_;
+        std::unordered_set<const Component*> namesWritten_;
     };
 
 
@@ -348,6 +628,14 @@ namespace newui::reflection {
         // See ClassReader::isDesignMode()'s own comment.
         void setDesignMode(bool value) { designMode_ = value; }
         bool isDesignMode() const override { return designMode_; }
+
+        // Lets "@name" in the text resolve to component though the text doesn't hold it (a paste of views copied
+        // away from it). Call before reading; a component in the text with the same name doesn't replace it.
+        void addKnownComponent(const std::string& name, Component* component) {
+            if (component != nullptr && !name.empty()) {
+                componentsByName_.emplace(name, component);
+            }
+        }
 
         const Class* beginObject(const std::string& name) override {
             json5::value node;
@@ -459,6 +747,12 @@ namespace newui::reflection {
                         if (name == "type" || name == "meta") {
                             continue;
                         }
+                        if (name == "components") {
+                            if (Component* owner = clazz->asComponent(instancePtr)) {
+                                readComponents(*owner);
+                            }
+                            continue;
+                        }
                         if (const Property* property = clazz->property(name); property != nullptr) {
                             property->read(instancePtr, this);
                         } else if (const Field* field = clazz->field(name); field != nullptr) {
@@ -467,6 +761,9 @@ namespace newui::reflection {
                         // else: unknown key - forward/backward compatible,
                         // silently skipped.
                     }
+                }
+                if (Component* component = clazz->asComponent(instancePtr); component != nullptr && !component->name().empty()) {
+                    componentsByName_.emplace(component->name(), component);
                 }
                 exitInstance(clazz, instancePtr);
             }
@@ -495,8 +792,73 @@ namespace newui::reflection {
             cursorStack.pop_back();
         }
 
+        void deferReference(void* instance, const Property* property, const std::string& name) override {
+            pendingProperties_.push_back({ instance, property, name });
+        }
+
+        // The current object's "components" list: each object is made and given to owner; "@name" moves the
+        // component of that name to owner once the document is read.
+        void readComponents(Component& owner) {
+            std::size_t count = beginCollection("components");
+            for (std::size_t i = 0; i < count; ++i) {
+                if (valueIsString("")) {
+                    std::string ref;
+                    readString("", ref);
+                    if (ref.size() > 1 && ref[0] == '@') {
+                        pendingOwners_.push_back({ &owner, ref.substr(1) });
+                    }
+                    continue;
+                }
+                const Class* clazz = beginObject("");
+                void* instancePtr = nullptr;
+                if (clazz != nullptr) {
+                    bool onHeap = false;
+                    readInto(clazz, instancePtr, onHeap);
+                }
+                if (instancePtr != nullptr) {
+                    if (Component* component = clazz->asComponent(instancePtr)) {
+                        owner.addComponent(component);
+                    } else {
+                        clazz->deleteInstance(instancePtr);
+                    }
+                }
+                endObject("", clazz);
+            }
+            endCollection("components");
+        }
+
+        // Settles the "@name" references once the document is read: owners first, so a property setter that adopts
+        // only an unowned component (setController()) sees the ownership the file recorded.
+        void resolveReferences() {
+            for (const PendingOwner& pending : pendingOwners_) {
+                if (Component* component = findComponent(pending.name)) {
+                    pending.owner->addComponent(component);
+                } else {
+                    std::cerr << "ObjectReader: no component named '" << pending.name << "' for a components list\n";
+                }
+            }
+            for (const PendingProperty& pending : pendingProperties_) {
+                Component* component = findComponent(pending.name);
+                if (component == nullptr || !pending.property->setComponent(pending.instance, component)) {
+                    std::cerr << "ObjectReader: '" << pending.property->name() << "' can't be set to '@" << pending.name << "'\n";
+                }
+            }
+            pendingOwners_.clear();
+            pendingProperties_.clear();
+            componentsByName_.clear();
+        }
+
+        // Whole numbers in the 32-bit range only: an unsigned one above INT32_MAX keeps its bits (older files wrote
+        // -1 as 4294967295, and uint32 properties come through here too); anything else reads as 0.
         void readInt(const std::string& propertyName, std::int32_t& val) override {
-            val = valueFor(propertyName).get<std::int32_t>(0);
+            const double d = valueFor(propertyName).get<double>(0.0);
+            if (d >= -2147483648.0 && d <= 2147483647.0) {
+                val = static_cast<std::int32_t>(d);
+            } else if (d > 2147483647.0 && d <= 4294967295.0) {
+                val = static_cast<std::int32_t>(static_cast<std::uint32_t>(d));
+            } else {
+                val = 0;
+            }
         }
         void readString(const std::string& propertyName, std::string& val) override {
             val = valueFor(propertyName).get_c_str("");
@@ -569,6 +931,7 @@ namespace newui::reflection {
             void* instancePtr = inst;
             bool onHeap = false;
             readInto(clazz, instancePtr, onHeap);
+            resolveReferences();
 
             // "meta" is a sibling of the real payload at the document root
             // (see ObjectWriter::beginObject()'s own comment), not a
@@ -617,6 +980,7 @@ namespace newui::reflection {
                 readInto(resolved, instancePtr, onHeap);
             }
             endObject("", resolved);
+            resolveReferences();
 
             readMetaFromDoc();
 
@@ -652,6 +1016,7 @@ namespace newui::reflection {
             bool onHeap = false;
             readInto(clazz, instancePtr, onHeap);
             endObject(propertyName, clazz);
+            resolveReferences();
 
             readMetaFromDoc();
         }
@@ -766,6 +1131,7 @@ namespace newui::reflection {
                 indexByName[name] = objects.size();
                 objects.push_back(NamedObject{ name, clazz, std::move(instVal), raw });
             }
+            resolveReferences();
 
             for (const NamedObject& obj : objects) {
                 if (obj.rawInstance == nullptr) {
@@ -915,10 +1281,29 @@ namespace newui::reflection {
             return v;
         }
 
+        Component* findComponent(const std::string& name) const {
+            auto it = componentsByName_.find(name);
+            return it != componentsByName_.end() ? it->second : nullptr;
+        }
+
+        struct PendingProperty {
+            void* instance;
+            const Property* property;
+            std::string name;
+        };
+        struct PendingOwner {
+            Component* owner;
+            std::string name;
+        };
+
         std::vector<json5::value> stack;
         std::vector<std::size_t> cursorStack;
         std::set<std::pair<const Class*, void*>> inProgress_;
         bool designMode_ = false;
+        // The document's components by name (first one wins), and the references waiting for them.
+        std::unordered_map<std::string, Component*> componentsByName_;
+        std::vector<PendingProperty> pendingProperties_;
+        std::vector<PendingOwner> pendingOwners_;
     };
 
 

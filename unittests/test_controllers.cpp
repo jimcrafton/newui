@@ -104,6 +104,8 @@ public:
     int notAPointer_ = 0;
     SubView* unflagged_ = nullptr;     // stays null: matching view exists but no connect=true
     SubView* seenInInit = nullptr;     // child_ as observed inside internal_init()
+    ListController* trayController_ = nullptr;  // bound: the root's own component "trayController"
+    StringListModel* trayModel_ = nullptr;      // stays null: "trayModel" is a component of another class
 
 protected:
     bool internal_init() override {
@@ -121,7 +123,9 @@ void registerAutoBoundController() {
             .field("wrongType_", Scope::Public, &AutoBoundController::wrongType_).connect()
             .field("missing_", Scope::Public, &AutoBoundController::missing_).connect()
             .field("notAPointer_", Scope::Public, &AutoBoundController::notAPointer_)
-            .field("unflagged_", Scope::Public, &AutoBoundController::unflagged_);
+            .field("unflagged_", Scope::Public, &AutoBoundController::unflagged_)
+            .field("trayController_", Scope::Public, &AutoBoundController::trayController_).connect()
+            .field("trayModel_", Scope::Public, &AutoBoundController::trayModel_).connect();
         ReflectionRegistry::registerClass(builder);
         return true;
     }();
@@ -787,6 +791,26 @@ TEST(RootController, InitializeAutoBindsReflectedViewFieldsByName) {
     EXPECT_EQ(controller.wrongType_, nullptr);  // found view isn't a Button
     EXPECT_EQ(controller.missing_, nullptr);
     EXPECT_EQ(controller.seenInInit, child);    // bound before internal_init() ran
+}
+
+// A field of a non-view component type binds to the root view's own component of that name (a Designer tray
+// controller/model), checked by class like a view.
+TEST(RootController, InitializeAutoBindsAComponentFieldToTheRootsComponentOfThatName) {
+    registerAutoBoundController();
+    TestOwner owner;
+    auto& root = *owner.make<RootView>(nullptr, nullptr, Rect(0, 0, 100, 100), "root");
+    auto* controllerComponent = new ListController();
+    controllerComponent->setName("trayController");
+    root.addComponent(controllerComponent);
+    auto* notAModel = new ListController();
+    notAModel->setName("trayModel");
+    root.addComponent(notAModel);
+
+    auto& controller = *owner.make<AutoBoundController>(&root);
+    EXPECT_TRUE(controller.initialize());
+
+    EXPECT_EQ(controller.trayController_, controllerComponent);
+    EXPECT_EQ(controller.trayModel_, nullptr);
 }
 
 TEST(RootController, AutoBindsAPrivateFieldWithoutAFriendMacro) {

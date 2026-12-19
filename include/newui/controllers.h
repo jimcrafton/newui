@@ -540,6 +540,7 @@ namespace newui {
     };
 
     // ItemController for a flat, 0-based-indexed list.
+    // @reflect category=controllers
     class ListController : public ItemController {
     public:
         ListController();
@@ -685,6 +686,7 @@ namespace newui {
     // pathAt() below are that flattening - see their own doc comments for
     // why the result is cached, unlike every other O(itemCount()) loop in
     // this class (and in ListController) that deliberately isn't.
+    // @reflect category=controllers
     class TreeController : public ItemController {
     public:
         TreeController();
@@ -865,6 +867,7 @@ namespace newui {
     };
 
     // ItemController for a table, addressed by (row, col).
+    // @reflect category=controllers
     class TableController : public ItemController {
     public:
         TableController();

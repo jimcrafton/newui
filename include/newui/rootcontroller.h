@@ -31,7 +31,8 @@ public:
 
     // Before the first internal_init(), auto-binds every field of the most-derived class marked
     // `//@reflect connect=true` (e.g. `ProgressBar* progressBar_;`, private is fine) to the child
-    // view named after it minus a trailing underscore (`"progressBar"`). Done here rather than in internal_init()
+    // view named after it minus a trailing underscore (`"progressBar"`). A field of a non-view component type
+    // (`ListController* listController1_;`) binds to the root view's own component of that name (its "components"). Done here rather than in internal_init()
     // so it also happens when a subclass's override chains to Component::internal_init() directly,
     // and so the fields are already set when that override wires delegates.
     bool initialize() override {
@@ -57,7 +58,8 @@ private:
         }
         const reflection::Class* clazz = reflection::classinfo(std::type_index(typeid(*this)));
         const reflection::Class* viewClass = reflection::classinfo(std::type_index(typeid(View)));
-        if (clazz == nullptr || viewClass == nullptr) {
+        const reflection::Class* componentClass = reflection::classinfo(std::type_index(typeid(Component)));
+        if (clazz == nullptr || viewClass == nullptr || componentClass == nullptr) {
             return;
         }
         std::vector<const reflection::Field*> fields;
@@ -67,14 +69,15 @@ private:
                 continue;
             }
             const reflection::Class* pointee = field->pointeeClass();
-            if (pointee == nullptr || !pointee->isOrDerivesFrom(viewClass)) {
+            if (pointee == nullptr || !pointee->isOrDerivesFrom(componentClass)) {
                 continue;
             }
             std::string lookup = field->name();
             if (!lookup.empty() && lookup.back() == '_') {
                 lookup.pop_back();
             }
-            View* found = view_->findView(lookup);
+            Component* found = pointee->isOrDerivesFrom(viewClass) ? static_cast<Component*>(view_->findView(lookup))
+                                                                   : view_->findComponent(lookup);
             if (found == nullptr) {
                 continue;
             }
@@ -82,9 +85,13 @@ private:
             if (foundClass == nullptr || !foundClass->isOrDerivesFrom(pointee)) {
                 continue;
             }
-            // View has a single-inheritance chain, so the View* and the derived pointer share an
-            // address; writing through the field's own storage avoids needing its static type.
-            *static_cast<void**>(field->address(dynamic_cast<void*>(this))) = found;
+            // Writing through the field's own storage avoids needing its static type, so the address must be the
+            // same as a T*: true for the most-derived class, and for a single-inheritance chain (Component first).
+            void* address = dynamic_cast<void*>(found);
+            if (foundClass != pointee && address != static_cast<void*>(found)) {
+                continue;
+            }
+            *static_cast<void**>(field->address(dynamic_cast<void*>(this))) = address;
         }
     }
 

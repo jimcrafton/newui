@@ -2136,7 +2136,6 @@ namespace newui {
         // hooks - built against this field: setController(new MyTextController(*field)). A controller nobody owns becomes
         // this field's (addComponent()); the one it replaces is freed if this field owned it. A no-op for nullptr or the
         // current one.
-        //@reflect ignore=true
         void setController(TextController* controller);
 
         text::TextModel& model() { return controller_->model(); }
@@ -2288,7 +2287,6 @@ namespace newui {
 
         // Swaps in a different TextController - the same contract as TextField::setController(). Also makes it multi-line
         // and subscribes handleModelChanged (below) to its model.
-        //@reflect ignore=true
         void setController(TextController* controller);
 
         text::TextModel& model() { return controller_->model(); }
@@ -2444,13 +2442,35 @@ namespace newui {
         SyncReturn handleMouseUp(View& sender, const Point& pt, std::uint32_t btnMask, std::uint32_t keyMask) { return controller_->handleMouseUp(pt, btnMask, keyMask); }
         SyncReturn handleMouseLeft(View& sender, const Point& pt, std::uint32_t btnMask, std::uint32_t keyMask) { return controller_->handleMouseLeft(pt, btnMask, keyMask); }
         SyncReturn handleMouseDblClick(View& sender, const Point& pt, std::uint32_t btnMask, std::uint32_t keyMask) { return controller_->handleMouseDblClick(pt, btnMask, keyMask); }
-        SyncReturn handleKeyPress(View& sender, std::uint32_t keyMask, int keyCharVal, int repeatCount, std::uint32_t VKeyCode) { return controller_->handleKeyPress(keyMask, keyCharVal, repeatCount, VKeyCode); }
+        SyncReturn handleKeyPress(View& sender, std::uint32_t keyMask, int keyCharVal, int repeatCount, std::uint32_t VKeyCode) {
+            // The character of a key onKeyDownFirst took (Tab, Enter, Escape) is not typed either.
+            const int swallow = swallowChar_;
+            swallowChar_ = 0;
+            if (swallow != 0 && keyCharVal == swallow) {
+                return SyncReturn::Handled;
+            }
+            return controller_->handleKeyPress(keyMask, keyCharVal, repeatCount, VKeyCode);
+        }
         SyncReturn handleKeyDown(View& sender, std::uint32_t keyMask, int keyCharVal, int repeatCount, std::uint32_t VKeyCode) {
+            swallowChar_ = 0;
+            if (onKeyDownFirst.syncCallFirst(*this, keyMask, VKeyCode).handled()) {
+                swallowChar_ = VKeyCode == vkTab ? '\t' : VKeyCode == vkReturn ? '\r' : VKeyCode == vkEscape ? 27 : 0;
+                return SyncReturn::Handled;
+            }
             if (VKeyCode == vkReturn && onReturnPressed.syncCallFirst(*this, keyMask).handled()) {
                 return SyncReturn::Handled;
             }
             return controller_->handleKeyDown(keyMask, keyCharVal, repeatCount, VKeyCode);
         }
+
+    public:
+        // A key going down (modifiers, virtual key), before the control handles it. A listener returning Handled takes
+        // the key: a completion list above the text taking Up, Down and Escape.
+        typedef Delegate<TextControl, std::uint32_t, std::uint32_t> KeyDownFirstDelegate;
+        KeyDownFirstDelegate onKeyDownFirst;
+
+    private:
+        int swallowChar_ = 0;   // the character message of a key onKeyDownFirst took
 
     public:
         // Enter, with the modifiers held (KeyboardMasks). A listener returning Handled takes the key: no newline is
@@ -2582,7 +2602,6 @@ namespace newui {
         // (addComponent()); one that is already owned is only used, so several views can show the same
         // controller (a DropDownList and its popup list do) while it outlives them. The one it replaces is freed if this
         // view owned it.
-        //@reflect ignore=true
         void setController(ListController* controller);
 
         ListModel* model() const { return controller_->model(); }
@@ -2867,7 +2886,6 @@ namespace newui {
 
         // Swaps in a different TreeController (e.g. a custom subclass overriding createItem() or itemHeight()) - the same
         // contract as ListView::setController().
-        //@reflect ignore=true
         void setController(TreeController* controller);
 
         TreeModel* model() const { return controller_->model(); }
@@ -3078,7 +3096,6 @@ namespace newui {
         const TableController& controller() const { return *controller_; }
 
         // The same contract as ListView::setController(), except that null throws.
-        //@reflect ignore=true
         void setController(TableController* controller);
 
         TableModel* model() const { return controller_->model(); }
@@ -3222,7 +3239,6 @@ namespace newui {
         const ListController& controller() const { return *controller_; }
         // Swaps the controller, including in the popup list if it already exists (which only uses it). The same ownership
         // as ListView::setController(). Clears selectedIndex() if it's no longer valid against the new controller's model.
-        //@reflect ignore=true
         void setController(ListController* controller);
 
         ListModel* model() const { return controller_->model(); }

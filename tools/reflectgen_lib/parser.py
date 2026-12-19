@@ -1123,6 +1123,18 @@ def collect_property_accessors(method_cursors_by_name, fields, consumed, class_n
                     == normalize_type_spelling(qualify_type_spelling(getter_result.get_pointee()))
             )
 
+            # A non-const T& getter with a T* setter that adopts what it is given (setController(), setModel()) is the
+            # same owning pair: ClassBuilder::property() registers it as PtrGetter/PtrSetter, so ValueT is never copied.
+            if (
+                not is_owning_setter
+                and getter_result.kind == cindex.TypeKind.LVALUEREFERENCE
+                and not getter_result.get_pointee().is_const_qualified()
+                and setter_arg.type.kind == cindex.TypeKind.POINTER
+                and normalize_type_spelling(qualify_type_spelling(setter_arg.type.get_pointee()))
+                    == normalize_type_spelling(qualify_type_spelling(getter_result.get_pointee()))
+            ):
+                is_owning_setter = True
+
             if not is_owning_setter and normalize_type_spelling(setter_arg_type) != normalize_type_spelling(getter_result.spelling):
                 sys.stderr.write(
                     f"reflectgen: '{class_name}.{setter_cursor.spelling}' takes '{setter_arg_type}', which "

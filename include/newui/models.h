@@ -120,6 +120,7 @@ namespace newui {
     // A ready-made ListModel of plain strings. items() is a reflected collection, so a design
     // holding one saves and reloads its rows like any other property; addItem()/removeItem()/
     // setValue()/clear() also fire onChanged so an attached view repaints.
+    // @reflect category=models
     class StringListModel : public ListModel {
     public:
         // Declared (not implicit) so reflectgen registers it - a design reload builds one through it.
@@ -186,6 +187,7 @@ namespace newui {
     // rows() is a reflected collection, so a design holding one saves and reloads its rows like any
     // other property; addItem()/removeLastItem()/setValue()/clear() also fire onChanged so an
     // attached view repaints.
+    // @reflect category=models
     class StringTreeModel : public TreeModel {
     public:
         // Declared (not implicit) so reflectgen registers it - a design reload builds one through it.

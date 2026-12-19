@@ -5,6 +5,7 @@
 #include "newui/color.h"
 #include "newui/items.h"
 #include "newui/keyboard_constants.h"
+#include "newui/mouse_constants.h"
 #include "newui/font.h"
 #include "newui/fontmanager.h"
 #include "newui/layout.h"
@@ -3964,6 +3965,14 @@ namespace newui {
         text::TextPosition hitPos = layoutEngine_.hitTestPoint(toLayoutSpace(pt));
         if (!hitPos.isValid()) {
             return SyncReturn::Ignored;
+        }
+        // A right press inside the selection keeps it, for a context menu to act on.
+        if ((btnMask & mbmRightButton) != 0) {
+            for (const text::TextRange& range : selection_.ranges()) {
+                if (range.length() > 0 && hitPos.offset() >= range.start() && hitPos.offset() <= range.end()) {
+                    return SyncReturn::Ignored;
+                }
+            }
         }
         // Alt+click / Ctrl+Alt+click: add (or take away) a cursor.
         if (multiline_ && (keyMask & kmAlt) != 0 && (keyMask & kmShift) == 0) {

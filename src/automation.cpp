@@ -4,6 +4,7 @@
 #include "newui/dialogs.h"
 #include "newui/menus.h"
 #include "newui/reflection.h"
+#include "newui/reflectionio.h"
 #include "newui/rootview.h"
 #include "newui/runloop.h"
 #include "newui/segmentedcontrol.h"
@@ -13,6 +14,7 @@
 
 #include <json5/json5.hpp>
 #include <json5/json5_input.hpp>
+#include <json5/json5_output.hpp>
 
 #include <sddl.h>
 
@@ -22,6 +24,7 @@
 #include <future>
 #include <mutex>
 #include <any>
+#include <sstream>
 #include <thread>
 #include <typeindex>
 #include <typeinfo>
@@ -302,6 +305,26 @@ std::string valueToJson(const std::any& value) {
     return std::string();
 }
 
+// A property whose value is an object (a Size, a Rect, ...) as compact JSON, every field written; "" when it can't be.
+std::string objectValueToJson(const reflection::Property& property, void* instance) {
+    reflection::ObjectWriter writer;
+    writer.setWriteDefaults(true);
+    writer.beginObject(std::string(), nullptr);
+    property.write(instance, &writer);
+    writer.endObject(std::string(), nullptr);
+    const json5::object_view root(writer.doc);
+    const auto it = root.find(property.name());
+    if (it == root.end() || !(*it).second.is_object()) {
+        return std::string();
+    }
+    json5::writer_params params;
+    params.compact = true;
+    params.json_compatible = true;
+    std::ostringstream out;
+    json5::to_stream(out, (*it).second, params, 0);
+    return out.str();
+}
+
 // The reflected class of a view's real (most derived) type, and the pointer its properties read from.
 const reflection::Class* classOf(View& view, void*& instance) {
     instance = dynamic_cast<void*>(&view);
@@ -356,6 +379,9 @@ std::string getReply(const Request& request) {
         std::string json;
         try {
             json = valueToJson(property->get(instance));
+            if (json.empty()) {
+                json = objectValueToJson(*property, instance);
+            }
         } catch (const std::exception& error) {
             return failure(request, std::string("reading it failed: ") + error.what());
         }

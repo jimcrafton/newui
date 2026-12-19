@@ -309,6 +309,12 @@ namespace newui {
         template<typename T>
         bool loadRootViewFromText(T& target, const std::string& text, bool designMode = false,
             std::string* error = nullptr) const;
+        // The frame title a document's text holds (its top-level "title"), read without building anything; empty
+        // when it has none or doesn't parse.
+        static std::string frameTitleFromText(const std::string& text);
+        // text (a document, or empty) with its top-level "title" set to title, or removed when title is empty; the
+        // other keys are kept. Text that doesn't parse is treated as empty.
+        static std::string withFrameTitle(const std::string& text, const std::string& title);
         // Frame-level keys (title, ...) and animations from document text.
         bool loadFrameFromText(Frame& frame, const std::string& text) const;
 

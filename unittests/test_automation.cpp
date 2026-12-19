@@ -202,6 +202,16 @@ TEST_F(AutomationFixture, DescribeAndGetReadReflectedProperties) {
     EXPECT_TRUE(contains(Automation::handle("{\"cmd\":\"get\",\"name\":\"autoEditor\",\"property\":\"nope\"}"), "no reflected property 'nope'"));
 }
 
+// An object-valued property (a Size) comes back as a JSON object with every field, not refused.
+TEST_F(AutomationFixture, GetReportsAnObjectValuedPropertyAsJson) {
+    registerReflectionData();
+    editor->setDesiredSize(Size(120, 32));
+    std::string size = Automation::handle("{\"cmd\":\"get\",\"name\":\"autoEditor\",\"property\":\"desiredSize\"}");
+    EXPECT_TRUE(contains(size, "\"ok\":true")) << size;
+    EXPECT_TRUE(contains(size, "\"width\":120")) << size;
+    EXPECT_TRUE(contains(size, "\"height\":32")) << size;
+}
+
 TEST_F(AutomationFixture, CaretReportsALineAndColumn) {
     editor->setText(L"one\ntwo\nthree\n");
     editor->caret().setPosition(text::TextPosition(5));   // "two": the 2nd character of line 2

@@ -114,10 +114,15 @@ namespace {
         // (reflection.h) applies, for the same reason this function's own
         // header comment gives for the enterInstance() guard above.
         std::set<void*> reachableElsewhere = newui::reflection::collectionElementAddresses(instancePtr, properties);
+        std::set<const newui::reflection::Property*> ownedBySiblings =
+            newui::reflection::ownedBySiblingProperties(instancePtr, properties);
         const bool omitDefaults = writer.omitDefaults();
         for (const auto* property : properties) {
             void* val = property->addressableValue(instancePtr);
             if (val != nullptr && reachableElsewhere.count(val) != 0) {
+                continue;
+            }
+            if (ownedBySiblings.count(property) != 0) {
                 continue;
             }
             if (omitDefaults && clazz->isDefaultValue(property, instancePtr)) {
@@ -135,6 +140,7 @@ namespace {
             }
         }
 
+        writer.endComponentBody(clazz, instancePtr);
         writer.exitInstance(clazz, instancePtr);
     }
 
@@ -679,6 +685,16 @@ namespace newui {
         return loadFrameFromText(frame, text);
     }
 
+    std::string Bundle::frameTitleFromText(const std::string& text) {
+        json5::document doc;
+        if (text.empty() || json5::from_string(text, doc) || !doc.is_object()) {
+            return std::string();
+        }
+        json5::object_view root(doc);
+        auto it = root.find("title");
+        return it != root.end() && (*it).second.is_string() ? std::string((*it).second.get_c_str("")) : std::string();
+    }
+
     bool Bundle::loadFrameFromText(Frame& frame, const std::string& text) const {
         reflection::ObjectReader reader;
         if (text.empty() || json5::from_string(text, reader.doc)) {
@@ -825,8 +841,7 @@ namespace newui {
         reflection::ObjectWriter writer;
         writer.setWriteDefaults(writeDefaults);
 
-        //writer.write(&frame);
-        
+        writer.plan(clazz, &frame);
         writer.beginObject(std::string(), clazz);
         writeInstanceBody(clazz, &frame, writer);
         // See loadFrame()'s own comment - writeInstanceBody()'s per-property
@@ -884,6 +899,35 @@ namespace newui {
         }
     }
 
+    std::string Bundle::withFrameTitle(const std::string& text, const std::string& title) {
+        json5::document existing;
+        const bool parsed = !text.empty() && !json5::from_string(text, existing) && existing.is_object();
+        reflection::ObjectWriter writer;
+        writer.beginObject(std::string(), nullptr);
+        bool titleWritten = false;
+        if (parsed) {
+            for (const auto& [key, value] : json5::object_view(existing)) {
+                const std::string keyStr(key);
+                if (keyStr == "meta") {
+                    continue;
+                }
+                if (keyStr == "title") {
+                    if (!title.empty() && !titleWritten) {
+                        writer.builder["title"] = writer.builder.new_string(title.c_str());
+                        titleWritten = true;
+                    }
+                    continue;
+                }
+                writer.builder[keyStr] = rebuildValue(value, writer.builder);
+            }
+        }
+        if (!title.empty() && !titleWritten) {
+            writer.builder["title"] = writer.builder.new_string(title.c_str());
+        }
+        writer.endObject(std::string(), nullptr);
+        return json5::to_string(writer.doc);
+    }
+
     bool Bundle::writeView(View& view, const std::string& name, bool writeDefaults) const {
         if (name.empty()) {
             return false;
@@ -896,6 +940,7 @@ namespace newui {
 
         reflection::ObjectWriter writer;
         writer.setWriteDefaults(writeDefaults);
+        writer.plan(clazz, &view);
         clazz->write(&view, &writer, std::string());
 
         return writeTextFile(name + ".newui", json5::to_string(writer.doc));

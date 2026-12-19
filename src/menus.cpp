@@ -501,6 +501,7 @@ MenuBar::MenuBar() {
     setLayout(std::make_unique<FlexLayout>(Orientation::Horizontal));
     setDesiredSize(Size(0.0f, 32.0f));  // caller can override via setDesiredSize() afterward
     root_ = createOwned<MenuItem>();
+    root_->setInternal(true);   // saved as "menus", not as a component of the bar
 }
 
 void MenuBar::setMenuItems(const std::vector<MenuItem*>& items) {
