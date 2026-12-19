@@ -40,6 +40,10 @@ The same driver and the same tests, with `CGEvent` for input and the Accessibili
   is. The menu is up while the button is down, so the driver holds the button until it is visible.
 * Native dialogs: `wait_for_dialog()` returns `"AXSheet"` or the dialog's subrole once an open/save panel is up (and waits a
   second for the panel to load); then `key_raw("esc")`, `type_raw(...)` or `press_dialog_button("Cancel")`.
+* Save and open panels: `dialog_go_to_folder(path)` (Command-Shift-G), `set_dialog_text("out.csv")` for the name field,
+  `dialog_text_fields()` to read the fields, then `press_dialog_button("Save")`. The name field takes a file name only:
+  a path typed there becomes part of the name (slashes turn into colons). The app may keep writing after the panel
+  closes (manyrows writes `name.saving.csv`, then renames), so wait for the final file before closing the app.
 * After choosing a menu item, wait a moment before reading state that the item changes (`wait_idle` is not enough for
   the menu's own check mark).
 * The app is killed when the test or the driver ends normally, but not if the driver is killed outright.

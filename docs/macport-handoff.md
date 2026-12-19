@@ -719,11 +719,12 @@ Next: live check of the input, then step 3 (menus, `menuBar`, native dialogs).
   handler returns `Handled`, which stops the delegate chain, so an app could not see a right click. It fires for the
   right button on a cell (selecting the cell first unless it is already inside the selection) and the right button
   no longer starts a drag selection. `SpreadsheetController::setContextMenu()` shows a `ContextMenu` from it. Driver:
-  `MacApp.open_context_menu` / `choose_context_item`. NOTE for Windows: this changes right-click in every `TableView`
-  there too (build `sketch`/examples and try a right-click). `bring_to_front` falls back to System Events when
+  `MacApp.open_context_menu` / `choose_context_item`. Windows (user, 2026-12-18): builds, `manyrows` works and shows the context menu. This changes right-click in every
+  `TableView` there too; `sketch` and the examples were not mentioned, so a right-click there is unchecked. `bring_to_front` falls back to System Events when
   Accessibility's `AXFrontmost` is refused (AnyDesk in front).
 * Server `popupMenu` on the Mac still answers "not supported", and `menuBar` has no Mac meaning (the in-window bar is hidden):
-  the driver does not need either. Untried: a save panel, `key_raw` with a Command chord.
+  the driver does not need either. Save panel (live-tested): File > Save As..., Go to Folder, name, Save wrote a 1M-row CSV that reloads as 1,000,001 lines;
+  `dialog_go_to_folder`, `set_dialog_text`, `dialog_text_fields`. Untried: `key_raw` with a Command chord (Go to Folder uses one and works).
 
 
 ## Security notes for GUI automation on the Mac (2026-12-18)

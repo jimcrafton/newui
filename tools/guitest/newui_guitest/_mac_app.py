@@ -385,6 +385,57 @@ class MacApp(App):
                 pass
         return found
 
+    def _dialog_elements(self, application, role_name):
+        """Every element of this role inside the app's dialogs and sheets, retained."""
+        found, pending = [], []
+        for window in m.children(application, "AXWindows"):
+            pending.extend(c for c in m.children(window) if m.role(c) == "AXSheet")
+            if m.text(window, "AXSubrole") in ("AXDialog", "AXSystemDialog", "AXFloatingWindow"):
+                pending.append(window)
+            else:
+                m.release(window)
+        while pending:
+            element = pending.pop()
+            for child in m.children(element):
+                (found if m.role(child) == role_name else pending).append(child)
+            m.release(element)
+        return found
+
+    def dialog_text_fields(self):
+        """The values of the text fields of the open dialog or sheet, in tree order (a save panel: the name, then Tags)."""
+        application = m.application(self.pid)
+        try:
+            fields = self._dialog_elements(application, "AXTextField")
+            values = [m.text(f, "AXValue") for f in fields]
+            m.release_all(fields)
+            return values
+        finally:
+            m.release(application)
+
+    def set_dialog_text(self, text: str, field: int = 0):
+        """Replaces the text of a field in the open dialog or sheet. In a save panel field 0 is the name, and a full path
+        there saves to that folder."""
+        application = m.application(self.pid)
+        try:
+            fields = self._dialog_elements(application, "AXTextField")
+            ok = field < len(fields) and m.set_text(fields[field], text)
+            count = len(fields)
+            m.release_all(fields)
+        finally:
+            m.release(application)
+        if not ok:
+            raise GuiTestError("could not set text field %d of the dialog (it has %d)" % (field, count))
+
+    def dialog_go_to_folder(self, folder: str):
+        """In an open or save panel: Go to Folder (Command-Shift-G), type the path, Return. The name field takes a file name
+        only (a path typed there is part of the name), so choose the folder first."""
+        self.key_raw("ctrl+shift+g")
+        time.sleep(0.6)
+        self.type_raw(folder)
+        time.sleep(0.3)
+        self.key_raw("return")
+        time.sleep(0.6)
+
     def press_dialog_button(self, title: str):
         """Presses the button with this title in the app's open dialog or sheet (Cancel, Open, Save ...)."""
         application = m.application(self.pid)

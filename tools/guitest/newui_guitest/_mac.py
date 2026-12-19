@@ -319,3 +319,12 @@ def perform(element, action):
 
 def role(element):
     return text(element, "AXRole")
+
+
+def set_text(element, value):
+    """Sets a text field's AXValue (the field must be editable). False when the field refuses."""
+    string = _string(value)
+    try:
+        return _set(element, "AXValue", string)
+    finally:
+        CFRelease(string)
