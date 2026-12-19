@@ -35,8 +35,14 @@ namespace newui {
                                                                             : nullptr;
     }
 
-    // penMessage() takes Windows pointer messages. TODO(linuxport): tablet-v2 (Phase 3).
-    bool RootView::penMessage(NativeMessage, const PenState&) { return false; }
+    // On Wayland a pen comes through tablet-v2 (tablet_wayland.cpp), which calls this with the pen's state just before
+    // the mouse events it makes from it, and with an empty one once it leaves; message is unused. Those mouse events
+    // already go straight to the view (Windows' press-and-hold wait, which takesPenDirectly() avoids, isn't there):
+    // nothing is taken here.
+    bool RootView::penMessage(NativeMessage, const PenState& state) {
+        penState_ = state;
+        return false;
+    }
 
     bool RootView::initialize() {
         if (name_.empty()) {

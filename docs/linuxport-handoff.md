@@ -10,7 +10,32 @@ and what's open. Claude doesn't commit; changes stay in the working tree.
 
 ## Status
 
-### Phase 3, step 3 (.desktop file and icon) (2026-12-18): not yet committed
+### Phase 3, step 4 (pen: tablet-v2) (2026-12-18): not yet committed
+
+* Once a client binds `zwp_tablet_manager_v2` the compositor stops making pointer events from a pen for it, so
+  `src/linux/wayland/tablet_wayland.cpp` does: a tool's proximity, motion, tip and stylus buttons, gathered per tool
+  frame, become the pointer's enter, moves and left (tip), right (`BTN_STYLUS`) and middle (`BTN_STYLUS2`) buttons
+  through `WaylandConnection::penFrame()` and the same `dispatchPointerFrame()` the mouse uses (decorations, popups,
+  grabs, serials all as for the mouse). Before each, the window's `RootView::penState()` is set, as on Windows:
+  in range, contact, pressure (0..1), tilt, twist (rotation), barrel, eraser (the eraser tool), position in client
+  pixels, time on the steady clock. Out of range it is cleared.
+* `RootView::penMessage()` on Linux stores the state and takes nothing: the mouse events already go straight to the
+  view (no press-and-hold wait to avoid, which `takesPenDirectly()` is for on Windows).
+* While a tool is over one of our windows the cursor goes on the tool (`cursor-shape` for tablet tools, else
+  `zwp_tablet_tool_v2.set_cursor` with the proximity serial) and the mouse's own events are set aside (its place kept);
+  when the tool leaves, the mouse enters again where it is. Pads (tablet buttons, rings, strips) are destroyed as they
+  come: newui has no API for them.
+* Tests: `newui_tablet_test` (`unittests/tablet_wayland_test.cpp`, its own program, built where libwayland-server is):
+  a fake compositor in the test (wl_compositor, wl_shm, a seat without pointer, xdg_wm_base, the tablet manager; generic
+  dispatchers by opcode, no generated server code) plays a pen over a real Frame: hover, a stroke from 25% to 75%
+  pressure with tilt, the stylus button, out of range. Checks the mouse events, the pen state with each, its position
+  against the event's, and the cursor set on the tool. Passes with GCC and Clang, 5 runs in a row.
+* The headless GNOME rigs (act 10/10, dnd 8/8) still pass with Mutter's tablet manager bound. `newui_tests`: 952 GCC
+  and Clang, 851 headless; GUI suites pass.
+* Not done: pinch and swipe. newui has no gesture API on any platform (Windows gets a precision touchpad's pinch as
+  Ctrl+wheel, the Mac nothing): a design decision before a port.
+
+### Phase 3, step 3 (.desktop file and icon) (2026-12-18): committed
 
 * App id: `Bundle::appIdentifier()` (shared: `bundle.h/.cpp`) reads an optional reverse-DNS `"identifier"` from
   Info.json; on Linux `detail::applicationId()` makes it the windows' app id (Frame, Dialog, ToolFrame, and the

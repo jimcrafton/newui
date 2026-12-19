@@ -13,6 +13,8 @@
 #include "cursor-shape-v1-client-protocol.h"
 #include "xdg-dialog-v1-client-protocol.h"
 #include "xdg-activation-v1-client-protocol.h"
+#include "tablet-v2-client-protocol.h"
+#include "tablet_wayland.h"
 #include "xdg-foreign-unstable-v2-client-protocol.h"
 #include "primary-selection-unstable-v1-client-protocol.h"
 #include "text-input-unstable-v3-client-protocol.h"
@@ -144,13 +146,14 @@ namespace newui {
             static void enter(void* data, wl_pointer*, std::uint32_t serial, wl_surface* surface, wl_fixed_t x, wl_fixed_t y) {
                 auto* c = static_cast<WaylandConnection*>(data);
                 c->enterSerial_ = serial;
-                // A new enter needs the cursor set again, with its serial.
-                c->stopCursorAnimation();
-                c->shownCursor_ = nullptr;
-                c->shownImage_ = nullptr;
-                if (c->pointerHidden_) {
-                    c->applyPointerHidden();
+                c->mouseWindow_ = surface != nullptr ? WaylandWindow::fromSurface(surface) : nullptr;
+                c->mouseX_ = x;
+                c->mouseY_ = y;
+                if (c->penTool_ != nullptr) {
+                    return;   // a pen stands in for the pointer: it enters again when the pen goes
                 }
+                // A new enter needs the cursor set again, with its serial.
+                c->cursorDeviceChanged();
                 c->pending_.entered = true;
                 c->pending_.enterWindow = surface != nullptr ? WaylandWindow::fromSurface(surface) : nullptr;
                 c->pending_.x = x;
@@ -163,6 +166,10 @@ namespace newui {
 
             static void leave(void* data, wl_pointer*, std::uint32_t, wl_surface*) {
                 auto* c = static_cast<WaylandConnection*>(data);
+                c->mouseWindow_ = nullptr;
+                if (c->penTool_ != nullptr) {
+                    return;
+                }
                 c->stopCursorAnimation();
                 c->pending_.left = true;
                 if (c->seatVersion < WL_POINTER_FRAME_SINCE_VERSION) {
@@ -172,6 +179,11 @@ namespace newui {
 
             static void motion(void* data, wl_pointer*, std::uint32_t time, wl_fixed_t x, wl_fixed_t y) {
                 auto* c = static_cast<WaylandConnection*>(data);
+                c->mouseX_ = x;
+                c->mouseY_ = y;
+                if (c->penTool_ != nullptr) {
+                    return;
+                }
                 c->pending_.moved = true;
                 c->pending_.x = x;
                 c->pending_.y = y;
@@ -184,6 +196,9 @@ namespace newui {
             static void button(void* data, wl_pointer*, std::uint32_t serial, std::uint32_t time, std::uint32_t button,
                                std::uint32_t state) {
                 auto* c = static_cast<WaylandConnection*>(data);
+                if (c->penTool_ != nullptr) {
+                    return;   // the mouse's buttons while a pen is over the window: the pen has it
+                }
                 if (c->pending_.hasButton) {
                     c->dispatchPointerFrame();   // two buttons in one frame: one at a time
                 }
@@ -215,7 +230,12 @@ namespace newui {
             }
 
             static void frame(void* data, wl_pointer*) {
-                static_cast<WaylandConnection*>(data)->dispatchPointerFrame();
+                auto* c = static_cast<WaylandConnection*>(data);
+                if (c->penTool_ != nullptr) {
+                    c->pending_ = PendingPointer{};
+                    return;
+                }
+                c->dispatchPointerFrame();
             }
 
             static void axisSource(void* data, wl_pointer*, std::uint32_t source) {
@@ -410,6 +430,9 @@ namespace newui {
             if (textInputManager != nullptr && seat != nullptr) {
                 textInput = new WaylandTextInput(*this);   // for the connection's life, the process's
             }
+            if (tabletManager != nullptr && seat != nullptr) {
+                tablet = new WaylandTablet(*this, tabletManager);   // the same
+            }
             // The decorations are drawn from the theme's colours; the views follow a change by themselves (RootView).
             UIColorManager::instance().onThemeChanged.add([](UIColorManager&) {
                 WaylandWindow::themeChanged();
@@ -459,6 +482,8 @@ namespace newui {
                 textInputManager = static_cast<zwp_text_input_manager_v3*>(bind(&zwp_text_input_manager_v3_interface, 1));
             } else if (std::strcmp(interface, zxdg_exporter_v2_interface.name) == 0) {
                 exporter = static_cast<zxdg_exporter_v2*>(bind(&zxdg_exporter_v2_interface, 1));
+            } else if (std::strcmp(interface, zwp_tablet_manager_v2_interface.name) == 0) {
+                tabletManager = static_cast<zwp_tablet_manager_v2*>(bind(&zwp_tablet_manager_v2_interface, 1));
             } else if (std::strcmp(interface, xdg_activation_v1_interface.name) == 0) {
                 activation = static_cast<xdg_activation_v1*>(bind(&xdg_activation_v1_interface, 1));
             } else if (std::strcmp(interface, xdg_wm_dialog_v1_interface.name) == 0) {
@@ -576,8 +601,14 @@ namespace newui {
             if (textInput != nullptr) {
                 textInput->forgetWindow(window);
             }
+            if (tablet != nullptr) {
+                tablet->forgetWindow(window);
+            }
             if (pointerFocus_ == window) {
                 pointerFocus_ = nullptr;
+            }
+            if (mouseWindow_ == window) {
+                mouseWindow_ = nullptr;
             }
             if (keyboardFocus_ == window) {
                 stopRepeat();
@@ -672,8 +703,23 @@ namespace newui {
             stopCursorAnimation();
             shownCursor_ = nullptr;
             shownImage_ = nullptr;
-            if (pointer != nullptr) {
-                wl_pointer_set_cursor(pointer, enterSerial_, nullptr, 0, 0);
+            setCursorSurface(nullptr, 0, 0);
+        }
+
+        void WaylandConnection::setCursorSurface(wl_surface* surface, std::int32_t hotspotX, std::int32_t hotspotY) {
+            if (penTool_ != nullptr) {
+                zwp_tablet_tool_v2_set_cursor(penTool_, penSerial_, surface, hotspotX, hotspotY);
+            } else if (pointer != nullptr) {
+                wl_pointer_set_cursor(pointer, enterSerial_, surface, hotspotX, hotspotY);
+            }
+        }
+
+        void WaylandConnection::cursorDeviceChanged() {
+            stopCursorAnimation();
+            shownCursor_ = nullptr;
+            shownImage_ = nullptr;
+            if (pointerHidden_) {
+                applyPointerHidden();
             }
         }
 
@@ -707,7 +753,7 @@ namespace newui {
         }
 
         void WaylandConnection::showCursor(const char* const* names) {
-            if (pointer == nullptr || pointerFocus_ == nullptr || names == nullptr || names[0] == nullptr) {
+            if (!cursorDevice() || pointerFocus_ == nullptr || names == nullptr || names[0] == nullptr) {
                 return;
             }
             wantedCursor_ = names;
@@ -720,9 +766,9 @@ namespace newui {
 
             // The compositor's own cursor where it offers shapes: drawn at the output's scale, animated, themed as
             // the desktop's.
-            if (shapeDevice_ != nullptr) {
+            if (wp_cursor_shape_device_v1* device = cursorShapeDevice(); device != nullptr) {
                 if (const std::uint32_t shape = cursorShape(names[0]); shape != 0) {
-                    wp_cursor_shape_device_v1_set_shape(shapeDevice_, enterSerial_, shape);
+                    wp_cursor_shape_device_v1_set_shape(device, cursorSerial(), shape);
                     shownCursor_ = names[0];
                     return;
                 }
@@ -765,7 +811,7 @@ namespace newui {
         // delay, while it is still the cursor shown.
         void WaylandConnection::showThemeFrame() {
             wl_cursor* cursor = animated_;
-            if (cursor == nullptr || pointer == nullptr) {
+            if (cursor == nullptr || !cursorDevice()) {
                 return;
             }
             wl_cursor_image* image = cursor->images[animationFrame_ % cursor->image_count];
@@ -780,8 +826,7 @@ namespace newui {
             if (compositorVersion >= WL_SURFACE_SET_BUFFER_SCALE_SINCE_VERSION) {
                 wl_surface_set_buffer_scale(cursorSurface_, scale);
             }
-            wl_pointer_set_cursor(pointer, enterSerial_, cursorSurface_, std::int32_t(image->hotspot_x) / scale,
-                                  std::int32_t(image->hotspot_y) / scale);
+            setCursorSurface(cursorSurface_, std::int32_t(image->hotspot_x) / scale, std::int32_t(image->hotspot_y) / scale);
             wl_surface_attach(cursorSurface_, buffer, 0, 0);
             wl_surface_damage(cursorSurface_, 0, 0, std::int32_t(image->width), std::int32_t(image->height));
             wl_surface_commit(cursorSurface_);
@@ -801,7 +846,7 @@ namespace newui {
         }
 
         void WaylandConnection::showImage(WaylandCursorImage* image) {
-            if (pointer == nullptr || pointerFocus_ == nullptr || image == nullptr) {
+            if (!cursorDevice() || pointerFocus_ == nullptr || image == nullptr) {
                 return;
             }
             wantedImage_ = image;
@@ -845,7 +890,7 @@ namespace newui {
             if (compositorVersion >= WL_SURFACE_SET_BUFFER_SCALE_SINCE_VERSION) {
                 wl_surface_set_buffer_scale(cursorSurface_, scale);
             }
-            wl_pointer_set_cursor(pointer, enterSerial_, cursorSurface_, image->hotspotX, image->hotspotY);
+            setCursorSurface(cursorSurface_, image->hotspotX, image->hotspotY);
             wl_surface_attach(cursorSurface_, image->buffer, 0, 0);
             wl_surface_damage(cursorSurface_, 0, 0, image->image.width(), image->image.height());
             wl_surface_commit(cursorSurface_);
@@ -980,6 +1025,82 @@ namespace newui {
 
         // A drag that ran in the app is over: as after the compositor's, the pointer enters the window it is over afresh
         // (which forgets the press that started the drag).
+        void WaylandConnection::penFrame(const PenFrame& frame) {
+            const auto rootOf = [](WaylandWindow* window) -> RootView* {
+                WaylandView* view = window != nullptr ? window->view() : nullptr;
+                return view != nullptr ? view->owner : nullptr;
+            };
+            if (frame.entered && frame.enterWindow != nullptr) {
+                if (penTool_ == nullptr) {
+                    pending_ = PendingPointer{};   // the mouse's half-gathered frame: the pen takes over
+                }
+                penTool_ = frame.tool;
+                penShape_ = frame.shape;
+                penSerial_ = frame.proximitySerial;
+                cursorDeviceChanged();
+            }
+            if (penTool_ == nullptr || (frame.tool != nullptr && frame.tool != penTool_)) {
+                return;   // not over ours, or another tool than the one that is
+            }
+            // The state, in client pixels, for the window the events go to.
+            WaylandWindow* target = frame.entered ? frame.enterWindow : pointerFocus_;
+            if (RootView* root = rootOf(target); root != nullptr && !frame.left) {
+                PenState state = frame.state;
+                state.position = target->clientPoint(frame.x, frame.y);
+                root->penMessage(0, state);
+            }
+            const wl_fixed_t x = wl_fixed_from_double(frame.x), y = wl_fixed_from_double(frame.y);
+            pending_ = PendingPointer{};
+            if (frame.entered) {
+                pending_.left = pointerFocus_ != nullptr;
+                pending_.entered = true;
+                pending_.enterWindow = frame.enterWindow;
+            }
+            pending_.moved = frame.moved || frame.entered;
+            pending_.x = x;
+            pending_.y = y;
+            pending_.buttonTime = frame.time;
+            for (const PenFrame::Button& button : frame.buttons) {
+                if (pending_.hasButton) {
+                    dispatchPointerFrame();   // one button at a time
+                    pending_.x = x;
+                    pending_.y = y;
+                }
+                if (button.pressed) {
+                    lastPressSerial = button.serial;
+                    lastInputSerial = button.serial;
+                    lastInputInjected = false;
+                }
+                pending_.hasButton = true;
+                pending_.button = button.button;
+                pending_.buttonState = button.pressed ? WL_POINTER_BUTTON_STATE_PRESSED : WL_POINTER_BUTTON_STATE_RELEASED;
+                pending_.buttonSerial = button.serial;
+                pending_.buttonTime = frame.time;
+            }
+            dispatchPointerFrame();
+            if (!frame.left) {
+                return;
+            }
+            // Out of range: the window's pen state goes, the pen leaves, and the mouse enters again where it is.
+            if (RootView* root = rootOf(pointerFocus_)) {
+                root->penMessage(0, PenState());
+            }
+            pending_ = PendingPointer{};
+            pending_.left = true;
+            dispatchPointerFrame();
+            penTool_ = nullptr;
+            penShape_ = nullptr;
+            cursorDeviceChanged();
+            if (mouseWindow_ != nullptr) {
+                pending_ = PendingPointer{};
+                pending_.entered = true;
+                pending_.enterWindow = mouseWindow_;
+                pending_.x = mouseX_;
+                pending_.y = mouseY_;
+                dispatchPointerFrame();
+            }
+        }
+
         void WaylandConnection::pointerAfterDrag() {
             WaylandWindow* toplevel = WaylandWindow::injectionTarget();
             if (toplevel == nullptr) {

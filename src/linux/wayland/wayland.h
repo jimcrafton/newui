@@ -20,6 +20,7 @@
 #include "newui/frame.h"
 #include "newui/geometry.h"
 #include "newui/mouse_constants.h"
+#include "newui/pen.h"
 #include "newui/platform.h"
 #include "newui/presentsurface.h"
 #include "newui/rootview.h"
@@ -56,6 +57,8 @@ struct xdg_dialog_v1;
 struct zxdg_exporter_v2;
 struct zxdg_exported_v2;
 struct zwp_text_input_manager_v3;
+struct zwp_tablet_manager_v2;
+struct zwp_tablet_tool_v2;
 struct xdg_activation_v1;
 struct xdg_activation_token_v1;
 
@@ -82,15 +85,35 @@ namespace newui {
             WaylandWindow* window = nullptr;
         };
 
-        // The window of a frame or view handle; null for anything else.
         // The windows' app id, which the desktop matches to the app's .desktop file: Info.json's "identifier"
         // (Bundle::appIdentifier()), else Application::getName().
         std::string applicationId();
 
+        // The window of a frame or view handle; null for anything else.
         WaylandWindow* windowOf(NativeWindowHandle handle);
 
         class WaylandConnection;
         class WaylandTextInput;
+        class WaylandTablet;
+
+        // What a tablet tool did in one of its frames (tablet_wayland.cpp), for WaylandConnection::penFrame(): as the
+        // pointer's frame, with the pen state that goes with it.
+        struct PenFrame {
+            bool entered = false, left = false, moved = false;
+            WaylandWindow* enterWindow = nullptr;
+            double x = 0.0, y = 0.0;   // surface-local, logical
+            struct Button {
+                std::uint32_t button = 0;   // BTN_LEFT (the tip), BTN_RIGHT, BTN_MIDDLE (stylus buttons)
+                bool pressed = false;
+                std::uint32_t serial = 0;
+            };
+            std::vector<Button> buttons;
+            std::uint32_t time = 0;
+            PenState state;   // position filled in by penFrame()
+            zwp_tablet_tool_v2* tool = nullptr;
+            wp_cursor_shape_device_v1* shape = nullptr;
+            std::uint32_t proximitySerial = 0;
+        };
         // Follows the seat's selection from connect() on (clipboard_wayland.cpp).
         void startClipboard(WaylandConnection& connection);
 
@@ -163,6 +186,8 @@ namespace newui {
             zwp_primary_selection_device_manager_v1* primarySelection = nullptr;   // middle-click paste (not on WSLg)
             zwp_text_input_manager_v3* textInputManager = nullptr;   // input methods (not on WSLg)
             WaylandTextInput* textInput = nullptr;                   // the seat's; null without a manager
+            zwp_tablet_manager_v2* tabletManager = nullptr;          // pens (tablet-v2; not on WSLg)
+            WaylandTablet* tablet = nullptr;                         // the seat's; null without a manager
 
             // The serial of the latest pointer press: moving, resizing and the window menu need a recent one.
             std::uint32_t lastPressSerial = 0;
@@ -179,6 +204,10 @@ namespace newui {
             void injectWheel(int notches);                 // positive: up
             // An in-app drag (dragndrop_wayland.cpp) ended: the pointer enters the window under it afresh.
             void pointerAfterDrag();
+            // A tablet tool's frame (tablet_wayland.cpp): the pointer's enter, leave, moves and buttons, with the
+            // window's RootView::penState() set first. While a tool is over one of ours the cursor is the tool's and the
+            // mouse is left out; when it goes the mouse enters again where it is.
+            void penFrame(const PenFrame& frame);
             void injectKey(std::uint32_t vk, bool pressed);
             void injectText(const std::string& text);
             WaylandWindow* keyboardWindow() const { return keyboardFocus_; }
@@ -285,6 +314,18 @@ namespace newui {
             WaylandCursorImage* wantedImage_ = nullptr;
             bool pointerHidden_ = false;
             void applyPointerHidden();            // no cursor, for the latest enter
+            // The cursor goes on the tool in range over one of ours, else the pointer.
+            bool cursorDevice() const { return penTool_ != nullptr || pointer != nullptr; }
+            wp_cursor_shape_device_v1* cursorShapeDevice() const { return penTool_ != nullptr ? penShape_ : shapeDevice_; }
+            std::uint32_t cursorSerial() const { return penTool_ != nullptr ? penSerial_ : enterSerial_; }
+            void setCursorSurface(wl_surface* surface, std::int32_t hotspotX, std::int32_t hotspotY);
+            void cursorDeviceChanged();           // a new enter: the cursor is set again, with its serial
+            zwp_tablet_tool_v2* penTool_ = nullptr;
+            wp_cursor_shape_device_v1* penShape_ = nullptr;
+            std::uint32_t penSerial_ = 0;
+            // The mouse as the compositor last put it, kept while a pen stands in for it.
+            WaylandWindow* mouseWindow_ = nullptr;
+            wl_fixed_t mouseX_ = 0, mouseY_ = 0;
             wl_cursor* animated_ = nullptr;       // a theme cursor with several frames, being stepped through
             unsigned animationFrame_ = 0;
             std::uintptr_t animationTimer_ = 0;   // RunLoop::TimerHandle

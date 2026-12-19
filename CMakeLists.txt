@@ -376,6 +376,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
             "src/linux/wayland/cursor_wayland.cpp"
             "src/linux/wayland/textinput_wayland.h"
             "src/linux/wayland/textinput_wayland.cpp"
+            "src/linux/wayland/tablet_wayland.h" "src/linux/wayland/tablet_wayland.cpp"
             "src/linux/wayland/uiinputmanager_wayland.cpp"
             "src/linux/wayland/toolframe_wayland.cpp")
         target_include_directories(newui PRIVATE "${newui_wayland_generated_dir}")

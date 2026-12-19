@@ -11,7 +11,7 @@ own copyright and licence text). CMake runs `wayland-scanner` on them at build t
 | `fractional-scale-v1.xml`         | `staging/fractional-scale` | the compositor's preferred fractional scale |
 | `xdg-decoration-unstable-v1.xml`  | `unstable/xdg-decoration`  | server-side decorations where offered     |
 | `cursor-shape-v1.xml`             | `staging/cursor-shape`     | standard pointer shapes by name (the compositor draws them) |
-| `tablet-v2.xml`                   | `stable/tablet`            | only because cursor-shape refers to `zwp_tablet_tool_v2`; not used |
+| `tablet-v2.xml`                   | `stable/tablet`            | pens: a tool's proximity, tip and buttons as the pointer, with `RootView::penState()` (`tablet_wayland.cpp`) |
 | `xdg-dialog-v1.xml`               | `staging/xdg-dialog`       | marking a Dialog's toplevel as a dialog, modal while `showModal()` runs |
 | `xdg-foreign-unstable-v2.xml`     | `unstable/xdg-foreign`     | a handle for a window, so a portal's dialog (another process) can be its child |
 | `primary-selection-unstable-v1.xml` | `unstable/primary-selection` | the primary selection: text selected anywhere, pasted with a middle click |
