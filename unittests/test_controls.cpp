@@ -5193,3 +5193,58 @@ TEST(TextField, ASurrogatePairIsMovedOverAndDeletedAsOneCharacter) {
     text.handleKeyDown(newui::kmUndefined, 0, 1, newui::vkDelete);
     EXPECT_EQ(text.model().text(), u"ab");
 }
+
+// Caret stops are grapheme cluster boundaries: a family emoji (joined with ZWJs), a flag (two regional indicators), a
+// letter with a combining accent, a skin-tone emoji and "\r\n" are each one step; plain text steps one unit.
+TEST(TextStorage, CaretStopsAreGraphemeClusterBoundaries) {
+    const std::u16string family = u"\U0001F468\u200D\U0001F469\u200D\U0001F467";   // 8 units
+    const std::u16string flag = u"\U0001F1EF\U0001F1F5";                             // 4 units
+    const std::u16string accented = u"e\u0301";                                        // 2 units
+    const std::u16string thumb = u"\U0001F44D\U0001F3FD";                            // 4 units
+    newui::text::TextStorage storage(u"a" + family + flag + accented + thumb + u"\r\nz");
+    const std::vector<size_t> stops = { 0, 1, 9, 13, 15, 19, 21, 22 };
+    ASSERT_EQ(storage.length(), 22u);
+    for (size_t i = 0; i + 1 < stops.size(); ++i) {
+        EXPECT_EQ(storage.nextCaretStop(stops[i]), stops[i + 1]) << "from " << stops[i];
+        EXPECT_EQ(storage.previousCaretStop(stops[i + 1]), stops[i]) << "from " << stops[i + 1];
+    }
+    EXPECT_EQ(storage.nextCaretStop(22), 22u);
+    EXPECT_EQ(storage.previousCaretStop(0), 0u);
+    // From inside a cluster: to its ends.
+    EXPECT_EQ(storage.nextCaretStop(4), 9u);
+    EXPECT_EQ(storage.previousCaretStop(4), 1u);
+}
+
+TEST(TextStorage, CaretStopsInPlainTextAreEveryUnit) {
+    newui::text::TextStorage storage(u"ab\ncd\u00E9");
+    for (size_t i = 0; i < storage.length(); ++i) {
+        EXPECT_EQ(storage.nextCaretStop(i), i + 1);
+        EXPECT_EQ(storage.previousCaretStop(i + 1), i);
+    }
+}
+
+TEST(TextField, AnEmojiSequenceIsMovedOverAndDeletedAsOneCharacter) {
+    newui::TextField field;
+    field.setBounds(newui::Rect(0, 0, 200, 24));
+    auto& text = field.controller();
+    const std::u16string family = u"\U0001F468\u200D\U0001F469\u200D\U0001F467";
+    text.model().setText(u"a" + family + u"b");
+    text.caret().setPosition(newui::text::TextPosition(9));
+
+    text.handleKeyDown(newui::kmUndefined, 0, 1, newui::vkLeftArrow);
+    EXPECT_EQ(text.caret().position().offset(), 1u);
+    text.handleKeyDown(newui::kmUndefined, 0, 1, newui::vkRightArrow);
+    EXPECT_EQ(text.caret().position().offset(), 9u);
+    text.handleKeyDown(newui::kmUndefined, 0, 1, newui::vkBackSpace);
+    EXPECT_EQ(text.model().text(), u"ab");
+
+    text.model().setText(u"a" + family + u"b");
+    text.caret().setPosition(newui::text::TextPosition(1));
+    text.handleKeyDown(newui::kmUndefined, 0, 1, newui::vkDelete);
+    EXPECT_EQ(text.model().text(), u"ab");
+
+    text.model().setText(u"e\u0301x");
+    text.caret().setPosition(newui::text::TextPosition(0));
+    text.handleKeyDown(newui::kmShift, 0, 1, newui::vkRightArrow);
+    EXPECT_EQ(text.caret().position().offset(), 2u) << "Shift+Right selects the accented letter whole";
+}

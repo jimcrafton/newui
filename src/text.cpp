@@ -5,6 +5,8 @@
 #include "newui/uicolormanager.h"
 #include "newui/utils.h"
 
+#include <graphemebreak.h>
+
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -170,6 +172,79 @@ namespace newui::text {
 
     char16_t TextStorage::at(size_t offset) const {
         return tree_.at(offset);
+    }
+
+    namespace {
+
+        // How far either side of the caret grapheme breaking looks: a cluster is never near this long, and only a run of
+        // flags longer than it could be paired wrongly.
+        constexpr size_t kCaretWindow = 1024;
+
+        // Nothing below U+0300 joins the character before or after it: combining marks, joiners, variation selectors,
+        // emoji modifiers, flags' letters and prepended characters all lie above. The exceptions are "\r\n", and the
+        // emoji among these (U+00A9, U+00AE) after a zero-width joiner, which lies above.
+        bool joinsNothing(char16_t c) { return c < 0x300; }
+
+        bool isLowSurrogate(char16_t c) { return c >= 0xDC00 && c <= 0xDFFF; }
+
+        // breaks[i] is whether a cluster ends after text[i] (libunibreak's GRAPHEMEBREAK_BREAK).
+        std::string graphemeBreaks(const std::u16string& text) {
+            std::string breaks(text.size(), '\0');
+            if (!text.empty()) {
+                set_graphemebreaks_utf16(reinterpret_cast<const utf16_t*>(text.data()), text.size(), "", breaks.data());
+            }
+            return breaks;
+        }
+
+    }
+
+    size_t TextStorage::nextCaretStop(size_t offset) const {
+        const size_t n = length();
+        if (offset + 1 >= n) {
+            return n;
+        }
+        const char16_t here = at(offset);
+        const char16_t next = at(offset + 1);
+        if (joinsNothing(here) && joinsNothing(next) && !(here == u'\r' && next == u'\n')) {
+            return offset + 1;
+        }
+        size_t start = offset > kCaretWindow ? offset - kCaretWindow : 0;
+        if (start > 0 && isLowSurrogate(at(start))) {
+            ++start;
+        }
+        const size_t end = std::min(n, offset + kCaretWindow);
+        const std::string breaks = graphemeBreaks(substring(TextRange(start, end - start)));
+        for (size_t i = offset - start; i + 1 < breaks.size(); ++i) {
+            if (breaks[i] == GRAPHEMEBREAK_BREAK) {
+                return start + i + 1;
+            }
+        }
+        return end;
+    }
+
+    size_t TextStorage::previousCaretStop(size_t offset) const {
+        offset = std::min(offset, length());
+        if (offset <= 1) {
+            return 0;
+        }
+        const char16_t before = at(offset - 1);
+        const char16_t twoBefore = offset >= 2 ? at(offset - 2) : u'\0';
+        if (joinsNothing(before) && joinsNothing(twoBefore) && !(twoBefore == u'\r' && before == u'\n')) {
+            return offset - 1;
+        }
+        size_t start = offset > kCaretWindow ? offset - kCaretWindow : 0;
+        if (start > 0 && isLowSurrogate(at(start))) {
+            ++start;
+        }
+        const size_t end = std::min(length(), offset + kCaretWindow);
+        const std::string breaks = graphemeBreaks(substring(TextRange(start, end - start)));
+        // A stop at start + i, for i from just before offset down to 1, is a break after the unit before it.
+        for (size_t i = offset - start; i-- > 1;) {
+            if (breaks[i - 1] == GRAPHEMEBREAK_BREAK) {
+                return start + i;
+            }
+        }
+        return start;
     }
 
     std::u16string TextStorage::substring(const TextRange& range) const {

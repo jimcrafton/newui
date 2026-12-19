@@ -392,6 +392,13 @@ namespace newui::text {
         // situations for a caller to hit, not exceptional ones).
         char16_t at(size_t offset) const;
 
+        // Where the caret goes from offset one character to the right / left: the next / previous
+        // grapheme cluster boundary (Unicode UAX 29), so an emoji sequence, a letter with its
+        // combining marks, a flag or a "\r\n" is one step. length() / 0 at the ends. Worked out
+        // from the 1024 code units on either side of offset.
+        size_t nextCaretStop(size_t offset) const;
+        size_t previousCaretStop(size_t offset) const;
+
         // The characters range covers, clamped to this storage's current
         // length() - a range that runs past the end returns however much
         // of it actually exists rather than throwing.

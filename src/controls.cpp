@@ -3570,15 +3570,15 @@ namespace newui {
 
     namespace {
 
-        bool isHighSurrogate(char16_t c) { return c >= 0xD800 && c <= 0xDBFF; }
         bool isLowSurrogate(char16_t c) { return c >= 0xDC00 && c <= 0xDFFF; }
 
-        // How many code units the character before / after offset is: a surrogate pair is one character.
+        // How many code units the character before / after offset is: a whole grapheme cluster (an emoji sequence, a
+        // letter with its marks, "\r\n"), as the arrow keys step over it.
         std::size_t unitsBefore(const text::TextStorage& storage, std::size_t offset) {
-            return offset >= 2 && isLowSurrogate(storage.at(offset - 1)) && isHighSurrogate(storage.at(offset - 2)) ? 2 : 1;
+            return offset - storage.previousCaretStop(offset);
         }
         std::size_t unitsAfter(const text::TextStorage& storage, std::size_t offset) {
-            return offset + 1 < storage.length() && isHighSurrogate(storage.at(offset)) && isLowSurrogate(storage.at(offset + 1)) ? 2 : 1;
+            return storage.nextCaretStop(offset) - offset;
         }
 
     }

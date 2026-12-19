@@ -10,7 +10,30 @@ and what's open. Claude doesn't commit; changes stay in the working tree.
 
 ## Status
 
-### The other examples on Linux (2026-12-19): not yet committed
+### Grapheme clusters for the caret, on every platform (2026-12-19): not yet committed
+
+* Plan 4.1 item 6. Left and Right, Shift+Left/Right, Backspace, Delete and overwrite typing in text controls step over
+  a whole grapheme cluster (UAX 29): an emoji sequence (a family joined with ZWJs, a skin tone, a keycap), a flag, a
+  letter with combining marks, "\r\n". They stepped by code point before, so the caret could land inside an emoji or
+  Backspace leave half a family behind. Backspace removes the whole cluster (as Windows does for emoji; for a letter
+  with a separate accent too).
+* Shared API: `TextStorage::nextCaretStop(offset)` / `previousCaretStop(offset)` (`text.h`, `text.cpp`), from
+  libunibreak's grapheme breaking over the 1024 code units either side; text below U+0300 takes a shortcut without it.
+  `controls.cpp`'s `unitsBefore()`/`unitsAfter()` use them.
+* Build: libunibreak is on Linux already (`newui_textlibs`). Elsewhere its grapheme part (`unibreakbase.c`,
+  `unibreakdef.c`, `emojidef.c`, `graphemebreak.c`) is an object library, `newui_graphemes`, compiled into the newui
+  library itself, so applications link nothing new; no warnings (`/W0` or `-w`), no precompiled header. This is the
+  first C in the Windows and Mac builds of newui (`enable_language(C)`).
+* Tests (`test_controls.cpp`, all platforms): `TextStorage.CaretStopsAreGraphemeClusterBoundaries`,
+  `TextStorage.CaretStopsInPlainTextAreEveryUnit`, `TextField.AnEmojiSequenceIsMovedOverAndDeletedAsOneCharacter`.
+  `newui_tests` 958 GCC, Clang and pre-generated, 857 headless; wincheck clean on `text.cpp`, `controls.cpp`,
+  `test_controls.cpp` and the four C files (as C); GUI suites pass (`dialogs1`'s again timed out once straight after
+  the builds, then passed 3 of 3).
+* Windows and Mac: please build (the new CMake object library, Xcode included) and run `newui_tests`.
+* Left: word movement (Ctrl+Left/Right) and double-click word selection use their own rules; Left and Right still move
+  logically, not visually, in right-to-left text.
+
+### The other examples on Linux (2026-12-19): committed (7534b15)
 
 * 26 of the 33 examples now build and run on Linux (they were 10). Joined: `delegates1`, `fonts1`, `properties1`,
   `idletasks1`, `reflection1`, `reflection2` (console), `uiinputmanager1`, `shapes1`, `shapes2`, `imagefill1`,
@@ -315,8 +338,8 @@ editor of about 27,000 lines) stands in for it.
   one at a time: side by side, `BackupFixture` tests fail.
 * Speed (Debug build, 20,000 lines, 1.3 MB): first layout about 0.7 s (0.43 s with Blend2D's shaping), an edit 8-9 ms, as
   before.
-* Left: arrow keys and Backspace in `controls.cpp` still step by code point (shared code, plan 4.1 item 6), and Left and
-  Right move logically in right-to-left text; right-to-left lines aren't right-aligned; a word broken inside keeps its
+* Left: arrow keys and Backspace in `controls.cpp` still step by code point (shared code, plan 4.1 item 6; done
+  2026-12-19, see above), and Left and Right move logically in right-to-left text; right-to-left lines aren't right-aligned; a word broken inside keeps its
   unbroken shapes; labels and buttons draw with Blend2D directly (`Font`), without fallback or bidi, as on the other
   platforms. CJK was tested only for line breaking: this machine has no CJK font.
 
