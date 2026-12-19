@@ -36,4 +36,9 @@ inline constexpr int kDefaultSvgRasterSize = 32;
 // or height isn't positive, or svgandme fails to parse the file.
 bool renderSvgFile(const std::string& path, int width, int height, BLImage& outImage);
 
+// renderSvgFile() for SVG text held in memory (an icon a document or a
+// definition carries). False, leaving outImage untouched, for empty text,
+// a non-positive size or text svgandme cannot parse.
+bool renderSvgText(const std::string& text, int width, int height, BLImage& outImage);
+
 }
