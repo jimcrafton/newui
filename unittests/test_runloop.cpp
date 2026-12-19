@@ -804,4 +804,5 @@ TEST(TranslateVirtualKey, EditingKeysAreTranslated)
     EXPECT_EQ(newui::translateVirtualKey(VK_F2, 0), static_cast<std::uint32_t>(newui::vkF2));
     EXPECT_EQ(newui::translateVirtualKey(VK_OEM_4, 0), static_cast<std::uint32_t>(newui::vkOpenBracket)) << "Ctrl+[ types no [";
     EXPECT_EQ(newui::translateVirtualKey(VK_OEM_6, 0), static_cast<std::uint32_t>(newui::vkCloseBracket));
+    EXPECT_EQ(newui::translateVirtualKey(VK_OEM_5, 0), static_cast<std::uint32_t>(newui::vkBackSlash)) << "Shift+\\ types | but is still the key";
 }
