@@ -10,7 +10,41 @@ and what's open. Claude doesn't commit; changes stay in the working tree.
 
 ## Status
 
-### GNOME's double-click time, caret blink and text scaling (2026-12-18): not yet committed
+### The other examples on Linux (2026-12-19): not yet committed
+
+* 26 of the 33 examples now build and run on Linux (they were 10). Joined: `delegates1`, `fonts1`, `properties1`,
+  `idletasks1`, `reflection1`, `reflection2` (console), `uiinputmanager1`, `shapes1`, `shapes2`, `imagefill1`,
+  `svgimage1`, `clipboard1`, `loaddialog1`, `loadcoloreditor1`, `settings1`, `binding1`. One list in the Linux block of
+  `CMakeLists.txt` (`newui_linux_examples`) gives each its target and .desktop entry; one loop copies the examples'
+  files (photos, SVGs, `.newui` files) to `Resources/` beside the programs.
+* Left out: Windows-only by design `directwrite1`, `custom_text_rndr` (DirectWrite), `swapchain1`, `swapchain2`,
+  `presentbackend1` (DXGI), `crossthread1` (a WS_CHILD window on another thread). `overlay1` loads
+  `Resources/overl1ay1.newui`, which is not in the repository, so it stops at startup on every platform.
+* New public API: `Frame::requestClose()` (`frame.h`, `frame.cpp`): asks the window to close, as the title-bar X does
+  (posted; `onClosing` can veto). It is `detail::requestNativeClose()`, which `Dialog::close()` already used. The Mac's
+  version only handled dialog panels: it now asks any other window's delegate (`windowShouldClose:`) and closes it
+  (`dialogs_macos.mm`; not compiled here). Checked on WSLg with a throwaway program: a vetoed request leaves the
+  window open; the next closes it and `run()` returns.
+* Example changes (shared): the `hwnd` printouts use `frameHandle()`, no `nativehandles.h`; `loaddialog1` and
+  `loadcoloreditor1` close with `requestClose()` instead of posting WM_CLOSE; `fonts1`'s GDI part is `_WIN32` only;
+  `imagefill1` makes its folder with `std::filesystem` and a `/`; `clipboard1` uses `ClipboardFormat` and
+  `getOrRegisterFormat(L"text/plain")` (CF_UNICODETEXT on Windows) for the delayed text. `confirmdialog.newui` and
+  `coloreditordialog.newui` name the UI font as `""` instead of "Segoe UI" (the same font on Windows).
+* Fonts named by Windows and Mac documents now resolve on Linux instead of throwing in `LabelStyle::paint`
+  (`fontmanager_linux.cpp`): "Segoe UI" (and its Bold, Semibold, Light, Semilight) is the bundled Selawik, which has
+  its metrics; Consolas, Cascadia Mono/Code, Courier New, Lucida Console, Menlo, Monaco, SF Mono, Arial, Helvetica
+  (Neue), Calibri, Tahoma, Verdana, SF Pro, Times New Roman, Georgia and Cambria are what fontconfig substitutes, in
+  four styles, with monospace, sans-serif or serif as the last resort. They are hidden (not in `listFonts()`) and come
+  after the installed fonts, so an installed font of the name wins. Test: `TextShapingLinux.WindowsFontNamesResolveToALookalike`.
+* Screenshots on WSLg of every window example look right; the console ones run to the end.
+* `newui_tests` 955 GCC, Clang and pre-generated, 854 headless; wincheck clean on the changed examples and
+  `src/frame.cpp`; GUI suites `dialogs1`, `command1`, `mvc1` and sketch's pass. `dialogs1`'s suite timed out on one
+  random test per run straight after the four builds; on a quiet machine it passed 4 of 4, as did the committed code.
+* Fedora hand test: run a few (`shapes1`, `imagefill1`, `svgimage1`, `loadcoloreditor1`, `binding1`); in
+  `loaddialog1` OK and Cancel close the window; `clipboard1`'s buttons against GNOME Text Editor.
+* Mac: please build (`dialogs_macos.mm` changed); `Dialog::close()` goes through the changed function.
+
+### GNOME's double-click time, caret blink and text scaling (2026-12-18): committed
 
 * The settings portal's ReadAll now asks for `org.gnome.desktop.interface` and `org.gnome.desktop.peripherals.mouse`
   too (the keys GTK reads through it), and SettingChanged is followed for them: `double-click` (i, ms),

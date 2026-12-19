@@ -175,6 +175,11 @@ public:
 	typedef Delegate<Frame, bool&> ClosingDelegate;
 	ClosingDelegate onClosing;
 
+	// Asks the window to close, as the title-bar X does: posted, so it is safe from the frame's own handlers (a
+	// button's click), and onClosing can veto it. Does nothing before the window exists.
+	//@reflect ignore=true
+	void requestClose();
+
 	SizeChangedDelegate onSizeChanged;
 	PosChangedDelegate onPosChanged;
 

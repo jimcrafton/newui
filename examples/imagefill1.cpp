@@ -38,7 +38,6 @@
 
 #include "newui/newui.h"
 #include "newui/win32/winheaders.h"
-#include "newui/win32/nativehandles.h"
 #include "newui/application.h"
 #include "newui/bundle.h"
 #include "newui/color.h"
@@ -52,9 +51,11 @@
 #include "newui/viewstyle.h"
 
 #include <cstdio>
+#include <filesystem>
 #include <memory>
 #include <optional>
 #include <string>
+#include <system_error>
 
 namespace {
 
@@ -98,10 +99,11 @@ namespace {
         newui::Bundle& bundle = newui::Bundle::instance();
 
         if (bundle.resourcePath(kSwatchFileName).empty()) {
-            ::CreateDirectoryA(bundle.resourcesDir().c_str(), nullptr);  // idempotent, same as Bundle::writeTextFile()
+            std::error_code ignored;
+            std::filesystem::create_directories(bundle.resourcesDir(), ignored);  // idempotent, as Bundle::writeTextFile()
 
             BLImage generated = BuildSwatchImage();
-            std::string path = bundle.resourcesDir() + "\\" + kSwatchFileName;
+            std::string path = bundle.resourcesDir() + "/" + kSwatchFileName;
             if (generated.write_to_file(path.c_str()) != BL_SUCCESS) {
                 return false;
             }
@@ -125,7 +127,7 @@ namespace {
     const char* kRobotAlphaFileName = "robot2.png";
 
     newui::SyncReturn FrameClosed(newui::Frame& frame) {
-        printf("Frame (%p, hwnd: %p) closed, exiting application.\n", &frame, newui::win32::toHWND(frame.frameHandle()));
+        printf("Frame (%p, hwnd: %p) closed, exiting application.\n", &frame, static_cast<void*>(frame.frameHandle()));
         return newui::SyncReturn::Handled;
     }
 

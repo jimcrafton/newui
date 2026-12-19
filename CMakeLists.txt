@@ -661,12 +661,18 @@ endif()
 
 # The examples that run on Linux (Wayland) so far: plan section 8, Phase 1, and Phase 2a as it goes.
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NEWUI_WAYLAND)
-    foreach(example example1 layout1 animation1 themes1 controls1 mvc1 popuptool1 command1 dialogs1 dragdrop1)
+    # Not here, Windows-only by design: directwrite1 and custom_text_rndr (DirectWrite), swapchain1/2 and
+    # presentbackend1 (DXGI), crossthread1 (a WS_CHILD window on another thread). overlay1 needs a
+    # Resources/overl1ay1.newui that is not in the repository.
+    set(newui_linux_examples example1 layout1 animation1 themes1 controls1 mvc1 popuptool1 command1 dialogs1 dragdrop1
+        delegates1 fonts1 properties1 idletasks1 reflection1 reflection2 uiinputmanager1 shapes1 shapes2
+        imagefill1 svgimage1 clipboard1 loaddialog1 loadcoloreditor1 settings1 binding1)
+    foreach(example ${newui_linux_examples})
         add_executable(${example} examples/${example}.cpp)
         target_link_libraries(${example} PRIVATE newui)
     endforeach()
     # Their .desktop files and icon (`cmake --build . --target dialogs1-desktop-user` for a build run from here).
-    foreach(example example1 layout1 animation1 themes1 controls1 mvc1 popuptool1 command1 dialogs1 dragdrop1)
+    foreach(example ${newui_linux_examples})
         newui_add_desktop_entry(${example} ID org.newui.examples.${example} NAME "newui ${example}"
             ICON "${CMAKE_CURRENT_SOURCE_DIR}/examples/example-icon.svg" COMMENT "A newui example" CATEGORIES "Development")
     endforeach()
@@ -678,10 +684,17 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NEWUI_WAYLAND)
     # The demos that run on Linux so far.
     add_subdirectory(demos/sketch)
     add_subdirectory(demos/manyrows)
-    # popuptool1's card, in Resources/ beside the program, where Bundle looks.
-    add_custom_command(TARGET popuptool1 POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/examples/popup-card.svg"
-                "$<TARGET_FILE_DIR:popuptool1>/Resources/popup-card.svg")
+    # The examples' files, in Resources/ beside the program, where Bundle looks.
+    foreach(pair popuptool1:popup-card.svg imagefill1:st-enterprise-nc1701-a.png imagefill1:robot1.png
+            imagefill1:robot2.png svgimage1:peacockspider.svg loaddialog1:confirmdialog.newui
+            loadcoloreditor1:coloreditordialog.newui binding1:binding1.newui)
+        string(REPLACE ":" ";" pair "${pair}")
+        list(GET pair 0 example)
+        list(GET pair 1 file)
+        add_custom_command(TARGET ${example} POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/examples/${file}"
+                    "$<TARGET_FILE_DIR:${example}>/Resources/${file}")
+    endforeach()
 endif()
 
 # GoogleTest - Testing Framework

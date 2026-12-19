@@ -339,3 +339,32 @@ TEST(TextShapingLinux, EmojiSample) {
         image.write_to_file((std::string(dir) + "/" + name[i]).c_str());
     }
 }
+
+// Fonts that Windows and Mac documents name resolve to a lookalike, as fontconfig gives other apps, and stay out of
+// listFonts(). Segoe UI is the bundled Selawik.
+TEST(TextShapingLinux, WindowsFontNamesResolveToALookalike) {
+    for (const char* name : { "Segoe UI", "Segoe UI Bold", "Segoe UI Semibold", "Consolas", "Consolas Bold",
+                              "Consolas Italic", "Arial", "Times New Roman Bold Italic" }) {
+        BLFont font;
+        EXPECT_TRUE(newui::FontManager::createFont(name, 12.0f, font)) << name;
+    }
+    const auto& fonts = newui::FontManager::listFonts();
+    const auto selawik = std::find_if(fonts.begin(), fonts.end(), [](const auto& f) { return f.name == "Selawik"; });
+    ASSERT_NE(selawik, fonts.end());
+    if (!newui::FontManager::isInstalled("Segoe UI")) {
+        EXPECT_TRUE(std::none_of(fonts.begin(), fonts.end(), [](const auto& f) { return f.name == "Segoe UI"; }));
+        BLFont segoe;
+        BLFont plain;
+        ASSERT_TRUE(newui::FontManager::createFont("Segoe UI", 12.0f, segoe));
+        ASSERT_TRUE(newui::FontManager::createFont("Selawik", 12.0f, plain));
+        EXPECT_EQ(segoe.face().full_name().data(), std::string(plain.face().full_name().data()));
+    }
+    // A monospaced substitute for a monospaced font: "i" and "W" are as wide.
+    BLFont mono;
+    ASSERT_TRUE(newui::FontManager::createFont("Menlo", 12.0f, mono));
+    BLGlyphBuffer gb;
+    gb.set_utf8_text("iW");
+    mono.shape(gb);
+    ASSERT_EQ(gb.size(), 2u);
+    EXPECT_EQ(gb.placement_data()[0].advance.x, gb.placement_data()[1].advance.x);
+}

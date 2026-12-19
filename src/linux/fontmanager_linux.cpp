@@ -98,6 +98,90 @@ namespace detail {
     // bundledfonts_linux.cpp: the fonts compiled into libnewui (Selawik).
     void enumerateBundledFonts(std::vector<SystemFontCandidate>& candidates);
 
+    namespace {
+
+        // Windows and Mac fonts that documents name (.newui files, drawings) and Linux seldom has, with the generic
+        // family to fall back to.
+        struct Substitute {
+            const char* name;
+            const char* generic;
+        };
+        const Substitute kSubstitutes[] = {
+            { "Consolas", "monospace" }, { "Cascadia Mono", "monospace" }, { "Cascadia Code", "monospace" },
+            { "Courier New", "monospace" }, { "Lucida Console", "monospace" }, { "Menlo", "monospace" },
+            { "Monaco", "monospace" }, { "SF Mono", "monospace" },
+            { "Arial", "sans-serif" }, { "Helvetica", "sans-serif" }, { "Helvetica Neue", "sans-serif" },
+            { "Calibri", "sans-serif" }, { "Tahoma", "sans-serif" }, { "Verdana", "sans-serif" },
+            { "SF Pro", "sans-serif" },
+            { "Times New Roman", "serif" }, { "Georgia", "serif" }, { "Cambria", "serif" },
+        };
+
+        // The face fontconfig picks for name in a style (as other Linux apps get it), else the generic family's.
+        bool matchSubstitute(const Substitute& substitute, int weight, int slant, SystemFontInfo& out) {
+            FcPattern* pattern = FcPatternCreate();
+            if (pattern == nullptr) {
+                return false;
+            }
+            FcPatternAddString(pattern, FC_FAMILY, reinterpret_cast<const FcChar8*>(substitute.name));
+            FcPatternAddString(pattern, FC_FAMILY, reinterpret_cast<const FcChar8*>(substitute.generic));
+            FcPatternAddInteger(pattern, FC_WEIGHT, weight);
+            FcPatternAddInteger(pattern, FC_SLANT, slant);
+            FcConfigSubstitute(nullptr, pattern, FcMatchPattern);
+            FcDefaultSubstitute(pattern);
+            FcResult result = FcResultNoMatch;
+            FcPattern* match = FcFontMatch(nullptr, pattern, &result);
+            FcPatternDestroy(pattern);
+            if (match == nullptr) {
+                return false;
+            }
+            bool found = false;
+            FcChar8* file = nullptr;
+            FcChar8* format = nullptr;
+            if (FcPatternGetString(match, FC_FILE, 0, &file) == FcResultMatch &&
+                FcPatternGetString(match, FC_FONTFORMAT, 0, &format) == FcResultMatch) {
+                const std::string kind = reinterpret_cast<const char*>(format);
+                if (kind == "TrueType" || kind == "CFF") {
+                    out.filePath = reinterpret_cast<const char*>(file);
+                    out.faceIndex = static_cast<unsigned>(integer(match, FC_INDEX, 0) & 0xFFFF);  // a variable font's default
+                    found = true;
+                }
+            }
+            FcPatternDestroy(match);
+            return found;
+        }
+
+        // Hidden entries after the installed fonts, so an installed font of the same name wins (the first of a name is
+        // kept). "Segoe UI" is the bundled Selawik, made to its metrics; the others are what fontconfig substitutes.
+        void addSubstitutes(std::vector<SystemFontCandidate>& candidates) {
+            const std::size_t installed = candidates.size();
+            for (std::size_t i = 0; i < installed; ++i) {
+                const SystemFontInfo& info = candidates[i].info;
+                if (info.bundled && info.name.compare(0, 7, "Selawik") == 0) {
+                    SystemFontCandidate candidate;
+                    candidate.info = info;
+                    candidate.info.name = "Segoe UI" + info.name.substr(7);
+                    candidate.hidden = true;
+                    candidates.push_back(std::move(candidate));
+                }
+            }
+            static const struct { const char* suffix; int weight; int slant; } kStyles[] = {
+                { "", FC_WEIGHT_REGULAR, FC_SLANT_ROMAN }, { " Bold", FC_WEIGHT_BOLD, FC_SLANT_ROMAN },
+                { " Italic", FC_WEIGHT_REGULAR, FC_SLANT_ITALIC }, { " Bold Italic", FC_WEIGHT_BOLD, FC_SLANT_ITALIC },
+            };
+            for (const Substitute& substitute : kSubstitutes) {
+                for (const auto& style : kStyles) {
+                    SystemFontCandidate candidate;
+                    if (matchSubstitute(substitute, style.weight, style.slant, candidate.info)) {
+                        candidate.info.name = std::string(substitute.name) + style.suffix;
+                        candidate.hidden = true;
+                        candidates.push_back(std::move(candidate));
+                    }
+                }
+            }
+        }
+
+    }
+
     void enumerateSystemFonts(std::vector<SystemFontCandidate>& candidates) {
         enumerateBundledFonts(candidates);
         if (!FcInit()) {
@@ -155,6 +239,7 @@ namespace detail {
             candidates.push_back(std::move(candidate));
         }
         FcFontSetDestroy(fonts);
+        addSubstitutes(candidates);
     }
 
     namespace {

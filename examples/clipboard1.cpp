@@ -28,7 +28,6 @@
 
 #include "newui/newui.h"
 #include "newui/win32/winheaders.h"
-#include "newui/win32/nativehandles.h"
 #include "newui/application.h"
 #include "newui/clipboardmgr.h"
 #include "newui/color.h"
@@ -54,7 +53,7 @@ namespace {
 newui::Frame* g_demoFrame = nullptr;
 
 newui::SyncReturn FrameClosed(newui::Frame& frame) {
-    printf("Frame (%p, hwnd: %p) closed, exiting application.\n", &frame, newui::win32::toHWND(frame.frameHandle()));
+    printf("Frame (%p, hwnd: %p) closed, exiting application.\n", &frame, static_cast<void*>(frame.frameHandle()));
     fflush(stdout);
     return newui::SyncReturn::Handled;
 }
@@ -122,7 +121,7 @@ int main() {
     rootLayout->setPadding(16.0f);
     root.setLayout(std::move(rootLayout));
 
-    UINT customFormat = newui::ClipboardManager::registerCustomFormat(L"application/x-newui-clipboard1-example");
+    newui::ClipboardFormat customFormat = newui::ClipboardManager::registerCustomFormat(L"application/x-newui-clipboard1-example");
 
     auto* statusLabel = new newui::Label();
     statusLabel->setDesiredSize(newui::Size(0.0f, 40.0f));
@@ -256,7 +255,7 @@ int main() {
         // sourceField live.
         std::u16string snapshot = sourceField->text();
         bool ok = newui::ClipboardManager::setDelayedRenderer(
-            CF_UNICODETEXT,
+            newui::ClipboardManager::getOrRegisterFormat(L"text/plain"),  // CF_UNICODETEXT on Windows
             [snapshot]() {
                 printf("Rendering delayed clipboard text now: \"%s\"\n", newui::utf16ToUtf8(snapshot).c_str());
                 fflush(stdout);

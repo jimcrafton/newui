@@ -62,6 +62,12 @@ namespace newui {
 		return buffer.write_to_file(path.c_str()) == BL_SUCCESS;
 	}
 
+	void Frame::requestClose() {
+		if (frameHandle_ != nullptr) {
+			detail::requestNativeClose(frameHandle_);
+		}
+	}
+
 	Frame::~Frame()
 	{
 		if (freeLoop_ != nullptr) {

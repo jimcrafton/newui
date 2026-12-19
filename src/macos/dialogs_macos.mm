@@ -297,10 +297,22 @@ namespace newui {
             [window close];
         }
 
-        // Later, as a posted WM_CLOSE is: close() may be called from one of the dialog's own event handlers.
+        // Later, as a posted WM_CLOSE is: close() may be called from one of the dialog's own event handlers. A dialog's
+        // panel has its own close path; any other window (Frame::requestClose()) asks its delegate, as its close button
+        // does, then closes.
         void requestNativeClose(NativeWindowHandle handle) {
-            NUIDialogPanel* panel = (__bridge NUIDialogPanel*)handle;
-            CFRunLoopPerformBlock(CFRunLoopGetMain(), kCFRunLoopCommonModes, ^{ [panel requestClose]; });
+            NSWindow* window = (__bridge NSWindow*)handle;
+            CFRunLoopPerformBlock(CFRunLoopGetMain(), kCFRunLoopCommonModes, ^{
+                if ([window isKindOfClass:NUIDialogPanel.class]) {
+                    [(NUIDialogPanel*)window requestClose];
+                    return;
+                }
+                id<NSWindowDelegate> delegate = window.delegate;
+                if ([delegate respondsToSelector:@selector(windowShouldClose:)] && ![delegate windowShouldClose:window]) {
+                    return;
+                }
+                [window close];
+            });
             CFRunLoopWakeUp(CFRunLoopGetMain());
         }
 

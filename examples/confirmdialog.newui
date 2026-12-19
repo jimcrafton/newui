@@ -74,7 +74,7 @@
           rectRadius: 0,
           opacity: 1,
           compositingOp: "CompSrcOver",
-          font: { type: "Font", name: "Segoe UI", size: 12, bold: false, italic: false, strikeThrough: false, underlined: false }
+          font: { type: "Font", name: "", size: 12, bold: false, italic: false, strikeThrough: false, underlined: false }
         },
         highlighted: false,
         clientBounds: {
@@ -150,7 +150,7 @@
               rectRadius: 0,
               opacity: 1,
               compositingOp: "CompSrcOver",
-              font: { type: "Font", name: "Segoe UI", size: 12, bold: false, italic: false, strikeThrough: false, underlined: false }
+              font: { type: "Font", name: "", size: 12, bold: false, italic: false, strikeThrough: false, underlined: false }
             },
             highlighted: false,
             clientBounds: {
@@ -186,7 +186,7 @@
               rectRadius: 0,
               opacity: 1,
               compositingOp: "CompSrcOver",
-              font: { type: "Font", name: "Segoe UI", size: 12, bold: false, italic: false, strikeThrough: false, underlined: false }
+              font: { type: "Font", name: "", size: 12, bold: false, italic: false, strikeThrough: false, underlined: false }
             },
             highlighted: false,
             clientBounds: {

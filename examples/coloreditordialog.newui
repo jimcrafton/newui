@@ -55,7 +55,7 @@
                   type: "LabelStyle",
                   text: "Edit color",
                   textColor: { type: "Color", foo: 0, r: 0.929, g: 0.929, b: 0.933, a: 1 },
-                  font: { type: "Font", name: "Segoe UI", size: 14, bold: true }
+                  font: { type: "Font", name: "", size: 14, bold: true }
                 },
                 childViews: []
               },
@@ -69,7 +69,7 @@
                   type: "LabelStyle",
                   text: "Button background",
                   textColor: { type: "Color", foo: 0, r: 0.561, g: 0.565, b: 0.580, a: 1 },
-                  font: { type: "Font", name: "Segoe UI", size: 12 }
+                  font: { type: "Font", name: "", size: 12 }
                 },
                 childViews: []
               }
@@ -217,7 +217,7 @@
                       type: "LabelStyle",
                       text: "Previous \u2192 new",
                       textColor: { type: "Color", foo: 0, r: 0.561, g: 0.565, b: 0.580, a: 1 },
-                      font: { type: "Font", name: "Segoe UI", size: 11 }
+                      font: { type: "Font", name: "", size: 11 }
                     },
                     childViews: []
                   },
@@ -344,7 +344,7 @@
                     type: "Label", name: "rFieldLabel", text: "R",
                     bounds: { type: "Rect", pos: { type: "Point", x: 0, y: 0 }, size: { type: "Size", width: 80, height: 14 } },
                 desiredSize: { type: "Size", width: 80, height: 14 },
-                    style: { type: "LabelStyle", text: "R", textColor: { type: "Color", foo: 0, r: 0.561, g: 0.565, b: 0.580, a: 1 }, font: { type: "Font", name: "Segoe UI", size: 10 } },
+                    style: { type: "LabelStyle", text: "R", textColor: { type: "Color", foo: 0, r: 0.561, g: 0.565, b: 0.580, a: 1 }, font: { type: "Font", name: "", size: 10 } },
                     childViews: []
                   },
                   {
@@ -368,7 +368,7 @@
                     type: "Label", name: "gFieldLabel", text: "G",
                     bounds: { type: "Rect", pos: { type: "Point", x: 0, y: 0 }, size: { type: "Size", width: 80, height: 14 } },
                 desiredSize: { type: "Size", width: 80, height: 14 },
-                    style: { type: "LabelStyle", text: "G", textColor: { type: "Color", foo: 0, r: 0.561, g: 0.565, b: 0.580, a: 1 }, font: { type: "Font", name: "Segoe UI", size: 10 } },
+                    style: { type: "LabelStyle", text: "G", textColor: { type: "Color", foo: 0, r: 0.561, g: 0.565, b: 0.580, a: 1 }, font: { type: "Font", name: "", size: 10 } },
                     childViews: []
                   },
                   {
@@ -392,7 +392,7 @@
                     type: "Label", name: "bFieldLabel", text: "B",
                     bounds: { type: "Rect", pos: { type: "Point", x: 0, y: 0 }, size: { type: "Size", width: 80, height: 14 } },
                 desiredSize: { type: "Size", width: 80, height: 14 },
-                    style: { type: "LabelStyle", text: "B", textColor: { type: "Color", foo: 0, r: 0.561, g: 0.565, b: 0.580, a: 1 }, font: { type: "Font", name: "Segoe UI", size: 10 } },
+                    style: { type: "LabelStyle", text: "B", textColor: { type: "Color", foo: 0, r: 0.561, g: 0.565, b: 0.580, a: 1 }, font: { type: "Font", name: "", size: 10 } },
                     childViews: []
                   },
                   {
@@ -416,7 +416,7 @@
                     type: "Label", name: "aFieldLabel", text: "A",
                     bounds: { type: "Rect", pos: { type: "Point", x: 0, y: 0 }, size: { type: "Size", width: 80, height: 14 } },
                 desiredSize: { type: "Size", width: 80, height: 14 },
-                    style: { type: "LabelStyle", text: "A", textColor: { type: "Color", foo: 0, r: 0.561, g: 0.565, b: 0.580, a: 1 }, font: { type: "Font", name: "Segoe UI", size: 10 } },
+                    style: { type: "LabelStyle", text: "A", textColor: { type: "Color", foo: 0, r: 0.561, g: 0.565, b: 0.580, a: 1 }, font: { type: "Font", name: "", size: 10 } },
                     childViews: []
                   },
                   {
@@ -441,7 +441,7 @@
               type: "LabelStyle",
               text: "Swatches",
               textColor: { type: "Color", foo: 0, r: 0.561, g: 0.565, b: 0.580, a: 1 },
-              font: { type: "Font", name: "Segoe UI", size: 11 }
+              font: { type: "Font", name: "", size: 11 }
             },
             childViews: []
           },
