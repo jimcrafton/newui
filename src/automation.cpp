@@ -34,7 +34,7 @@
 //   {"cmd":"findView","name":"filterEdit"}        -> {"ok":true,"x":..,"y":..,"w":..,"h":..,"visible":true,"enabled":true}
 //       enabled is false for a disabled Control. x/y/w/h are screen pixels of the view's whole bounds, ready for SendInput.
 //   {"cmd":"focused"}                             -> {"ok":true,"name":"..","type":".."}
-//   {"cmd":"getText","name":"editor"}             -> {"ok":true,"text":".."}   (TextControl or TextField)
+//   {"cmd":"getText","name":"editor"}             -> {"ok":true,"text":".."}   (TextControl, TextField, or a DropDownList's selected item)
 //   {"cmd":"scrollInfo","name":"tree scroll"}     -> v/h + Value,Min,Max,Page,x,y,w,h,Visible (bar state and thumb screen rect)
 //   {"cmd":"menuBar","name":"bar"}              -> menus:[{text,x,y,w,h}] (a MenuBar's top-level buttons)
 //   {"cmd":"popupMenu"}                         -> items:[{text,separator,enabled,checked,hasSubmenu,x,y,w,h}] of the native menu open now
@@ -42,7 +42,7 @@
 //   {"cmd":"textPoint","name":"editor","offset":12} -> x, y, h: screen pixels of the caret slot before that character
 //   {"cmd":"describe","name":"v"}                -> type, properties:{name:value,..} (every reflected property with a plain value)
 //   {"cmd":"get","name":"v","property":"text"}  -> value (one reflected property)
-//   {"cmd":"tree","name":"tree","limit":50}      -> count (visible rows), rows:[{depth,text,expanded,hasChildren,x,y,w,h}] (a TreeView)
+//   {"cmd":"tree","name":"tree","limit":50}      -> count (visible rows), rows:[{depth,text,expanded,hasChildren,selected,x,y,w,h}] (a TreeView)
 //   {"cmd":"table","name":"problems","limit":50}  -> rowCount, columnCount, activeRow (-1: none), rows:[{text,cells,x,y,w,h}] (a TableView)
 //   {"cmd":"segment","name":"modes","index":1}   -> count, selected, label, x/y/w/h of that segment (a SegmentedControl)
 //   {"cmd":"screenshot","name":"root","path":"C:\\x.bmp"}  -> {"ok":true,"path":".."}  (name = a RootView)
@@ -259,6 +259,17 @@ std::string getTextReply(const Request& request) {
     if (auto* field = dynamic_cast<TextField*>(view)) {
         return reply(request, true, "\"text\":" + quote(wideToUtf8(field->text())));
     }
+    if (auto* list = dynamic_cast<DropDownList*>(view)) {
+        // What it shows: the selected item's text ("" with nothing selected).
+        std::string text;
+        if (list->selectedIndex().has_value() && list->model() != nullptr) {
+            std::any value = list->model()->value(std::any(*list->selectedIndex()));
+            if (const std::string* shown = std::any_cast<std::string>(&value)) {
+                text = *shown;
+            }
+        }
+        return reply(request, true, "\"text\":" + quote(text));
+    }
     return failure(request, "'" + request.text("name") + "' (" + typeName(*view) + ") has no text to read");
 }
 
@@ -406,6 +417,7 @@ std::string treeReply(const Request& request) {
     size_t count = controller.visibleCount();
     size_t limit = request.hasNumber("limit") ? static_cast<size_t>(request.number("limit")) : 50;
     std::string rows;
+    const std::optional<std::vector<std::size_t>> selected = tree->selectedPath();
     for (size_t i = 0; i < count && i < limit; ++i) {
         const std::vector<std::size_t>& path = controller.pathAt(i);
         std::string text;
@@ -415,14 +427,39 @@ std::string treeReply(const Request& request) {
                 text = *shown;
             }
         }
-        Rect rowBox = tree->localToScreen(Rect(0, controller.itemOffset(i), tree->screenBounds().width(), controller.itemHeight(i)));
+        // Where the row is drawn: rectForPath takes the tree's scroll into account (a ScrollView scrolls it that way).
+        const std::optional<Rect> drawn = tree->rectForPath(path);
+        Rect rowBox = tree->localToScreen(drawn.has_value() ? *drawn
+                                                            : Rect(0, controller.itemOffset(i), tree->screenBounds().width(), controller.itemHeight(i)));
         rows += (rows.empty() ? "" : ",") + std::string("{\"depth\":") + std::to_string(path.size()) + ",\"text\":" + quote(text) +
             ",\"expanded\":" + (controller.isExpanded(path) ? "true" : "false") +
             ",\"hasChildren\":" + (model != nullptr && model->hasChildren(path) ? "true" : "false") +
+            ",\"selected\":" + (selected.has_value() && *selected == path ? "true" : "false") +
             ",\"x\":" + number(rowBox.left()) + ",\"y\":" + number(rowBox.top()) +
             ",\"w\":" + number(rowBox.width()) + ",\"h\":" + number(rowBox.height()) + "}";
     }
     return reply(request, true, "\"count\":" + std::to_string(count) + ",\"rows\":[" + rows + "]");
+}
+
+// What a custom-painted view draws (View::automationItems), with screen rects.
+std::string itemsReply(const Request& request) {
+    View* view = findNamed(request.text("name"));
+    if (view == nullptr) {
+        return failure(request, "no view named '" + request.text("name") + "'");
+    }
+    std::vector<AutomationItem> items;
+    view->automationItems(items);
+    std::string out;
+    for (const AutomationItem& item : items) {
+        const Rect box = view->localToScreen(item.bounds);
+        out += (out.empty() ? "" : ",") + std::string("{\"kind\":") + quote(item.kind) + ",\"text\":" + quote(item.text) +
+            ",\"detail\":" + quote(item.detail) + ",\"parent\":" + quote(item.parent) +
+            ",\"selected\":" + (item.selected ? "true" : "false") + ",\"folded\":" + (item.folded ? "true" : "false") +
+            ",\"muted\":" + (item.muted ? "true" : "false") +
+            ",\"x\":" + number(box.left()) + ",\"y\":" + number(box.top()) +
+            ",\"w\":" + number(box.width()) + ",\"h\":" + number(box.height()) + "}";
+    }
+    return reply(request, true, "\"count\":" + std::to_string(items.size()) + ",\"items\":[" + out + "]");
 }
 
 // A TableView's rows: each row's cell texts (the model's string values; "" otherwise), joined by tabs in `text`, and the
@@ -737,6 +774,9 @@ std::string Automation::handle(const std::string& requestJson) {
     }
     if (cmd == "table") {
         return tableReply(request);
+    }
+    if (cmd == "items") {
+        return itemsReply(request);
     }
     if (cmd == "segment") {
         return segmentReply(request);

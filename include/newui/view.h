@@ -2,6 +2,8 @@
 
 #include <memory>
 #include <optional>
+#include <string>
+#include <vector>
 
 #include <blend2d/blend2d.h>
 
@@ -30,6 +32,20 @@ namespace newui {
     // owns via a raw pointer (a parent's childViews_, PropertyManager's
     // properties_, Frame's rootView_, ...) and frees explicitly - see
     // View::destroy().
+    // One thing a custom-painted view draws (a box, a row, an edge), as the automation server's "items" request
+    // reports it: what a GUI test finds and clicks without a child view per thing. `bounds` is in the view's own
+    // coordinates; `parent` is the text of the item it belongs to ("" for none).
+    struct AutomationItem {
+        std::string kind;
+        std::string text;
+        std::string detail;
+        std::string parent;
+        bool selected = false;
+        bool folded = false;
+        bool muted = false;
+        Rect bounds;
+    };
+
     class View : public Component {
     public:
         // Both write parent_ directly (a plain protected-field assignment, not routed through
@@ -477,6 +493,10 @@ namespace newui {
         // translated so (0,0) is this view's top-left corner and clipped to
         // its bounds.
         virtual void paint(BLContext& ctx) {}
+
+        // What this view draws by hand, for the automation server's "items" request. Default: nothing.
+        //@reflect ignore=true
+        virtual void automationItems(std::vector<AutomationItem>& out) const {}
 
         // Walks childViews_, translating/clipping ctx to each visible
         // child's bounds before calling its paint() and recursing into its
