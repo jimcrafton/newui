@@ -140,6 +140,7 @@ namespace newui::reflection {
                     snap->captureProperty(p, instance, depth);
                 } catch (...) {
                     // Left untracked, so the property is simply always written.
+                    fprintf(stderr, "TMPDEBUG capture %s.%s THREW\n", clazz->name().c_str(), p->name().c_str());
                 }
             }
             return snap;
@@ -287,6 +288,7 @@ namespace newui::reflection {
             } else if (!isWritableType(p->type())) {
                 // A type Property::writeValue() has no case for (e.g. a raw BLFont): nothing is
                 // ever written for it, so there is nothing that could differ from the default.
+                fprintf(stderr, "TMPDEBUG capture %s opaque\n", name.c_str());
                 opaque_.insert(name);
             } else if (p->canCompareValues()) {
                 if (std::any v = p->get(instance); v.has_value()) {
@@ -303,7 +305,9 @@ namespace newui::reflection {
                 } else {
                     // By-value getter: inspect the returned copy (alive until this returns).
                     std::any boxed = p->get(instance);
-                    if (void* addr = boxed.has_value() ? p->boxedValueAddress(boxed) : nullptr) {
+                    void* dbgAddr = boxed.has_value() ? p->boxedValueAddress(boxed) : nullptr;
+                    fprintf(stderr, "TMPDEBUG capture %s.%s byvalue depth=%d addr=%d\n", clazz_ ? clazz_->name().c_str() : "?", name.c_str(), depth, dbgAddr != nullptr);
+                    if (void* addr = dbgAddr) {
                         nested_[name] = capture(classinfo(p->type()), addr, depth + 1);
                     }
                 }
