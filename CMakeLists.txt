@@ -378,12 +378,13 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
             "src/linux/wayland/textinput_wayland.h"
             "src/linux/wayland/textinput_wayland.cpp"
             "src/linux/wayland/tablet_wayland.h" "src/linux/wayland/tablet_wayland.cpp"
+            "src/linux/wayland/surfaceview_wayland.cpp"
             "src/linux/wayland/uiinputmanager_wayland.cpp"
             "src/linux/wayland/toolframe_wayland.cpp")
         target_include_directories(newui PRIVATE "${newui_wayland_generated_dir}")
         target_link_libraries(newui PRIVATE PkgConfig::WAYLAND)
     else()
-        target_sources(newui PRIVATE ${newui_windowless_sources})
+        target_sources(newui PRIVATE ${newui_windowless_sources} "src/linux/surfaceview_windowless.cpp")
     endif()
 
     target_sources(newui PRIVATE
@@ -405,7 +406,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         "src/linux/bundledfonts_linux.cpp"
         "src/linux/displaysource.h"
         "src/linux/appearance_linux.h"
-        "src/linux/portal_linux.h" "src/linux/portal_linux.cpp")
+        "src/linux/portal_linux.h" "src/linux/portal_linux.cpp"
+        "include/newui/linux/surfaceview.h")
     # The text engine's libraries (plan 5.2), each vendored under 3rdparty/ with a README.md: HarfBuzz (shaping), SheenBidi
     # (bidirectional text, scripts), libunibreak (line breaks, grapheme clusters). Compiled in a target of their own,
     # without newui's warnings or precompiled header, and optimized in every configuration: unoptimized HarfBuzz is

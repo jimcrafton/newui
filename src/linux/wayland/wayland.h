@@ -96,6 +96,13 @@ namespace newui {
 
         class WaylandConnection;
         class WaylandTextInput;
+        class WaylandWindow;
+
+        // SurfaceViews (surfaceview_wayland.cpp), placed with each frame a window commits: before it (synchronized,
+        // so they change with it), after it (desynchronized again), and let go when the window's surface goes.
+        void surfaceViewsBeforeCommit(WaylandWindow& window);
+        void surfaceViewsAfterCommit(WaylandWindow& window);
+        void surfaceViewsWindowGone(WaylandWindow& window);
         class WaylandTablet;
 
         // What a tablet tool did in one of its frames (tablet_wayland.cpp), for WaylandConnection::penFrame(): as the
@@ -170,6 +177,7 @@ namespace newui {
             wl_display* display = nullptr;
             wl_registry* registry = nullptr;
             wl_compositor* compositor = nullptr;
+            wl_subcompositor* subcompositor = nullptr;   // SurfaceView's subsurfaces
             std::uint32_t compositorVersion = 0;
             wl_shm* shm = nullptr;
             xdg_wm_base* wmBase = nullptr;
@@ -509,6 +517,8 @@ namespace newui {
             Size geometrySize() const;   // device pixels
             Size clientSize() const;     // device pixels
             Point clientOrigin() const;  // device pixels, in the geometry
+            // A point in the client area (device pixels, as the view's) in surface coordinates (logical).
+            Point clientToSurface(const Point& client) const;
 
             // The view drawing into the client area (null: none) and the image it draws into.
             void attachView(WaylandView* view);

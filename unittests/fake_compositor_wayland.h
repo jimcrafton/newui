@@ -10,6 +10,8 @@
 #include <unistd.h>
 
 #include <atomic>
+#include <cstdio>
+#include <algorithm>
 #include <functional>
 #include <mutex>
 #include <string>
@@ -28,6 +30,8 @@ extern "C" {
     extern const struct wl_interface zwp_pointer_gestures_v1_interface;
     extern const struct wl_interface zwp_pointer_gesture_swipe_v1_interface;
     extern const struct wl_interface zwp_pointer_gesture_pinch_v1_interface;
+    extern const struct wl_interface wp_viewporter_interface;
+    extern const struct wl_interface wp_viewport_interface;
 }
 
 namespace {
@@ -48,6 +52,8 @@ namespace {
             wl_global_create(display_, &wl_shm_interface, 1, this, &bindShm);
             wl_global_create(display_, &wl_seat_interface, 5, this, &bindSeat);
             wl_global_create(display_, &xdg_wm_base_interface, 2, this, &bindWmBase);
+            wl_global_create(display_, &wl_subcompositor_interface, 1, this, &bindSubcompositor);
+            wl_global_create(display_, &wp_viewporter_interface, 1, this, &bindViewporter);
             if (input_ == Input::Pen) {
                 wl_global_create(display_, &zwp_tablet_manager_v2_interface, 1, this, &bindTabletManager);
             } else {
@@ -88,6 +94,18 @@ namespace {
         void tilt(double x, double y) { wl_resource_post_event(tool, 13, wl_fixed_from_double(x), wl_fixed_from_double(y)); }
         void button(std::uint32_t which, bool pressed) { wl_resource_post_event(tool, 17, ++serial, which, pressed ? 1u : 0u); }
         void frame() { wl_resource_post_event(tool, 18, std::uint32_t(0)); }
+
+        // What the client asked of surfaces other than the toplevel's, subsurfaces and viewports, in order, as text
+        // ("subsurface 12 parent 5", "position 12 30 40", "sync 12", "desync 12", "unsubsurface 12", "source 12 0 0 70
+        // 120" (-1s: unset), "destination 12 70 120", "inputregion 12", "commit 12", "destroy 12"; 12 is the surface's
+        // id). Read with requests().
+        std::vector<std::string> requests() {
+            std::lock_guard<std::mutex> lock(logMutex_);
+            return log_;
+        }
+        std::uint32_t toplevelSurfaceId() const {
+            return toplevelSurface != nullptr ? wl_resource_get_id(toplevelSurface) : 0;
+        }
 
         // With Input::PointerAndGestures: what the client made, and the events (wl_pointer, zwp_pointer_gesture_pinch_v1
         // event opcodes).
@@ -148,15 +166,27 @@ namespace {
         static int surfaceRequest(const void*, void* target, std::uint32_t opcode, const wl_message*, wl_argument* args) {
             auto* surface = static_cast<wl_resource*>(target);
             auto* state = static_cast<SurfaceState*>(wl_resource_get_user_data(surface));
+            const bool child = state->self->isChild(surface);
             switch (opcode) {
-            case 0: wl_resource_destroy(surface); break;
+            case 0:
+                if (child) { state->self->record("destroy", surface); }
+                wl_resource_destroy(surface);
+                break;
             case 1: state->buffer = reinterpret_cast<wl_resource*>(args[0].o); break;   // attach
+            case 5:   // set_input_region: logged now, or when the surface becomes a child
+                if (child) {
+                    state->self->record("inputregion", surface);
+                } else {
+                    state->self->inputRegions_.push_back(surface);
+                }
+                break;
             case 3: {                                                                     // frame
                 wl_resource* callback = wl_resource_create(wl_resource_get_client(surface), &wl_callback_interface, 1, args[0].n);
                 state->callbacks.push_back(callback);
                 break;
             }
             case 6:                                                                       // commit
+                if (child) { state->self->record("commit", surface); }
                 if (state->buffer != nullptr) {
                     wl_buffer_send_release(state->buffer);   // "copied": the client may reuse it
                     state->buffer = nullptr;
@@ -340,6 +370,94 @@ namespace {
         }
         static void bindTabletManager(wl_client* client, void* data, std::uint32_t version, std::uint32_t id) {
             make(client, &zwp_tablet_manager_v2_interface, int(version), id, static_cast<FakeCompositor*>(data), &tabletManagerRequest);
+        }
+
+        // Subsurfaces and viewports, logged (requests()).
+        std::mutex logMutex_;
+        std::vector<std::string> log_;
+        std::vector<wl_resource*> children_;   // surfaces given a subsurface or a viewport
+        std::vector<wl_resource*> inputRegions_;   // surfaces given an input region before they were children
+        bool isChild(wl_resource* surface) {
+            return std::find(children_.begin(), children_.end(), surface) != children_.end();
+        }
+        void becomeChild(wl_resource* surface) {
+            if (isChild(surface)) {
+                return;
+            }
+            children_.push_back(surface);
+            auto earlier = std::find(inputRegions_.begin(), inputRegions_.end(), surface);
+            if (earlier != inputRegions_.end()) {
+                inputRegions_.erase(earlier);
+                record("inputregion", surface);
+            }
+        }
+        void record(const char* what, wl_resource* surface, const std::string& rest = "") {
+            std::lock_guard<std::mutex> lock(logMutex_);
+            log_.push_back(std::string(what) + " " + std::to_string(wl_resource_get_id(surface)) + rest);
+        }
+        struct Role {
+            FakeCompositor* self = nullptr;
+            wl_resource* surface = nullptr;
+        };
+        static int subsurfaceRequest(const void*, void* target, std::uint32_t opcode, const wl_message*, wl_argument* args) {
+            auto* resource = static_cast<wl_resource*>(target);
+            auto* role = static_cast<Role*>(wl_resource_get_user_data(resource));
+            switch (opcode) {
+            case 0: role->self->record("unsubsurface", role->surface); wl_resource_destroy(resource); break;
+            case 1: role->self->record("position", role->surface, " " + std::to_string(args[0].i) + " " + std::to_string(args[1].i)); break;
+            case 4: role->self->record("sync", role->surface); break;
+            case 5: role->self->record("desync", role->surface); break;
+            default: break;
+            }
+            return 0;
+        }
+        static int subcompositorRequest(const void*, void* target, std::uint32_t opcode, const wl_message*, wl_argument* args) {
+            auto* resource = static_cast<wl_resource*>(target);
+            FakeCompositor& self = of(resource);
+            if (opcode == 0) {
+                wl_resource_destroy(resource);
+            } else if (opcode == 1) {
+                auto* surface = reinterpret_cast<wl_resource*>(args[1].o);
+                auto* parent = reinterpret_cast<wl_resource*>(args[2].o);
+                self.becomeChild(surface);
+                self.record("subsurface", surface, " parent " + std::to_string(wl_resource_get_id(parent)));
+                wl_resource* sub = wl_resource_create(wl_resource_get_client(resource), &wl_subsurface_interface, 1, args[0].n);
+                wl_resource_set_dispatcher(sub, &subsurfaceRequest, nullptr, new Role{ &self, surface },
+                                           [](wl_resource* r) { delete static_cast<Role*>(wl_resource_get_user_data(r)); });
+            }
+            return 0;
+        }
+        static void bindSubcompositor(wl_client* client, void* data, std::uint32_t version, std::uint32_t id) {
+            make(client, &wl_subcompositor_interface, int(version), id, static_cast<FakeCompositor*>(data), &subcompositorRequest);
+        }
+        static int viewportRequest(const void*, void* target, std::uint32_t opcode, const wl_message*, wl_argument* args) {
+            auto* resource = static_cast<wl_resource*>(target);
+            auto* role = static_cast<Role*>(wl_resource_get_user_data(resource));
+            const auto fixed = [](wl_fixed_t v) { char b[32]; std::snprintf(b, sizeof b, " %g", wl_fixed_to_double(v)); return std::string(b); };
+            switch (opcode) {
+            case 0: wl_resource_destroy(resource); break;
+            case 1: role->self->record("source", role->surface, fixed(args[0].f) + fixed(args[1].f) + fixed(args[2].f) + fixed(args[3].f)); break;
+            case 2: role->self->record("destination", role->surface, " " + std::to_string(args[0].i) + " " + std::to_string(args[1].i)); break;
+            default: break;
+            }
+            return 0;
+        }
+        static int viewporterRequest(const void*, void* target, std::uint32_t opcode, const wl_message*, wl_argument* args) {
+            auto* resource = static_cast<wl_resource*>(target);
+            FakeCompositor& self = of(resource);
+            if (opcode == 0) {
+                wl_resource_destroy(resource);
+            } else if (opcode == 1) {
+                auto* surface = reinterpret_cast<wl_resource*>(args[1].o);
+                self.becomeChild(surface);
+                wl_resource* viewport = wl_resource_create(wl_resource_get_client(resource), &wp_viewport_interface, 1, args[0].n);
+                wl_resource_set_dispatcher(viewport, &viewportRequest, nullptr, new Role{ &self, surface },
+                                           [](wl_resource* r) { delete static_cast<Role*>(wl_resource_get_user_data(r)); });
+            }
+            return 0;
+        }
+        static void bindViewporter(wl_client* client, void* data, std::uint32_t version, std::uint32_t id) {
+            make(client, &wp_viewporter_interface, int(version), id, static_cast<FakeCompositor*>(data), &viewporterRequest);
         }
 
         Input input_ = Input::Pen;

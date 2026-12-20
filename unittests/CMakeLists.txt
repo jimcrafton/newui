@@ -77,6 +77,10 @@ if(NOT WIN32)
             add_executable(newui_gestures_test gestures_wayland_test.cpp)
             target_link_libraries(newui_gestures_test PRIVATE newui PkgConfig::WAYLAND_SERVER GTest::gtest_main Threads::Threads)
             gtest_discover_tests(newui_gestures_test DISCOVERY_MODE PRE_TEST)
+            # SurfaceView's subsurface, placed with the window's frames.
+            add_executable(newui_surfaceview_test surfaceview_wayland_test.cpp)
+            target_link_libraries(newui_surfaceview_test PRIVATE newui PkgConfig::WAYLAND_SERVER GTest::gtest_main Threads::Threads)
+            gtest_discover_tests(newui_surfaceview_test DISCOVERY_MODE PRE_TEST)
         endif()
     endif()
     # PRE_TEST: Xcode code-signs after post-build rules, and Apple Silicon kills an unsigned binary, so discovery

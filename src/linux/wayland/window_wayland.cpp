@@ -409,6 +409,7 @@ namespace newui {
         }
 
         void WaylandWindow::destroySurface() {
+            surfaceViewsWindowGone(*this);   // their subsurfaces first
             // Popups go before the surface they are popups of, the topmost first (xdg-shell requires both).
             for (;;) {
                 const auto& windows = allWindows();
@@ -1035,6 +1036,12 @@ namespace newui {
             return Size(float(client.w), float(client.h));
         }
 
+        Point WaylandWindow::clientToSurface(const Point& client) const {
+            const PixelRect area = clientBufferRect();
+            const float s = scale();
+            return Point((float(area.x) + client.x) / s, (float(area.y) + client.y) / s);
+        }
+
         Point WaylandWindow::clientOrigin() const {
             const PixelRect client = clientBufferRect();
             return Point(float(client.x - px(margin())), float(client.y - px(margin())));
@@ -1399,7 +1406,9 @@ namespace newui {
                 wl_callback_add_listener(frameCallback_, Events::frame(), this);
             }
             buffer->busy = true;
+            surfaceViewsBeforeCommit(*this);
             wl_surface_commit(surface_);
+            surfaceViewsAfterCommit(*this);
         }
 
         void WaylandWindow::frameDone() {

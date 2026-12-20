@@ -495,7 +495,9 @@ namespace newui {
             const auto bind = [&](const wl_interface* type, std::uint32_t highest) {
                 return wl_registry_bind(registry, name, type, std::min(version, highest));
             };
-            if (std::strcmp(interface, wl_compositor_interface.name) == 0) {
+            if (std::strcmp(interface, wl_subcompositor_interface.name) == 0) {
+                subcompositor = static_cast<wl_subcompositor*>(bind(&wl_subcompositor_interface, 1));
+            } else if (std::strcmp(interface, wl_compositor_interface.name) == 0) {
                 // v4: damage_buffer; v6: wl_surface.preferred_buffer_scale.
                 compositorVersion = std::min(version, 6u);
                 compositor = static_cast<wl_compositor*>(bind(&wl_compositor_interface, 6));

@@ -154,6 +154,8 @@ else()
     set(NEWUI_REFLECTGEN_PLATFORM_EXCLUDES
         ${CMAKE_CURRENT_SOURCE_DIR}/include/newui/common)
 endif()
+# include/newui/linux (SurfaceView) is Linux's own and not reflected anywhere.
+list(APPEND NEWUI_REFLECTGEN_PLATFORM_EXCLUDES ${CMAKE_CURRENT_SOURCE_DIR}/include/newui/linux)
 
 # Default OFF - scan-all is the real default (see reflection.md and this
 # file's own HANDOFF.md entry): every real header under include/newui is

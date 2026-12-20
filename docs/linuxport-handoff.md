@@ -10,7 +10,33 @@ and what's open. Claude doesn't commit; changes stay in the working tree.
 
 ## Status
 
-### A mouse's back and forward buttons, on every platform (2026-12-19): not yet committed
+### G1 step 1: SurfaceView, a view with a Wayland subsurface of its own (2026-12-19): not yet committed
+
+* G1 in three steps: (1) this view; (2) volk + Vulkan-Headers and an example animating Vulkan content in it (the Linux
+  `swapchain2`); (3) live-resize smoothness and scroll clipping checked on Fedora.
+* `include/newui/linux/surfaceview.h` (Linux only; `cmake/ReflectGen.cmake` now leaves `include/newui/linux` out of
+  reflection on every platform). `SurfaceView` is a SubView with `nativeDisplay()`/`nativeSurface()` (wl_display*,
+  wl_surface*), `pixelSize()`, and `onSurfaceCreated`/`onSurfaceResized`/`onSurfaceDestroyed` (main thread). Windows
+  and the Mac have no counterpart yet: `swapchain2` there is plain Win32, and the plan's end state draws GPU content
+  inside newui.
+* `src/linux/wayland/surfaceview_wayland.cpp`: the wl_surface is made in the first frame of the window that shows the
+  view, with an empty input region (input goes to the window) and a viewport. Before each window commit
+  (`WaylandWindow::commit()`), each view's subsurface is placed: position (logical, `WaylandWindow::clientToSurface()`),
+  destination size, and a source crop when a parent clips it. A change switches it to synchronized for that commit (the
+  renderer's present inside `onSurfaceResized` lands in the same frame) and back to desynchronized after. Hidden (the
+  view or a parent): the subsurface role goes, the wl_surface stays. The window's surface going, the view leaving the
+  window or being destroyed: `onSurfaceDestroyed`, then the surface goes. No viewporter: integer buffer scale, no clip.
+  The headless build has a stand-in (`src/linux/surfaceview_windowless.cpp`).
+* Known limit: the crop is in pixels of `pixelSize()`; a renderer still presenting the old size while clipped could
+  get a protocol error (out of buffer). Rendering in `onSurfaceResized` avoids it; step 3 revisits.
+* Tests: `newui_surfaceview_test` (`surfaceview_wayland_test.cpp`): made with the window's frame as a subsurface of
+  its surface taking no input, moved, resized, clipped by a parent (crop and destination), hidden, shown, destroyed;
+  synchronized then desynchronized each time. The fake compositor (`fake_compositor_wayland.h`) now also offers
+  `wl_subcompositor` and `wp_viewporter` and logs their requests. A throwaway program filled a SurfaceView from wl_shm
+  on WSLg's Weston through the same steps without a protocol error.
+* Windows and Mac: only `cmake/ReflectGen.cmake` changed for them; please build.
+
+### A mouse's back and forward buttons, on every platform (2026-12-19): committed (42a1cbb)
 
 * Shared: `mbmBackButton` (8) and `mbmForwardButton` (16) in `mouse_constants.h`, and a new event,
   `View::onNavigateButton` (sender, point, button, keys), fired on the press. Like the wheel it goes to the RootView's own
