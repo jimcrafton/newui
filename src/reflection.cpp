@@ -2,6 +2,7 @@
 #include "newui/utils.h"
 
 #include <algorithm>
+#include <cstdio>
 #include <map>
 #include <memory>
 #include <set>
@@ -222,6 +223,7 @@ namespace newui::reflection {
             clazz_->allDelegates(delegates);
             for (const Delegate* d : delegates) {
                 if (!d->describedListeners(instance).empty()) {
+                    fprintf(stderr, "TMPDEBUG %s: delegate %s has listeners\n", clazz_->name().c_str(), d->name().c_str());
                     return false;
                 }
             }
@@ -229,6 +231,7 @@ namespace newui::reflection {
             clazz_->allFields(fields);
             for (const Field* f : fields) {
                 if (f->scope() == Scope::Public && !fieldMatches(f, instance)) {
+                    fprintf(stderr, "TMPDEBUG %s: field %s differs\n", clazz_->name().c_str(), f->name().c_str());
                     return false;
                 }
             }
@@ -236,6 +239,7 @@ namespace newui::reflection {
             clazz_->allProperties(props);
             for (const Property* p : props) {
                 if (!propertyMatches(p, instance)) {
+                    fprintf(stderr, "TMPDEBUG %s: property %s differs\n", clazz_->name().c_str(), p->name().c_str());
                     return false;
                 }
             }
