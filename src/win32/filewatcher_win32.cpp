@@ -79,8 +79,6 @@ namespace {
 
 }
 
-}
-
 FileWatcher::Watch* FileWatcher::startWatch(const std::string& folder, const Options& options, bool filesOnly)
 {
     auto created = std::make_unique<Watch>();
