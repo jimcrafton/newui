@@ -346,6 +346,17 @@ TEST(ReflectionDefaults, FreshInstanceOfEveryRegisteredClassWritesOnlyItsType) {
                 } catch (...) {
                     offenders += " THREW";
                 }
+                if (raw && !p->isAddressable()) {
+                    try {
+                        std::any boxed = p->get(raw);
+                        offenders += " get.has_value=" + std::to_string(boxed.has_value());
+                        void* a = boxed.has_value() ? p->boxedValueAddress(boxed) : nullptr;
+                        offenders += " boxedAddr=" + std::to_string(a != nullptr);
+                        offenders += " classinfo=" + std::string(classinfo(p->type()) ? classinfo(p->type())->name() : "(null)");
+                    } catch (...) {
+                        offenders += " get THREW";
+                    }
+                }
                 offenders += "\n";
             }
             if (raw) { fc->deleteInstance(raw); }
