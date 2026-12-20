@@ -10,7 +10,40 @@ and what's open. Claude doesn't commit; changes stay in the working tree.
 
 ## Status
 
-### Grapheme clusters for the caret, on every platform (2026-12-19): not yet committed
+### The newui file dialog: icons, sizes and dates (2026-12-19): not yet committed
+
+* The file list's rows (`src/common/filedialog.cpp`, Linux only) draw an icon (a folder filled in the accent colour,
+  a page outlined), the name, and on the right a file's size and every row's date. The columns give way to the name
+  when the list is too narrow. A custom `ListController` (`FileRowController`, with its own item pool, as
+  `GroupedListController` has) makes the rows; the list model still holds the names (a folder's with '/'), which GUI
+  automation reads, so the GUI tests are unchanged.
+* Sizes as GNOME Files shows them (decimal: "999 bytes", "1.5 kB", "234 MB"); dates in local time as "14:05" today,
+  "Mar 4" this year, "Mar 4, 2025" before (English month names). `FileDialogEntry` gained `size` and `modified`
+  (seconds since 1970, from `last_write_time`). Helpers `fileDialogSizeText()` and `fileDialogDateText()`.
+* The window starts at 760 x 460 (was 680) for the columns; it could already be resized.
+* Tests: `test_filedialog_linux.cpp` +4 (size text, date text, the listing's size and time, the rows painting icons
+  and columns). `newui_tests` 963 GCC, Clang and pre-generated, 857 headless; `dialogs1`'s GUI suite passes (2 of 2).
+  Screenshot under WSLg, with and without a row selected: icons and columns line up, the selection reads.
+* Fedora: `NEWUI_FILE_DIALOG=newui ./dialogs1`, then Open.
+* Left: no hidden-file toggle, no typed-name completion, no column headers or sorting by size or date, no icons
+  for the places.
+
+### The clause being converted, in composed text (2026-12-19): not yet committed
+
+* While an input method converts (Japanese, Chinese), the clause it is working on is underlined thicker (2.5) than
+  the rest of the composed text (1.25), as Windows' input methods draw it. `TextComposition::set()` (shared,
+  `textcomposition.h/.cpp`) takes the clause as two defaulted arguments and splits its underline in three.
+* Linux: text-input-v3's preedit `cursor_end` past `cursor_begin` is the clause (it was read and ignored); the caret
+  stays at `cursor_begin`. Mac: `setMarkedText:selectedRange:`'s range, when it has a length (`rootview_macos.mm`,
+  not compiled here).
+* GNOME 46 never sends one: GNOME Shell passes ibus's caret as both ends (`inputMethod.js`: `const anchor = pos`).
+  KDE with fcitx5 does. So on Fedora GNOME nothing changes; on KDE with fcitx5 and Mozc, a conversion shows it.
+* Test: `WaylandTextInput.TheClauseBeingConvertedIsUnderlinedThicker`. `newui_tests` 959 GCC, Clang and pre-generated,
+  857 headless; the real-ibus rig on headless GNOME: 18 of 18 in both preedit modes; wincheck clean on
+  `textcomposition.cpp`.
+* Mac: please build (`rootview_macos.mm`) and, if you have a Japanese input method there, convert a phrase.
+
+### Grapheme clusters for the caret, on every platform (2026-12-19): committed
 
 * Plan 4.1 item 6. Left and Right, Shift+Left/Right, Backspace, Delete and overwrite typing in text controls step over
   a whole grapheme cluster (UAX 29): an emoji sequence (a family joined with ZWJs, a skin tone, a keycap), a flag, a
@@ -258,7 +291,7 @@ editor of about 27,000 lines) stands in for it.
 * `newui_tests`: 950 pass with GCC and Clang, 849 headless; GUI suites mvc1, popuptool1, command1, dialogs1 (20),
   dragdrop1 pass on WSLg. No shared file outside `src/common`'s Linux-only pair and `dialogs_wayland.cpp` changed.
 * Left: no icons (the library has no bundled icon images yet); no hidden-file toggle; no sizes or dates; no typed-name
-  completion; the window is a fixed 680 x 460 (device pixels).
+  completion; the window is a fixed 680 x 460 (device pixels). (Icons, sizes and dates: done 2026-12-19, see above.)
 
 ### Phase 2b, step 3 (drag and drop) (2026-12-17): committed (c02999d, 2e77bfa)
 
@@ -316,7 +349,8 @@ editor of about 27,000 lines) stands in for it.
   method asks to delete more text than there is before the caret (an assertion in Mutter); not ours.
 * `newui_tests`: 931 pass with GCC and with Clang, 849 headless. GUI suites on WSLg: command1, popuptool1 and dialogs1
   pass; mvc1 failed one test once (which one wasn't recorded) and then passed 114 runs in a row, 48 of them four at a time.
-* Left: a range highlighted inside the composed text (the clause being converted) isn't shown; views that aren't text
+* Left: a range highlighted inside the composed text (the clause being converted) isn't shown (done 2026-12-19, see
+  above); views that aren't text
   controls get no input method; line breaks in committed text are ignored.
 
 ### Phase 2b, step 1 (text engine) (2026-12-17)

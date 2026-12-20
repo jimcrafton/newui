@@ -487,7 +487,10 @@ static std::u16string utf16(NSString* string) {
         [self selectReplacementRange:replacementRange];
     }
     NSString* text = plainString(string);
-    _composition.set(*_owner, utf16(text), selectedRange.location == NSNotFound ? text.length : selectedRange.location);
+    // A selected range with a length is the clause being converted (Japanese, Chinese): underlined thicker.
+    const bool none = selectedRange.location == NSNotFound;
+    _composition.set(*_owner, utf16(text), none ? text.length : selectedRange.location, none ? 0 : selectedRange.location,
+                     none ? 0 : selectedRange.length);
 }
 
 - (void)unmarkText {

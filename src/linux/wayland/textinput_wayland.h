@@ -23,7 +23,7 @@ namespace newui {
         // are bytes of it.
         struct TextInputChange {
             std::string preedit;
-            int cursorBegin = 0, cursorEnd = 0;   // the caret in preedit; -1: hidden
+            int cursorBegin = 0, cursorEnd = 0;   // the caret in preedit, bytes; -1: hidden; end past begin: the clause
             std::string commit;
             std::uint32_t deleteBefore = 0, deleteAfter = 0;
         };

@@ -9,6 +9,8 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
+
 #include "testowner.h"
 
 using namespace newui;
@@ -71,6 +73,36 @@ TEST(WaylandTextInput, ComposedTextIsUnderlinedUntilCommittedAndUndoesInOneStep)
     EXPECT_TRUE(f.control().decorations().empty());
     f.control().undo();
     EXPECT_EQ(f.text(), u"x");
+}
+
+// cursor_end past cursor_begin marks the clause being converted: underlined thicker than the rest of what is composed.
+TEST(WaylandTextInput, TheClauseBeingConvertedIsUnderlinedThicker) {
+    Fixture f;
+    f.commit("x");
+    TextInputChange change;
+    change.preedit = "日本語を";     // the second and third characters are the clause: bytes 3 to 9
+    change.cursorBegin = 3;
+    change.cursorEnd = 9;
+    f.apply(change);
+    EXPECT_EQ(f.text(), u"x日本語を");
+    EXPECT_EQ(f.caret(), 2u);
+    auto marks = f.control().decorations();
+    ASSERT_EQ(marks.size(), 3u);
+    std::sort(marks.begin(), marks.end(), [](const auto& a, const auto& b) { return a.start < b.start; });
+    EXPECT_EQ(marks[0].start, 1u);
+    EXPECT_EQ(marks[0].length, 1u);
+    EXPECT_EQ(marks[1].start, 2u);
+    EXPECT_EQ(marks[1].length, 2u);
+    EXPECT_GT(marks[1].thickness, marks[0].thickness);
+    EXPECT_EQ(marks[2].start, 4u);
+    EXPECT_EQ(marks[2].length, 1u);
+    EXPECT_EQ(marks[2].thickness, marks[0].thickness);
+
+    f.preedit("日本語を", 12);      // no clause any more: one thin underline
+    ASSERT_EQ(f.control().decorations().size(), 1u);
+    EXPECT_EQ(f.control().decorations()[0].length, 4u);
+    f.commit("日本語を");
+    EXPECT_TRUE(f.control().decorations().empty());
 }
 
 TEST(WaylandTextInput, OneChangeCanCommitAndComposeOn) {

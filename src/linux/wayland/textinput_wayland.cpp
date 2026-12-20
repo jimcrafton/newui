@@ -81,7 +81,11 @@ namespace newui {
             }
             if (!change.preedit.empty()) {
                 const std::u16string text = utf8ToUtf16(change.preedit);
-                composition.set(root, text, change.cursorBegin < 0 ? text.size() : utf16Offset(change.preedit, change.cursorBegin));
+                // The caret is at cursor_begin; a cursor_end past it marks the clause being converted (-1: no caret).
+                const bool hidden = change.cursorBegin < 0 || change.cursorEnd < 0;
+                const std::size_t begin = hidden ? text.size() : utf16Offset(change.preedit, change.cursorBegin);
+                const std::size_t end = hidden ? begin : utf16Offset(change.preedit, change.cursorEnd);
+                composition.set(root, text, begin, begin, end > begin ? end - begin : 0);
             }
         }
 

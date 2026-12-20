@@ -13,6 +13,7 @@ namespace newui::detail {
     namespace {
 
         constexpr float kMarkThickness = 1.25f;  // also tells this underline apart from an application's own
+        constexpr float kClauseThickness = 2.5f; // the clause being converted, as Windows' input methods draw it
 
         TextController* controllerOf(SubView* view) {
             if (auto* field = dynamic_cast<TextField*>(view)) {
@@ -55,21 +56,32 @@ namespace newui::detail {
     void TextComposition::underline(TextController& text, bool on) {
         std::vector<text::TextDecoration> decorations = text.decorations();
         decorations.erase(std::remove_if(decorations.begin(), decorations.end(), [](const text::TextDecoration& d) {
-            return d.kind == text::TextDecorationKind::Underline && d.thickness == kMarkThickness;
+            return d.kind == text::TextDecorationKind::Underline && (d.thickness == kMarkThickness || d.thickness == kClauseThickness);
         }), decorations.end());
         if (on && length_ > 0) {
-            text::TextDecoration mark;
-            mark.start = start_;
-            mark.length = length_;
-            mark.kind = text::TextDecorationKind::Underline;
-            mark.color = text.textColor();
-            mark.thickness = kMarkThickness;
-            decorations.push_back(mark);
+            // Thin before and after the clause, thick under it.
+            const std::size_t clauseStart = clauseLength_ > 0 ? std::min(clauseStart_, length_) : length_;
+            const std::size_t clauseEnd = std::min(clauseStart + clauseLength_, length_);
+            auto add = [&](std::size_t from, std::size_t to, float thickness) {
+                if (to > from) {
+                    text::TextDecoration mark;
+                    mark.start = start_ + from;
+                    mark.length = to - from;
+                    mark.kind = text::TextDecorationKind::Underline;
+                    mark.color = text.textColor();
+                    mark.thickness = thickness;
+                    decorations.push_back(mark);
+                }
+            };
+            add(0, clauseStart, kMarkThickness);
+            add(clauseStart, clauseEnd, kClauseThickness);
+            add(clauseEnd, length_, kMarkThickness);
         }
         text.setDecorations(std::move(decorations));
     }
 
-    void TextComposition::set(RootView& root, const std::u16string& text, std::size_t caretAt) {
+    void TextComposition::set(RootView& root, const std::u16string& text, std::size_t caretAt, std::size_t clauseStart,
+                              std::size_t clauseLength) {
         TextController* current = controller(root);
         if (current == nullptr) {
             view_ = nullptr;
@@ -98,6 +110,8 @@ namespace newui::detail {
         // By what the model took: a read-only or full one refuses.
         length_ = current->model().length() + length_ - before;
         current->caret().setPosition(text::TextPosition(start_ + std::min(caretAt, length_)));
+        clauseStart_ = clauseStart;
+        clauseLength_ = clauseLength;
         underline(*current, true);
         if (text.empty()) {
             end(root);
@@ -128,6 +142,8 @@ namespace newui::detail {
         }
         view_ = nullptr;
         length_ = 0;
+        clauseStart_ = 0;
+        clauseLength_ = 0;
     }
 
     Rect caretScreenRect(RootView& root, std::size_t offset) {

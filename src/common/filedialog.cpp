@@ -1,7 +1,10 @@
 #include "filedialog.h"
 
+#include "newui/controllers.h"
 #include "newui/controls.h"
 #include "newui/font.h"
+#include "newui/items.h"
+#include "newui/uicolormanager.h"
 #include "newui/fontmanager.h"
 #include "newui/keyboard_constants.h"
 #include "newui/layout.h"
@@ -12,10 +15,13 @@
 
 #include <algorithm>
 #include <cctype>
+#include <chrono>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <functional>
+#include <iterator>
 #include <memory>
 #include <set>
 #include <system_error>
@@ -26,7 +32,7 @@ namespace newui {
 
         namespace fs = std::filesystem;
 
-        constexpr float kClientWidth = 680.0f;
+        constexpr float kClientWidth = 760.0f;
         constexpr float kClientHeight = 460.0f;
         constexpr float kPadding = 12.0f;
         constexpr float kGap = 8.0f;
@@ -100,6 +106,151 @@ namespace newui {
             case detail::FileDialogKind::Save: return "Save";
             case detail::FileDialogKind::Folder: return "Select Folder";
             default: return "Open";
+            }
+        }
+
+        // When entry was last changed, in seconds since 1970; -1 if that can't be read. (C++17 has no clock_cast: the file
+        // clock's distance from now, added to the system clock's now.)
+        std::int64_t modifiedTime(const fs::directory_entry& entry) {
+            std::error_code ec;
+            const fs::file_time_type written = entry.last_write_time(ec);
+            if (ec) {
+                return -1;
+            }
+            const auto system = std::chrono::system_clock::now() +
+                std::chrono::duration_cast<std::chrono::system_clock::duration>(written - fs::file_time_type::clock::now());
+            return std::chrono::duration_cast<std::chrono::seconds>(system.time_since_epoch()).count();
+        }
+
+        // The file list's rows: an icon, the name, and for a file its size and date in columns on the right.
+        constexpr float kSizeColumn = 84.0f;
+        constexpr float kDateColumn = 112.0f;
+        constexpr float kIconSize = 16.0f;
+        constexpr float kIconGap = 8.0f;
+
+        // A folder: a tab and a body, filled.
+        void paintFolderIcon(BLContext& ctx, double x, double y, double s, BLRgba32 color) {
+            BLPath path;
+            path.add_round_rect(BLRoundRect(x, y + s * 0.12, s * 0.45, s * 0.3, s * 0.08));
+            path.add_round_rect(BLRoundRect(x, y + s * 0.25, s, s * 0.65, s * 0.1));
+            ctx.set_fill_style(color);
+            ctx.fill_path(path);
+        }
+
+        // A page with its top right corner folded, outlined.
+        void paintFileIcon(BLContext& ctx, double x, double y, double s, BLRgba32 color) {
+            const double left = x + s * 0.18 + 0.5, right = x + s * 0.82 - 0.5, top = y + 0.5, bottom = y + s - 0.5;
+            const double fold = s * 0.25;
+            BLPath page;
+            page.move_to(left, top);
+            page.line_to(right - fold, top);
+            page.line_to(right, top + fold);
+            page.line_to(right, bottom);
+            page.line_to(left, bottom);
+            page.close();
+            page.move_to(right - fold, top);
+            page.line_to(right - fold, top + fold);
+            page.line_to(right, top + fold);
+            ctx.set_stroke_style(color);
+            ctx.set_stroke_width(1.0);
+            ctx.set_stroke_join(BL_STROKE_JOIN_ROUND);
+            ctx.stroke_path(page);
+        }
+
+        // text at x (or ending at x, when right), vertically centred in [top, top + height), clipped to [clipLeft, clipRight).
+        void paintRowText(BLContext& ctx, const std::string& text, const Font& font, double x, bool right, double top,
+                          double height, double clipLeft, double clipRight, BLRgba32 color) {
+            BLFont* blFont = font.blFont();
+            if (text.empty() || blFont == nullptr || !blFont->is_valid() || clipRight <= clipLeft) {
+                return;
+            }
+            const BLFontMetrics& metrics = blFont->metrics();
+            const double baseline = top + (height - (metrics.ascent + metrics.descent)) * 0.5 + metrics.ascent;
+            if (right) {
+                x -= font.measureText(text).width;
+            }
+            ctx.save();
+            ctx.clip_to_rect(BLRect(clipLeft, top, clipRight - clipLeft, height));
+            ctx.set_fill_style(color);
+            ctx.fill_utf8_text(BLPoint(std::round(x), std::round(baseline)), *blFont, text.c_str(), text.size());
+            ctx.restore();
+        }
+
+        class FileRowController;
+
+        class FileRowItem : public ListItem {
+        public:
+            void paint(BLContext& ctx, const Rect& rect, std::size_t index, ListController& controller) override;
+        };
+
+        // Makes the list's rows FileRowItems, from the entries the dialog shows (in the list model's order).
+        class FileRowController : public ListController {
+        public:
+            explicit FileRowController(const std::vector<detail::FileDialogEntry>& entries) : entries_(entries) {}
+
+            const detail::FileDialogEntry* entry(std::size_t index) const {
+                return index < entries_.size() ? &entries_[index] : nullptr;
+            }
+
+            ListItem* createItem(std::size_t) override {
+                if (!rows_.empty()) {
+                    ListItem* item = rows_.back().release();
+                    rows_.pop_back();
+                    return item;
+                }
+                return new FileRowItem();
+            }
+
+            void releaseItem(Item* item) override {
+                if (auto* row = dynamic_cast<FileRowItem*>(item)) {
+                    rows_.emplace_back(row);
+                    return;
+                }
+                ListController::releaseItem(item);
+            }
+
+        private:
+            const std::vector<detail::FileDialogEntry>& entries_;
+            std::vector<std::unique_ptr<FileRowItem>> rows_;
+        };
+
+        void FileRowItem::paint(BLContext& ctx, const Rect& rect, std::size_t index, ListController& controller) {
+            Item::paint(ctx, rect);
+            const detail::FileDialogEntry* entry = static_cast<FileRowController&>(controller).entry(index);
+            if (entry == nullptr) {
+                return;
+            }
+            const Rect& box = clientBounds();
+            const BLRgba32 text = UIColorManager::colorFor(isSelected() ? UIColorRole::HighlightText : UIColorRole::ControlText).toBLRgba32();
+            const BLRgba32 muted = isSelected() ? text : UIColorManager::colorFor(UIColorRole::MutedText).toBLRgba32();
+            const Font font = FontManager::uiFont(controller.ownerControlSize());
+            const double left = box.left(), right = box.left() + box.size().width, top = box.top(), height = box.size().height;
+
+            const double icon = std::min<double>(kIconSize, height - 4.0);
+            const double iconTop = std::round(top + (height - icon) * 0.5);
+            ctx.save();
+            if (entry->folder) {
+                const BLRgba32 accent = isSelected() ? text : UIColorManager::colorFor(UIColorRole::HighlightBackground).toBLRgba32();
+                paintFolderIcon(ctx, std::round(left), iconTop, icon, accent);
+            } else {
+                paintFileIcon(ctx, std::round(left), iconTop, icon, isSelected() ? text : UIColorManager::colorFor(UIColorRole::IconColor).toBLRgba32());
+            }
+            ctx.restore();
+
+            // The columns go when the row is too narrow for them and a useful part of the name.
+            const double nameLeft = left + icon + kIconGap;
+            const bool columns = right - nameLeft > kSizeColumn + kDateColumn + 120.0;
+            const double dateRight = right - 4.0;
+            const double sizeRight = dateRight - kDateColumn;
+            const double nameRight = columns ? sizeRight - kSizeColumn : right;
+            paintRowText(ctx, entry->name, font, nameLeft, false, top, height, nameLeft, nameRight - kIconGap, text);
+            if (columns) {
+                if (!entry->folder) {
+                    paintRowText(ctx, detail::fileDialogSizeText(entry->size), font, sizeRight, true, top, height,
+                                 sizeRight - kSizeColumn, sizeRight, muted);
+                }
+                paintRowText(ctx, detail::fileDialogDateText(entry->modified, std::time(nullptr)), font, dateRight, true, top,
+                             height, dateRight - kDateColumn + kIconGap, dateRight, muted);
             }
         }
 
@@ -331,8 +482,9 @@ namespace newui {
             return button;
         }
 
-        // A ListView in the ScrollView that scrolls it.
-        ListView* makeList(SubView* parent, const std::string& name, float width, float weight, StringListModel*& model) {
+        // A ListView (with controller's rows, if given) in the ScrollView that scrolls it.
+        ListView* makeList(SubView* parent, const std::string& name, float width, float weight, StringListModel*& model,
+                           ListController* controller = nullptr) {
             auto* scroll = new ScrollView();
             scroll->setVisible(true);
             scroll->setDesiredSize(Size(width, 0.0f));
@@ -341,6 +493,9 @@ namespace newui {
             auto* list = new ListView();
             list->setName(name);
             list->setVisible(true);
+            if (controller != nullptr) {
+                list->setController(controller);   // before the model, which the controller then owns
+            }
             model = new StringListModel();
             list->setModel(model);
             scroll->addChild(list);
@@ -389,9 +544,11 @@ namespace newui {
                 }
                 std::error_code typeError;
                 if (it->is_directory(typeError)) {   // follows links: a link to a folder is a folder
-                    folders.push_back({ name, true });
+                    folders.push_back({ name, true, 0, modifiedTime(*it) });
                 } else if (!foldersOnly && fileDialogMatches(name, patterns)) {
-                    files.push_back({ name, false });
+                    std::error_code sizeError;
+                    const std::uintmax_t size = it->file_size(sizeError);
+                    files.push_back({ name, false, sizeError ? 0 : size, modifiedTime(*it) });
                 }
             }
             const auto byName = [](const FileDialogEntry& a, const FileDialogEntry& b) {
@@ -432,6 +589,50 @@ namespace newui {
                 return path;
             }
             return path + "." + extension;
+        }
+
+        std::string fileDialogSizeText(std::uintmax_t bytes) {
+            if (bytes < 1000) {
+                return std::to_string(bytes) + (bytes == 1 ? " byte" : " bytes");
+            }
+            static const char* const units[] = { "kB", "MB", "GB", "TB", "PB", "EB" };
+            double value = double(bytes) / 1000.0;
+            std::size_t unit = 0;
+            // Rounded as shown: 999.95 kB is "1.0 MB", not "1000.0 kB".
+            while (unit + 1 < std::size(units) && std::round(value * 10.0) / 10.0 >= 1000.0) {
+                value /= 1000.0;
+                ++unit;
+            }
+            char text[32];
+            if (std::round(value * 10.0) / 10.0 < 100.0) {
+                std::snprintf(text, sizeof text, "%.1f %s", value, units[unit]);
+            } else {
+                std::snprintf(text, sizeof text, "%.0f %s", value, units[unit]);
+            }
+            return text;
+        }
+
+        std::string fileDialogDateText(std::int64_t modified, std::time_t now) {
+            if (modified < 0) {
+                return std::string();
+            }
+            const std::time_t when = std::time_t(modified);
+            std::tm at{};
+            std::tm today{};
+            if (localtime_r(&when, &at) == nullptr || localtime_r(&now, &today) == nullptr) {
+                return std::string();
+            }
+            static const char* const months[] = { "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+                                                  "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" };
+            char text[32];
+            if (at.tm_year == today.tm_year && at.tm_yday == today.tm_yday) {
+                std::snprintf(text, sizeof text, "%02d:%02d", at.tm_hour, at.tm_min);
+            } else if (at.tm_year == today.tm_year) {
+                std::snprintf(text, sizeof text, "%s %d", months[at.tm_mon], at.tm_mday);
+            } else {
+                std::snprintf(text, sizeof text, "%s %d, %d", months[at.tm_mon], at.tm_mday, at.tm_year + 1900);
+            }
+            return text;
         }
 
         Size buildFileDialog(Dialog& dialog, FileDialogKind kind, bool multiple, const FileDialogOptions& options,
@@ -486,7 +687,10 @@ namespace newui {
                     state->places.push_back(place.second);
                 }
             }
-            state->list = makeList(listRow, "fileDialogList", 0.0f, 1.0f, state->listModel);
+            // Its rows draw an icon, and a file's size and date. The model still holds the names (a folder's with a
+            // '/'), which is what GUI automation reads.
+            state->list = makeList(listRow, "fileDialogList", 0.0f, 1.0f, state->listModel,
+                                   new FileRowController(state->entries));
 
             // The name (a file's; for Folder, a folder's), which may also be a path.
             SubView* nameRow = makeRow(rowHeight, 0.0f);

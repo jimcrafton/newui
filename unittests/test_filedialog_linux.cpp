@@ -10,6 +10,8 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <ctime>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -118,6 +120,88 @@ TEST_F(FileDialogFolder, FoldersFirstThenFilesByNameWithoutHiddenOnes) {
     EXPECT_EQ(names(fileDialogEntries(root.string(), "", true, ok)), (std::vector<std::string>{ "sub/", "Zed/" }));
     fileDialogEntries(at("missing"), "", false, ok);
     EXPECT_FALSE(ok);
+}
+
+TEST(LinuxFileDialog, SizesAreShownInDecimalUnitsWithThreeFigures) {
+    EXPECT_EQ(fileDialogSizeText(0), "0 bytes");
+    EXPECT_EQ(fileDialogSizeText(1), "1 byte");
+    EXPECT_EQ(fileDialogSizeText(999), "999 bytes");
+    EXPECT_EQ(fileDialogSizeText(1000), "1.0 kB");
+    EXPECT_EQ(fileDialogSizeText(1536), "1.5 kB");
+    EXPECT_EQ(fileDialogSizeText(99949), "99.9 kB");
+    EXPECT_EQ(fileDialogSizeText(234000), "234 kB");
+    EXPECT_EQ(fileDialogSizeText(999960), "1.0 MB") << "rounded as shown, not 1000 kB";
+    EXPECT_EQ(fileDialogSizeText(12345678), "12.3 MB");
+    EXPECT_EQ(fileDialogSizeText(4700000000ull), "4.7 GB");
+}
+
+TEST(LinuxFileDialog, DatesAreATimeTodayADayThisYearElseWithTheYear) {
+    std::tm noon{};
+    noon.tm_year = 2026 - 1900;
+    noon.tm_mon = 11;
+    noon.tm_mday = 19;
+    noon.tm_hour = 12;
+    noon.tm_isdst = -1;
+    const std::time_t now = std::mktime(&noon);
+    std::tm earlier = noon;
+    earlier.tm_hour = 9;
+    earlier.tm_min = 5;
+    EXPECT_EQ(fileDialogDateText(std::mktime(&earlier), now), "09:05");
+    std::tm march = noon;
+    march.tm_mon = 2;
+    march.tm_mday = 3;
+    EXPECT_EQ(fileDialogDateText(std::mktime(&march), now), "Mar 3");
+    std::tm lastYear = noon;
+    lastYear.tm_year -= 1;
+    EXPECT_EQ(fileDialogDateText(std::mktime(&lastYear), now), "Dec 19, 2025");
+    EXPECT_EQ(fileDialogDateText(-1, now), "");
+}
+
+TEST_F(FileDialogFolder, EntriesHaveTheFileSizeAndWhenItChanged) {
+    std::ofstream(root / "big.bin") << std::string(2500, 'x');
+    bool ok = false;
+    const auto entries = fileDialogEntries(root.string(), "", false, ok);
+    ASSERT_TRUE(ok);
+    const auto big = std::find_if(entries.begin(), entries.end(), [](const auto& e) { return e.name == "big.bin"; });
+    ASSERT_NE(big, entries.end());
+    EXPECT_EQ(big->size, 2500u);
+    EXPECT_EQ(fileDialogSizeText(big->size), "2.5 kB");
+    const std::int64_t now = std::int64_t(std::time(nullptr));
+    EXPECT_NEAR(double(big->modified), double(now), 60.0);
+    for (const auto& entry : entries) {
+        EXPECT_GE(entry.modified, 0) << entry.name;
+    }
+}
+
+TEST_F(FileDialogFolder, TheListPaintsItsRowsWithIconsSizesAndDates) {
+    Dialog dialog;
+    std::vector<std::string> chosen;
+    const Size client = buildFileDialog(dialog, FileDialogKind::Open, false, options(), chosen);
+    auto* list = named<ListView>(dialog, "fileDialogList");
+    ASSERT_NE(list, nullptr);
+    EXPECT_EQ(list->controller().itemCount(), 5u);
+    EXPECT_GT(client.width, 0.0f);
+    list->setBounds(Rect(0.0f, 0.0f, 560.0f, 200.0f));
+    BLImage image(560, 200, BL_FORMAT_PRGB32);
+    BLContext ctx(image);
+    ctx.fill_all(BLRgba32(0xFFFFFFFF));
+    EXPECT_NO_THROW(list->paint(ctx));
+    ctx.end();
+    // Something is drawn at the left (the icons) and in the columns at the right (sizes and dates).
+    BLImageData data;
+    image.get_data(&data);
+    auto inked = [&](int x0, int x1) {
+        int count = 0;
+        for (int y = 0; y < 200; ++y) {
+            const auto* row = static_cast<const std::uint32_t*>(data.pixel_data) + y * (data.stride / 4);
+            for (int x = x0; x < x1; ++x) {
+                count += row[x] != 0xFFFFFFFFu;
+            }
+        }
+        return count;
+    };
+    EXPECT_GT(inked(0, 24), 0);
+    EXPECT_GT(inked(560 - 200, 560 - 20), 0);
 }
 
 TEST_F(FileDialogFolder, BuildsNamedViewsShowingTheFolder) {
