@@ -314,12 +314,7 @@ TEST(ReflectionDefaults, FreshInstanceOfEveryRegisteredClassWritesOnlyItsType) {
         }
         if (!keys.empty()) {
             offenders += c->name() + ": " + keys + "\n";
-            for (const auto& [k, v] : json5::object_view(w.doc)) {
-                std::string key(k);
-                if (key != "type" && key != "meta") {
-                    offenders += "    " + key + " = " + json5::to_string(v) + "\n";
-                }
-            }
+            offenders += json5::to_string(w.doc) + "\n";
         }
         if (const Method* m = c->method("destroy")) {
             m->invoke(raw, {});
