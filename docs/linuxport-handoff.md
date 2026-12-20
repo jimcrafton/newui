@@ -10,7 +10,26 @@ and what's open. Claude doesn't commit; changes stay in the working tree.
 
 ## Status
 
-### The newui file dialog: icons, sizes and dates (2026-12-19): not yet committed
+### Left and Right go the way they point in right-to-left text (2026-12-19): not yet committed
+
+* Shared code (`controls.cpp`, every platform). In a row with right-to-left text in it, Left and Right move the caret to
+  the caret stop nearest on screen in that direction (`visualCaretStop()`), using the layout's own caret positions
+  (`hitTestPosition`, the leading edge: a caret before a right-to-left letter is at its right edge, on all three
+  platforms). Two stops drawn at one place (where runs meet) are told apart by which is logically nearer. Past the row's
+  end on screen the caret goes on to the logically next or previous line, by the way the row reads. Shift extends the
+  selection the same way.
+* A row with no right-to-left text steps in text order as before (cheap check of the row's characters), so nothing
+  changes for left-to-right text. Arrow keys now bring the layout up to date first (`ensureLayoutUpToDate()`, a no-op
+  when nothing changed).
+* Known limit: the caret is drawn only at a stop's leading edge, so where a left-to-right run meets a right-to-left one
+  there is a place no stop is drawn at (between "c" and the first Hebrew letter drawn, in "abc" + Hebrew + "def"), and the
+  caret steps over it. Fixing that needs a caret with an affinity (which edge it is drawn at).
+* Tests (`test_controls.cpp`, all platforms): `TextField.LeftAndRightMoveTheWayTheyPointInRightToLeftText`,
+  `TextControl.LeftAtTheEndOfARightToLeftLineGoesOnToTheNextLine`. `newui_tests` 965 GCC, Clang and pre-generated, 859
+  headless; wincheck clean on `controls.cpp` and `test_controls.cpp`.
+* Windows and Mac: please build and run `newui_tests` (the tests use Hebrew, which Segoe UI and the Mac's fonts have).
+
+### The newui file dialog: icons, sizes and dates (2026-12-19): committed (ec2e41d)
 
 * The file list's rows (`src/common/filedialog.cpp`, Linux only) draw an icon (a folder filled in the accent colour,
   a page outlined), the name, and on the right a file's size and every row's date. The columns give way to the name
@@ -28,7 +47,7 @@ and what's open. Claude doesn't commit; changes stay in the working tree.
 * Left: no hidden-file toggle, no typed-name completion, no column headers or sorting by size or date, no icons
   for the places.
 
-### The clause being converted, in composed text (2026-12-19): not yet committed
+### The clause being converted, in composed text (2026-12-19): committed (ec2e41d)
 
 * While an input method converts (Japanese, Chinese), the clause it is working on is underlined thicker (2.5) than
   the rest of the composed text (1.25), as Windows' input methods draw it. `TextComposition::set()` (shared,
@@ -63,8 +82,8 @@ and what's open. Claude doesn't commit; changes stay in the working tree.
   `test_controls.cpp` and the four C files (as C); GUI suites pass (`dialogs1`'s again timed out once straight after
   the builds, then passed 3 of 3).
 * Windows and Mac: please build (the new CMake object library, Xcode included) and run `newui_tests`.
-* Left: word movement (Ctrl+Left/Right) and double-click word selection use their own rules; Left and Right still move
-  logically, not visually, in right-to-left text.
+* Left: word movement (Ctrl+Left/Right) and double-click word selection use their own rules; Left and Right moved
+  logically in right-to-left text (visual since, see above).
 
 ### The other examples on Linux (2026-12-19): committed (7534b15)
 
@@ -373,7 +392,7 @@ editor of about 27,000 lines) stands in for it.
 * Speed (Debug build, 20,000 lines, 1.3 MB): first layout about 0.7 s (0.43 s with Blend2D's shaping), an edit 8-9 ms, as
   before.
 * Left: arrow keys and Backspace in `controls.cpp` still step by code point (shared code, plan 4.1 item 6; done
-  2026-12-19, see above), and Left and Right move logically in right-to-left text; right-to-left lines aren't right-aligned; a word broken inside keeps its
+  2026-12-19, see above), and Left and Right moved logically in right-to-left text (visual since 2026-12-19); right-to-left lines aren't right-aligned; a word broken inside keeps its
   unbroken shapes; labels and buttons draw with Blend2D directly (`Font`), without fallback or bidi, as on the other
   platforms. CJK was tested only for line breaking: this machine has no CJK font.
 

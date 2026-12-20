@@ -5248,3 +5248,56 @@ TEST(TextField, AnEmojiSequenceIsMovedOverAndDeletedAsOneCharacter) {
     text.handleKeyDown(newui::kmShift, 0, 1, newui::vkRightArrow);
     EXPECT_EQ(text.caret().position().offset(), 2u) << "Shift+Right selects the accented letter whole";
 }
+
+namespace {
+    std::vector<std::size_t> caretStopsPressing(newui::TextController& text, std::uint32_t key, int presses) {
+        std::vector<std::size_t> stops;
+        for (int i = 0; i < presses; ++i) {
+            text.handleKeyDown(newui::kmUndefined, 0, 1, key);
+            stops.push_back(text.caret().position().offset());
+        }
+        return stops;
+    }
+}
+
+TEST(TextField, LeftAndRightMoveTheWayTheyPointInRightToLeftText) {
+    newui::TextField field;
+    field.setBounds(newui::Rect(0, 0, 300, 24));
+    auto& text = field.controller();
+
+    // Drawn "abc", then the Hebrew right to left (gimel bet alef), then "def". The caret before a right-to-left letter
+    // is drawn at its right edge, so offsets 3 and 6 are both drawn at the left of "d", and none is drawn between "c" and
+    // gimel: the caret steps over that place.
+    text.model().setText(u"abc\u05D0\u05D1\u05D2def");
+    text.caret().setPosition(newui::text::TextPosition(0));
+    EXPECT_EQ(caretStopsPressing(text, newui::vkRightArrow, 9), (std::vector<std::size_t>{1, 2, 5, 4, 3, 7, 8, 9, 9}));
+    EXPECT_EQ(caretStopsPressing(text, newui::vkLeftArrow, 9), (std::vector<std::size_t>{8, 7, 6, 4, 5, 2, 1, 0, 0}));
+
+    // All right to left: Left goes on through the text, Right back to its start.
+    text.model().setText(u"\u05D0\u05D1\u05D2");
+    text.caret().setPosition(newui::text::TextPosition(0));
+    EXPECT_EQ(caretStopsPressing(text, newui::vkLeftArrow, 4), (std::vector<std::size_t>{1, 2, 3, 3}));
+    EXPECT_EQ(caretStopsPressing(text, newui::vkRightArrow, 4), (std::vector<std::size_t>{2, 1, 0, 0}));
+
+    // Shift extends the selection the same way.
+    text.caret().setPosition(newui::text::TextPosition(0));
+    text.handleKeyDown(newui::kmShift, 0, 1, newui::vkLeftArrow);
+    text.handleKeyDown(newui::kmShift, 0, 1, newui::vkLeftArrow);
+    ASSERT_FALSE(text.selection().isEmpty());
+    EXPECT_EQ(text.selection().ranges()[0].start(), 0u);
+    EXPECT_EQ(text.selection().ranges()[0].length(), 2u);
+}
+
+TEST(TextControl, LeftAtTheEndOfARightToLeftLineGoesOnToTheNextLine) {
+    newui::TextControl view;
+    view.setBounds(newui::Rect(0, 0, 300, 120));
+    auto& text = view.controller();
+    text.model().setText(u"\u05D0\u05D1\nxy");
+    text.caret().setPosition(newui::text::TextPosition(2));
+    text.handleKeyDown(newui::kmUndefined, 0, 1, newui::vkLeftArrow);
+    EXPECT_EQ(text.caret().position().offset(), 3u);
+    text.handleKeyDown(newui::kmUndefined, 0, 1, newui::vkLeftArrow);
+    EXPECT_EQ(text.caret().position().offset(), 2u) << "xy is left to right: Left at its start goes back a line, as always";
+    text.handleKeyDown(newui::kmUndefined, 0, 1, newui::vkRightArrow);
+    EXPECT_EQ(text.caret().position().offset(), 1u) << "back in the right-to-left line, Right goes the way it points";
+}

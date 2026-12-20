@@ -3581,6 +3581,83 @@ namespace newui {
             return storage.nextCaretStop(offset) - offset;
         }
 
+        // A right-to-left letter (Hebrew, Arabic, Syriac, Thaana, N'Ko, Samaritan, their presentation forms, the
+        // right-to-left scripts above U+FFFF) or a right-to-left mark or embedding.
+        bool isRightToLeftUnit(char16_t c) {
+            return (c >= 0x0590 && c <= 0x08FF) || (c >= 0xFB1D && c <= 0xFDFF) || (c >= 0xFE70 && c <= 0xFEFF) ||
+                   c == 0xD802 || c == 0xD803 || c == 0xD83A || c == 0xD83B ||
+                   c == 0x200F || c == 0x202B || c == 0x202E || c == 0x2067;
+        }
+
+        constexpr std::size_t kLogicalStep = static_cast<std::size_t>(-1);
+
+        // Where Left or Right moves the caret from offset in a row that has right-to-left text in it: to the caret stop
+        // nearest on screen in that direction, so the caret goes the way the arrow points whichever way the text runs.
+        // Two stops at the same place (where runs of each direction meet) are told apart by which is logically nearer.
+        // Past the row's left or right end, the logically next or previous line. kLogicalStep where the row is all
+        // left-to-right, or there is no layout: then the caret steps in text order, as it always has.
+        std::size_t visualCaretStop(const text::TextLayoutEngine& layout, const text::TextStorage& storage,
+                std::size_t offset, bool right) {
+            const text::TextRange row = layout.lineRange(text::TextPosition(offset));
+            if (!row.isValid()) {
+                return kLogicalStep;
+            }
+            const std::size_t rowEnd = std::min(row.start() + row.length(), storage.length());
+            bool mixed = false;
+            for (std::size_t i = row.start(); i < rowEnd && !mixed; ++i) {
+                mixed = isRightToLeftUnit(storage.at(i));
+            }
+            if (!mixed) {
+                return kLogicalStep;
+            }
+
+            const auto xOf = [&](std::size_t at, float* y = nullptr) {
+                Point topLeft;
+                float height = 0.0f;
+                layout.hitTestPosition(text::TextPosition(at), topLeft, height);
+                if (y) { *y = topLeft.y; }
+                return topLeft.x;
+            };
+            float rowY = 0.0f;
+            const float from = xOf(offset, &rowY);
+            constexpr float kSame = 0.01f;
+
+            std::size_t best = kLogicalStep;
+            float bestX = 0.0f;
+            for (std::size_t at = row.start();; at = storage.nextCaretStop(at)) {
+                float y = 0.0f;
+                const float x = xOf(at, &y);
+                // The end of a wrapped row is the start of the next one, drawn there.
+                const bool onRow = std::fabs(y - rowY) < kSame;
+                const bool ahead = right ? x > from + kSame : x < from - kSame;
+                if (onRow && at != offset && ahead) {
+                    const bool nearer = right ? x < bestX - kSame : x > bestX + kSame;
+                    const bool tie = std::fabs(x - bestX) <= kSame;
+                    const auto distance = [&](std::size_t a) { return a > offset ? a - offset : offset - a; };
+                    if (best == kLogicalStep || nearer || (tie && distance(at) < distance(best))) {
+                        best = at;
+                        bestX = x;
+                    }
+                }
+                if (at >= rowEnd) {
+                    break;
+                }
+            }
+            if (best != kLogicalStep) {
+                return best;
+            }
+
+            // At the row's end on screen: on to the next or previous line, in the direction the row reads.
+            const bool rowReadsRightToLeft = xOf(row.start()) > xOf(rowEnd) + kSame;
+            if (right != rowReadsRightToLeft) {
+                if (rowEnd < storage.length() && (storage.at(rowEnd) == u'\n' || storage.at(rowEnd) == u'\r')) {
+                    return storage.nextCaretStop(rowEnd);
+                }
+                return rowEnd > offset ? rowEnd : offset;
+            }
+            return row.start() > 0 ? storage.previousCaretStop(row.start()) : offset;
+        }
+
     }
 
     SyncReturn TextController::handleKeyPress(std::uint32_t keyMask, int keyCharVal, int repeatCount, std::uint32_t VKeyCode) {
@@ -3661,11 +3738,23 @@ namespace newui {
             }
             case vkLeftArrow: {
                 size_t current = caret_.position().isValid() ? caret_.position().offset() : 0;
+                ensureLayoutUpToDate();
+                const size_t visual = visualCaretStop(layoutEngine_, model().storage(), current, false);
+                if (visual != kLogicalStep) {
+                    moveCaret(visual, extend);
+                    return SyncReturn::Handled;
+                }
                 moveCaret(current > 0 ? current - unitsBefore(model().storage(), current) : current, extend);
                 return SyncReturn::Handled;
             }
             case vkRightArrow: {
                 size_t current = caret_.position().isValid() ? caret_.position().offset() : model().length();
+                ensureLayoutUpToDate();
+                const size_t visual = visualCaretStop(layoutEngine_, model().storage(), current, true);
+                if (visual != kLogicalStep) {
+                    moveCaret(visual, extend);
+                    return SyncReturn::Handled;
+                }
                 moveCaret(current < model().length() ? current + unitsAfter(model().storage(), current) : current, extend);
                 return SyncReturn::Handled;
             }
