@@ -59,6 +59,8 @@ struct zxdg_exported_v2;
 struct zwp_text_input_manager_v3;
 struct zwp_tablet_manager_v2;
 struct zwp_tablet_tool_v2;
+struct zwp_pointer_gestures_v1;
+struct zwp_pointer_gesture_pinch_v1;
 struct xdg_activation_v1;
 struct xdg_activation_token_v1;
 
@@ -188,6 +190,7 @@ namespace newui {
             WaylandTextInput* textInput = nullptr;                   // the seat's; null without a manager
             zwp_tablet_manager_v2* tabletManager = nullptr;          // pens (tablet-v2; not on WSLg)
             WaylandTablet* tablet = nullptr;                         // the seat's; null without a manager
+            zwp_pointer_gestures_v1* pointerGestures = nullptr;      // touchpad pinches (not on WSLg)
 
             // The serial of the latest pointer press: moving, resizing and the window menu need a recent one.
             std::uint32_t lastPressSerial = 0;
@@ -235,7 +238,7 @@ namespace newui {
             void forgetWindow(WaylandWindow* window);
 
             // newui's key mask (kmShift, kmCtrl, kmAlt) for the modifiers held now.
-            std::uint32_t keyMask() const { return xkb_.keyMask() | injectedKeys_; }
+            std::uint32_t keyMask() const { return xkb_.keyMask() | injectedKeys_ | gestureKeys_; }
 
             // The registry's and the seat's listeners (connection_wayland.cpp).
             void bindGlobal(std::uint32_t name, const char* interface, std::uint32_t version);
@@ -257,6 +260,15 @@ namespace newui {
 
             // The pointer listener's entry points (connection_wayland.cpp).
             struct PointerEvents;
+            // The pinch gesture's (connection_wayland.cpp).
+            struct PinchEvents;
+            // A touchpad pinch's progress: scale is the fingers' spread against the start (1 at the start). Each change
+            // goes to the window under the pointer as a wheel turn with Ctrl held, as on Windows, which is what newui
+            // programs zoom on: ln(change) / ln(1.15) notches, out (bigger) is up. 1.15 a notch is the sketch demo's zoom
+            // step, so it zooms with the fingers.
+            void pinchBegin();
+            void pinchUpdate(double scale);
+            void pinchEnd();
             // The keyboard's (keyboard_wayland.cpp).
             struct KeyboardEvents;
 
@@ -287,6 +299,10 @@ namespace newui {
             };
             PendingPointer pending_;
             std::uint32_t injectedKeys_ = 0;        // modifiers held by injected keys (kmShift, kmCtrl, kmAlt)
+            std::uint32_t gestureKeys_ = 0;         // kmCtrl while a pinch's wheel turn is delivered
+            zwp_pointer_gesture_pinch_v1* pinch_ = nullptr;   // the pointer's, with pointerGestures
+            double pinchScale_ = 1.0;               // the scale delivered so far in this pinch
+            bool pinching_ = false;
             Point injectedScreen_;                  // where the last injected move went
             std::uint32_t swallowedButtons_ = 0;    // presses that dismissed a popup: their releases go nowhere
             WaylandWindow* pointerFocus_ = nullptr;

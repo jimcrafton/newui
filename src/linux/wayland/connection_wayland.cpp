@@ -5,6 +5,7 @@
 #include "textinput_wayland.h"
 #include "newui/uicolormanager.h"
 #include "newui/runloop.h"
+#include "newui/keyboard_constants.h"
 
 #include "xdg-shell-client-protocol.h"
 #include "viewporter-client-protocol.h"
@@ -18,6 +19,7 @@
 #include "xdg-foreign-unstable-v2-client-protocol.h"
 #include "primary-selection-unstable-v1-client-protocol.h"
 #include "text-input-unstable-v3-client-protocol.h"
+#include "pointer-gestures-unstable-v1-client-protocol.h"
 
 #include <wayland-cursor.h>
 #include <linux/input-event-codes.h>
@@ -282,6 +284,54 @@ namespace newui {
             }
         };
 
+        struct WaylandConnection::PinchEvents {
+            static void begin(void* data, zwp_pointer_gesture_pinch_v1*, std::uint32_t, std::uint32_t, wl_surface*, std::uint32_t) {
+                static_cast<WaylandConnection*>(data)->pinchBegin();
+            }
+            static void update(void* data, zwp_pointer_gesture_pinch_v1*, std::uint32_t, wl_fixed_t, wl_fixed_t, wl_fixed_t scale,
+                               wl_fixed_t) {
+                static_cast<WaylandConnection*>(data)->pinchUpdate(wl_fixed_to_double(scale));
+            }
+            static void end(void* data, zwp_pointer_gesture_pinch_v1*, std::uint32_t, std::uint32_t, std::int32_t) {
+                static_cast<WaylandConnection*>(data)->pinchEnd();
+            }
+            static const zwp_pointer_gesture_pinch_v1_listener* listener() {
+                static const zwp_pointer_gesture_pinch_v1_listener l = [] {
+                    zwp_pointer_gesture_pinch_v1_listener result{};
+                    result.begin = &begin;
+                    result.update = &update;
+                    result.end = &end;
+                    return result;
+                }();
+                return &l;
+            }
+        };
+
+        void WaylandConnection::pinchBegin() {
+            pinching_ = true;
+            pinchScale_ = 1.0;
+        }
+
+        void WaylandConnection::pinchUpdate(double scale) {
+            if (!pinching_ || scale <= 0.0 || pinchScale_ <= 0.0) {
+                return;
+            }
+            const double notches = std::log(scale / pinchScale_) / std::log(1.15);
+            pinchScale_ = scale;
+            WaylandWindow* window = pointerFocus_;
+            if (window == nullptr || notches == 0.0) {
+                return;
+            }
+            gestureKeys_ = kmCtrl;
+            window->pointerScroll(Point(0.0f, float(notches * 120.0)), false);
+            gestureKeys_ = 0;
+        }
+
+        void WaylandConnection::pinchEnd() {
+            pinching_ = false;
+            pinchScale_ = 1.0;
+        }
+
         namespace {
 
             void registryGlobal(void* data, wl_registry*, std::uint32_t name, const char* interface, std::uint32_t version);
@@ -484,6 +534,8 @@ namespace newui {
                 exporter = static_cast<zxdg_exporter_v2*>(bind(&zxdg_exporter_v2_interface, 1));
             } else if (std::strcmp(interface, zwp_tablet_manager_v2_interface.name) == 0) {
                 tabletManager = static_cast<zwp_tablet_manager_v2*>(bind(&zwp_tablet_manager_v2_interface, 1));
+            } else if (std::strcmp(interface, zwp_pointer_gestures_v1_interface.name) == 0) {
+                pointerGestures = static_cast<zwp_pointer_gestures_v1*>(bind(&zwp_pointer_gestures_v1_interface, 1));
             } else if (std::strcmp(interface, xdg_activation_v1_interface.name) == 0) {
                 activation = static_cast<xdg_activation_v1*>(bind(&xdg_activation_v1_interface, 1));
             } else if (std::strcmp(interface, xdg_wm_dialog_v1_interface.name) == 0) {
@@ -509,6 +561,10 @@ namespace newui {
             if (cursorShapeManager != nullptr) {
                 shapeDevice_ = wp_cursor_shape_manager_v1_get_pointer(cursorShapeManager, pointer);
             }
+            if (pointerGestures != nullptr) {
+                pinch_ = zwp_pointer_gestures_v1_get_pinch_gesture(pointerGestures, pointer);
+                zwp_pointer_gesture_pinch_v1_add_listener(pinch_, PinchEvents::listener(), this);
+            }
         }
 
         void WaylandConnection::releasePointer() {
@@ -516,6 +572,11 @@ namespace newui {
             if (shapeDevice_ != nullptr) {
                 wp_cursor_shape_device_v1_destroy(shapeDevice_);
                 shapeDevice_ = nullptr;
+            }
+            if (pinch_ != nullptr) {
+                zwp_pointer_gesture_pinch_v1_destroy(pinch_);
+                pinch_ = nullptr;
+                pinchEnd();
             }
             if (seatVersion >= WL_POINTER_RELEASE_SINCE_VERSION) {
                 wl_pointer_release(pointer);

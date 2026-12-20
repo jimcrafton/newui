@@ -10,9 +10,24 @@ and what's open. Claude doesn't commit; changes stay in the working tree.
 
 ## Status
 
+### Touchpad pinch as Ctrl+wheel (2026-12-19): not yet committed
+
+* Linux only. The connection binds `zwp_pointer_gestures_v1` (pointer-gestures-unstable-v1, vendored from
+  wayland-protocols 1.45, generated code committed) and gets a pinch gesture for the pointer. Each pinch update goes to
+  the window under the pointer as the wheel, ln(change) / ln(1.15) notches (fingers apart is up), with Ctrl held for
+  the turn (`WaylandConnection::keyMask()` adds `gestureKeys_`, so `currentKeyModifiers()` says Ctrl): what Windows
+  does with a precision touchpad's pinch, and what newui programs zoom on. 1.15 a notch is sketch's zoom step, so sketch
+  zooms with the fingers, about the pointer. Swipes and holds are ignored (decided with the user: no gesture API).
+* Without the global (WSLg, older compositors) nothing changes. GNOME and KDE send two-finger pinches to the window
+  (three and four fingers are the desktop's).
+* Test: `newui_gestures_test` (`gestures_wayland_test.cpp`), a real window against the fake compositor, now shared with
+  the pen test in `unittests/fake_compositor_wayland.h` (it offers a pen, or a pointer with gestures). Passes in all
+  three windowed builds; `newui_tablet_test` still passes; `newui_tests` 966, 860 headless.
+* Fedora: in sketch, pinch on the touchpad over the canvas (the Mac Pro needs a Magic Trackpad or other touchpad).
+
 ### Left and Right go the way they point in right-to-left text (2026-12-19): committed (2f868e7)
 
-* Follow-up, not yet committed: `Button.PaintWithAnUnresolvedFontDoesNotThrowAndSkipsDrawingText` failed on Windows.
+* Follow-up, committed (9b94c3f): `Button.PaintWithAnUnresolvedFontDoesNotThrowAndSkipsDrawingText` failed on Windows.
   Its font ("Trebuchet MS Bold" with bold ticked) resolves since `Font::blFont()` falls back to the nearest style
   (a4b2910); it was skipped on Linux (no Trebuchet MS), so this went unseen. It now uses a family that doesn't exist and
   runs everywhere; the fallback has its own test, `Font.ABoldFaceNameWithBoldTickedFallsBackToThatFace` (skips without

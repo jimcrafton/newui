@@ -17,6 +17,7 @@ own copyright and licence text). CMake runs `wayland-scanner` on them at build t
 | `primary-selection-unstable-v1.xml` | `unstable/primary-selection` | the primary selection: text selected anywhere, pasted with a middle click |
 | `text-input-unstable-v3.xml`      | `unstable/text-input`      | input methods (IME): composed text, the caret's place for the candidate window |
 | `xdg-activation-v1.xml`           | `staging/xdg-activation`   | focus for a window shown at launch (the launcher's token) or from a click in another of the app's windows |
+| `pointer-gestures-unstable-v1.xml` | `unstable/pointer-gestures` | touchpad pinches, delivered as Ctrl+wheel (zoom), as Windows does |
 
 To update: copy the newer files from `/usr/share/wayland-protocols` (or the upstream repository) over these, then run
 `./regenerate.sh` and commit `generated/` with them.

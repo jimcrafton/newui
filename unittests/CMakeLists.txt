@@ -65,7 +65,7 @@ if(NOT WIN32)
     endif()
     target_link_libraries(newui_tests PRIVATE newui GTest::gtest_main Threads::Threads)
     include(GoogleTest)
-    # A pen against a fake compositor in the test itself (tablet_wayland_test.cpp): its own program, as it opens a
+    # A pen against a fake compositor in the test itself (tablet_wayland_test.cpp, fake_compositor_wayland.h): its own program, as it opens a
     # window. Needs libwayland-server (libwayland-dev on Ubuntu, wayland-devel on Fedora).
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NEWUI_WAYLAND)
         pkg_check_modules(WAYLAND_SERVER IMPORTED_TARGET wayland-server)
@@ -73,6 +73,10 @@ if(NOT WIN32)
             add_executable(newui_tablet_test tablet_wayland_test.cpp)
             target_link_libraries(newui_tablet_test PRIVATE newui PkgConfig::WAYLAND_SERVER GTest::gtest_main Threads::Threads)
             gtest_discover_tests(newui_tablet_test DISCOVERY_MODE PRE_TEST)
+            # A touchpad pinch, as the wheel with Ctrl held, against the same fake compositor with a pointer.
+            add_executable(newui_gestures_test gestures_wayland_test.cpp)
+            target_link_libraries(newui_gestures_test PRIVATE newui PkgConfig::WAYLAND_SERVER GTest::gtest_main Threads::Threads)
+            gtest_discover_tests(newui_gestures_test DISCOVERY_MODE PRE_TEST)
         endif()
     endif()
     # PRE_TEST: Xcode code-signs after post-build rules, and Apple Silicon kills an unsigned binary, so discovery
