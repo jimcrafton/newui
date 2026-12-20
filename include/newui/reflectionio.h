@@ -1,6 +1,7 @@
 
 #include "newui/newui.h"
 #include "newui/reflection.h"
+#include "newui/componentproxy.h"
 
 #include <json5/json5.hpp>
 #include <json5/json5_builder.hpp>
@@ -168,6 +169,14 @@ namespace newui::reflection {
         void setWriteDefaults(bool value) { writeDefaults_ = value; }
         bool omitDefaults() const override { return !writeDefaults_; }
 
+        // The ComponentProxy being written, at design time.
+        const ComponentProxy* currentProxy() const {
+            if (!designMode_ || context_.objects.empty()) {
+                return nullptr;
+            }
+            return dynamic_cast<const ComponentProxy*>(context_.objects.back());
+        }
+
         void beginObject(const std::string& name, const Class* clazz) override {
             builder.push_object();
 
@@ -198,8 +207,12 @@ namespace newui::reflection {
                 // as an ordinary Frame/RootView-shaped document to anything
                 // (a real running app, in particular) that has no idea
                 // proxies exist.
-                const std::string& typeName =
+                std::string typeName =
                     (designMode_ && !clazz->proxyFor().empty()) ? clazz->proxyFor() : clazz->name();
+                // A ComponentProxy writes the class it stands in for.
+                if (const ComponentProxy* proxy = currentProxy(); proxy != nullptr) {
+                    typeName = proxy->typeName();
+                }
                 builder["type"] = builder.new_string(typeName);
             }
 
@@ -347,6 +360,14 @@ namespace newui::reflection {
 
         void endComponentBody(const Class* clazz, void* instancePtr) override {
             const Component* component = clazz->asComponent(instancePtr);
+            if (const ComponentProxy* proxy = dynamic_cast<const ComponentProxy*>(component); proxy != nullptr && designMode_) {
+                json5::object_view kept(proxy->values());
+                if (kept.is_valid()) {
+                    for (auto [key, node] : kept) {
+                        attach(std::string(key), ComponentProxy::copyValue(builder, node));
+                    }
+                }
+            }
             if (component == nullptr || plan_.empty()) {
                 return;
             }
@@ -810,6 +831,11 @@ namespace newui::reflection {
                     continue;
                 }
                 const Class* clazz = beginObject("");
+                if (clazz == nullptr && designMode_) {
+                    readProxy(owner);
+                    endObject("", clazz);
+                    continue;
+                }
                 void* instancePtr = nullptr;
                 if (clazz != nullptr) {
                     bool onHeap = false;
@@ -825,6 +851,42 @@ namespace newui::reflection {
                 endObject("", clazz);
             }
             endCollection("components");
+        }
+
+        // A "components" entry whose class this program doesn't have, at design time: a ComponentProxy keeps it.
+        void readProxy(Component& owner) {
+            json5::object_view obj(stack.back());
+            if (!obj.is_valid()) {
+                return;
+            }
+            const std::string typeName = stack.back()["type"].get_c_str("");
+            if (typeName.empty()) {
+                return;
+            }
+            ComponentProxy* proxy = new ComponentProxy();
+            proxy->setDesignTime(true);
+            proxy->setTypeName(typeName);
+            json5::document values;
+            json5::builder kept(values);
+            kept.push_object();
+            for (auto [key, node] : obj) {
+                const std::string name(key);
+                if (name == "type" || name == "meta") {
+                    continue;
+                }
+                if (name == "name" && node.is_string()) {
+                    proxy->setName(node.get_c_str(""));
+                    continue;
+                }
+                const json5::value copied = ComponentProxy::copyValue(kept, node);
+                kept[name] = copied;
+            }
+            kept.pop();
+            proxy->setValues(values);
+            owner.addComponent(proxy);
+            if (!proxy->name().empty()) {
+                componentsByName_.emplace(proxy->name(), proxy);
+            }
         }
 
         // Settles the "@name" references once the document is read: owners first, so a property setter that adopts

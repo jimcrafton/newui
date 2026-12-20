@@ -23,6 +23,13 @@ namespace newui {
 		for (SubView* child : childViews_) {
 			child->initialize();
 		}
+		// Then the components it owns (a controller a .newui file made), once the tree they use is ready.
+		const std::vector<Component*> owned = components();
+		for (Component* component : owned) {
+			if (!component->isInitialized()) {
+				component->initialize();
+			}
+		}
 		return true;
 	}
 

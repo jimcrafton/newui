@@ -25,9 +25,12 @@ namespace newui {
 // doesn't own or build either.
 class RootController : public Controller {
 public:
+    // Made by a .newui file's "components" list: the root view that owns it is its view.
+    RootController() = default;
     explicit RootController(RootView* view) : view_(view) {}
 
-    RootView* view() const { return view_; }
+    // The view given to the constructor, else the root view that owns this.
+    RootView* view() const { return view_ != nullptr ? view_ : dynamic_cast<RootView*>(owner()); }
 
     // Before the first internal_init(), auto-binds every field of the most-derived class marked
     // `//@reflect connect=true` (e.g. `ProgressBar* progressBar_;`, private is fine) to the child
@@ -48,12 +51,14 @@ protected:
     // RootController has no view() (constructed with nullptr) or name isn't found.
     template<typename T>
     T* resolve(const std::string& name) {
-        return view_ != nullptr ? static_cast<T*>(view_->findView(name)) : nullptr;
+        RootView* root = view();
+        return root != nullptr ? static_cast<T*>(root->findView(name)) : nullptr;
     }
 
 private:
     void bindViewFields() {
-        if (view_ == nullptr) {
+        RootView* root = view();
+        if (root == nullptr) {
             return;
         }
         const reflection::Class* clazz = reflection::classinfo(std::type_index(typeid(*this)));
@@ -76,8 +81,8 @@ private:
             if (!lookup.empty() && lookup.back() == '_') {
                 lookup.pop_back();
             }
-            Component* found = pointee->isOrDerivesFrom(viewClass) ? static_cast<Component*>(view_->findView(lookup))
-                                                                   : view_->findComponent(lookup);
+            Component* found = pointee->isOrDerivesFrom(viewClass) ? static_cast<Component*>(root->findView(lookup))
+                                                                   : root->findComponent(lookup);
             if (found == nullptr) {
                 continue;
             }

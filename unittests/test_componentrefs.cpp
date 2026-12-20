@@ -3,11 +3,13 @@
 
 #include "newui/newui.h"
 #include "newui/bundle.h"
+#include "newui/componentproxy.h"
 #include "newui/controllers.h"
 #include "newui/controls.h"
 #include "newui/models.h"
 #include "newui/reflection.h"
 #include "newui/reflectionio.h"
+#include "newui/rootcontroller.h"
 #include "newui/rootview.h"
 
 #include "testowner.h"
@@ -271,4 +273,115 @@ TEST(ComponentRefs, WithFrameTitleSetsReplacesAndRemovesTheTitle) {
     EXPECT_NE(removed.find("rootView"), std::string::npos);
 
     EXPECT_EQ(Bundle::frameTitleFromText(Bundle::withFrameTitle("", "Fresh")), "Fresh");
+}
+
+// ---------------------------------------------------------------------
+// A controller is a component of the root view like any other
+// ---------------------------------------------------------------------
+
+// An application's controller, registered by hand as reflectgen would (a default constructor and a connect field).
+// Outside the anonymous namespace: the file names it "LoadedFormController".
+class LoadedFormController : public RootController {
+public:
+    LoadedFormController() = default;
+
+    Button* okButton_ = nullptr;
+    bool initCalled = false;
+    Button* okSeenInInit = nullptr;
+
+protected:
+    bool internal_init() override {
+        initCalled = true;
+        okSeenInInit = okButton_;
+        return Component::internal_init();
+    }
+};
+
+void registerLoadedFormController() {
+    static const bool registered = [] {
+        ClassBuilder<LoadedFormController> builder;
+        builder.clazz()
+            .base<RootController>()
+            .constructor<>()
+            .field("okButton_", Scope::Public, &LoadedFormController::okButton_).connect();
+        ReflectionRegistry::registerClass(builder);
+        return true;
+    }();
+    (void)registered;
+}
+
+namespace {
+
+const char* kFormText = R"({ rootView: { type: "RootView",
+    components: [ { type: "LoadedFormController", name: "formController" } ],
+    childViews: [ { type: "Button", name: "okButton", text: "OK" } ] } })";
+
+}  // namespace
+
+// The loader makes the controller the file names, the root view owns it and is its view.
+TEST(ComponentRefs, AControllerInTheRootsComponentsIsMadeAndOwnedByTheRoot) {
+    registerLoadedFormController();
+    TestOwner owner;
+    RootView& loaded = *read(owner, kFormText);
+    auto* controller = dynamic_cast<LoadedFormController*>(loaded.findComponent("formController"));
+    ASSERT_NE(controller, nullptr);
+    EXPECT_EQ(controller->owner(), &loaded);
+    EXPECT_EQ(controller->view(), &loaded);
+
+    EXPECT_TRUE(controller->initialize());
+    ASSERT_NE(controller->okButton_, nullptr);
+    EXPECT_EQ(controller->okButton_->name(), "okButton");
+    EXPECT_EQ(controller->okSeenInInit, controller->okButton_) << "bound before internal_init()";
+}
+
+// A view initializes the components it owns, after its children.
+TEST(ComponentRefs, AViewInitializesTheComponentsItOwns) {
+    registerLoadedFormController();
+    TestOwner owner;
+    auto* panel = owner.make<SubView>();
+    auto* ok = new Button();
+    ok->setName("okButton");
+    panel->addChild(ok);
+    auto* controller = panel->createOwned<LoadedFormController>();
+    ASSERT_FALSE(controller->isInitialized());
+
+    panel->initialize();
+
+    EXPECT_TRUE(controller->isInitialized());
+    EXPECT_TRUE(controller->initCalled);
+}
+
+// At design time a component whose class this program doesn't have is kept by a ComponentProxy and written back
+// as read; "@name" references to it still resolve.
+TEST(ComponentRefs, AComponentOfAnUnknownClassIsKeptAtDesignTime) {
+    const std::string text = R"({ rootView: { type: "RootView",
+        components: [ { type: "AppOnlyController", name: "appController", title: "T", limits: { low: 1, high: [2, 3] } } ],
+        childViews: [ { type: "Button", name: "okButton" } ] } })";
+    TestOwner owner;
+    RootView& root = *makeRoot(owner);
+    std::string error;
+    ASSERT_TRUE(Bundle::instance().loadRootViewFromText(root, text, true, &error)) << error;
+    auto* proxy = dynamic_cast<ComponentProxy*>(root.findComponent("appController"));
+    ASSERT_NE(proxy, nullptr);
+    EXPECT_EQ(proxy->typeName(), "AppOnlyController");
+    EXPECT_EQ(proxy->owner(), &root);
+
+    const std::string written = Bundle::instance().writeRootViewToText(root, "{}", true, false);
+    EXPECT_EQ(countOf(written, "type: \"AppOnlyController\""), 1u) << written;
+    EXPECT_EQ(countOf(written, "ComponentProxy"), 0u) << written;
+    EXPECT_EQ(countOf(written, "name: \"appController\""), 1u) << written;
+    EXPECT_EQ(countOf(written, "title: \"T\""), 1u) << written;
+    EXPECT_EQ(countOf(written, "high: ["), 1u) << written;
+
+    proxy->setName("renamed");
+    const std::string renamed = Bundle::instance().writeRootViewToText(root, "{}", true, false);
+    EXPECT_EQ(countOf(renamed, "name: \"renamed\""), 1u) << renamed;
+}
+
+// Outside design time an unknown class is still skipped.
+TEST(ComponentRefs, AComponentOfAnUnknownClassIsSkippedAtRunTime) {
+    TestOwner owner;
+    RootView& loaded = *read(owner, R"({ rootView: { type: "RootView",
+        components: [ { type: "AppOnlyController", name: "appController" } ] } })");
+    EXPECT_EQ(loaded.findComponent("appController"), nullptr);
 }

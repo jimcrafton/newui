@@ -147,6 +147,7 @@ add_library(newui STATIC
     "include/newui/items.h" "src/items.cpp"
     "include/newui/controllers.h" "src/controllers.cpp"
     "include/newui/component.h" "src/component.cpp"
+    "include/newui/componentproxy.h"
     "include/newui/groupedlist.h" "src/groupedlist.cpp"
     "include/newui/rootcontroller.h"
     "include/newui/controls.h" "src/controls.cpp"
