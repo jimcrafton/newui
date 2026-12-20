@@ -272,6 +272,7 @@ namespace newui::reflection {
 
         void captureProperty(const Property* p, void* instance, int depth) {
             const std::string& name = p->name();
+            if (name == "gradient") fprintf(stderr, "TMPDEBUG enter gradient depth=%d canCompare=%d addressable=%d collection=%d writable=%d\n", depth, p->canCompareValues(), p->isAddressable(), dynamic_cast<const PropertyCollection*>(p) != nullptr, isWritableType(p->type()));
             if (const auto* pc = dynamic_cast<const PropertyCollection*>(p)) {
                 std::any boxed = p->get(instance);
                 const std::size_t n = pc->count(boxed);
@@ -314,7 +315,7 @@ namespace newui::reflection {
                     void* dbgAddr = boxed.has_value() ? p->boxedValueAddress(boxed) : nullptr;
                     if (name == "gradient") {
                         static int dbgCount = 0;
-                        if (dbgCount++ < 4) fprintf(stderr, "TMPDEBUG capture %s.%s byvalue depth=%d addr=%d\n", clazz_ ? clazz_->name().c_str() : "?", name.c_str(), depth, dbgAddr != nullptr);
+                        if (dbgCount++ < 100) fprintf(stderr, "TMPDEBUG capture %s.%s byvalue depth=%d addr=%d\n", clazz_ ? clazz_->name().c_str() : "?", name.c_str(), depth, dbgAddr != nullptr);
                     }
                     if (void* addr = dbgAddr) {
                         nested_[name] = capture(classinfo(p->type()), addr, depth + 1);
