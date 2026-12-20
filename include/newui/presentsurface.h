@@ -23,7 +23,9 @@ namespace newui {
     enum class PresentBackend {
         Gdi,
         Dxgi,
-        Memory   // Apple for now: a plain in-memory buffer that presents nowhere (TODO(macport): IOSurface-backed CALayer)
+        Memory,  // Apple, and iOS/Linux for now: CPU pixels in an IOSurface handed to the layer (macOS), or a buffer that presents nowhere
+        Metal    // macOS: a CAMetalLayer, like Dxgi. CPU pixels are blitted into the drawable by the GPU, which an app can draw on too
+                 // (metalpresentsurface.h). Falls back to Memory, on its own, where there is no usable Metal device.
     };
 
     // The one place a RootView's "CPU-rendered pixels -> the screen" step
@@ -89,7 +91,7 @@ namespace newui {
         NativeWindowHandle hwnd_ = nullptr;
     };
 
-    // Case-insensitive "gdi" / "dxgi". False (out untouched) for anything else.
+    // Case-insensitive "gdi" / "dxgi" / "memory" / "metal". False (out untouched) for anything else.
     bool parsePresentBackend(const std::string& text, PresentBackend& out);
 
     // What a newly constructed RootView uses: whatever setDefaultPresentBackend()

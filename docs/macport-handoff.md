@@ -870,3 +870,31 @@ Not measured: how much slower, and whether the entitlement really switches the J
 
 Mac: all targets build (`ALL_BUILD`); `newui_tests` 889, `manyrows_tests` 131, `sketch_tests` 253 pass signed with `flags=0x10002(adhoc,runtime)`;
 `codesign -d --entitlements` on `sketch.app` shows `allow-jit` and `get-task-allow`; `sketch` still starts and answers a screenshot.
+
+## Metal present backend (2026-12-19), Windows build pending
+
+`PresentBackend::Metal`, the macOS counterpart of `Dxgi`: `include/newui/metalpresentsurface.h` (`MetalPresentSurface`), `src/macos/metalpresentsurface_macos.mm`.
+Ask for it with `NEWUI_PRESENT=metal`, `setDefaultPresentBackend()` or `RootView::setPresentBackend()`; the default is unchanged (the plain layer surface).
+
+* Blend2D still renders on the CPU. The IOSurface pool is now a base class, `src/macos/iosurfacepresentsurface.h/_macos.mm` (three surfaces, the
+  dirty-rectangle catch-up), shared by `LayerPresentSurface` (layer contents, `presentsurface_macos.mm`) and the Metal surface, which differ only in
+  `show(IOSurfaceRef)`. Each IOSurface is also a `MTLTexture` (`newTextureWithDescriptor:iosurface:plane:`, no copy); `present()` has the GPU blit
+  the newest frame into the `CAMetalLayer`'s next drawable and presents it. A surface is not drawn into again until the command buffer that reads
+  it has completed (`waitUntilUnused`).
+* The `CAMetalLayer` (BGRA8, sRGB, `framebufferOnly = NO`) is a sublayer of the view's layer, autoresizing with it, `drawableSize` = the buffer size;
+  it stays across `resize()` and goes when the surface is destroyed or the view changes.
+* GPU plumbing for apps that draw on the GPU: `setGpuPass(fn)` is called once per frame with a `GpuFrame` (device, command buffer, the drawable's
+  texture with the UI already in it) before the commit, so an app's own Metal rendering goes on top; `presentAgain()` shows the newest frame again
+  (runs the pass, no CPU repaint); `device()`, `commandQueue()`, `metalLayer()`. Reach the surface with the new `RootView::presentSurface()` and
+  `dynamic_cast`.
+* Falls back by itself to the layer-contents path (backend() then says `Memory`, `fallbackReason()` says why): no Metal device, a GPU without unified
+  memory (Intel Macs with a discrete GPU are not supported yet: that would be a Managed texture needing synchronisation), a view with no layer,
+  or a texture that cannot be made.
+* `PresentBackend::Metal` and "metal" in `parsePresentBackend()` are in shared code; Windows treats anything that is not Dxgi as Gdi.
+* Linked: `-framework Metal`. New tests `unittests/test_metalpresentsurface_macos.mm` (9): the drawable is read back from the GPU inside the pass
+  and compared with a model of the frame, for a full frame, 24 scattered small repaints, a pass that clears (draws on top), `presentAgain()`, resize,
+  teardown and the fallback.
+
+Mac: all targets build; `newui_tests` 898, `manyrows_tests` 131, `sketch_tests` 253 pass; `sketch` starts and paints under `NEWUI_PRESENT=metal` with no
+fallback. **Not seen on screen** and not timed: no comparison of the Metal and layer paths for latency or CPU use, nothing on a Retina display, and
+`presentsWithTransaction` is off so live resizing may show stretched frames. **Windows: build all targets and run `newui_tests` (enum value added).**
