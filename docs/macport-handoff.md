@@ -779,8 +779,8 @@ the socket's access without limiting that.
 Screen Recording permission and cannot see other apps' windows through it. Do not "fix" a screenshot problem by adding
 that permission to the terminal.
 
-**6. Not done yet that affects security.** The app is not signed with the hardened runtime (see "Not yet on the Mac"), so
-it is not notarized for distribution; the automation build is for development only. The driver kills the app it started
+**6. Not done yet that affects security.** Every Mac build is now signed with the hardened runtime and the JIT entitlement (see "Hardened
+runtime" at the end), but with an ad hoc identity: nothing is notarized for distribution; the automation build is for development only. The driver kills the app it started
 when it ends normally, but not if it is killed outright, so a stray automation-enabled `manyrows` may be left listening
 (same-user only): `pkill manyrows` and delete leftover `ng_*.sock` files in `$TMPDIR`.
 
@@ -855,3 +855,18 @@ Mac: `newui_tests` 889 pass (882 + 7), `sketch` and `manyrows` build. **Not seen
 compositor shows, and Screen Recording is deliberately not granted (see the security notes). Hand-test a drag, a window resize and a fast
 repaint (animation1) for tearing, a flash on resize, or a wrong color. Untried: a surface still `IsInUse` when every candidate is busy (it draws
 into the longest idle one anyway), a Retina display (scale 2), and a very large window (3 surfaces of width x height x 4 bytes).
+
+## Hardened runtime and the JIT entitlement (2026-12-19), Windows unaffected
+
+Top-level `CMakeLists.txt` (macOS only, not iOS): `ENABLE_HARDENED_RUNTIME=YES` and `CODE_SIGN_ENTITLEMENTS=cmake/macos.entitlements`
+for every target, through `CMAKE_XCODE_ATTRIBUTE_*`. The entitlements file holds `com.apple.security.cs.allow-jit`, which Blend2D's asmjit needs
+(`MAP_JIT`). Debug builds also get `get-task-allow` from Xcode. The identity is still Xcode's default, ad hoc; to sign for distribution pass
+`-DCMAKE_XCODE_ATTRIBUTE_CODE_SIGN_IDENTITY="Developer ID Application: ..."` and `-DCMAKE_XCODE_ATTRIBUTE_DEVELOPMENT_TEAM=...` (this Mac has
+no signing identities, so that path is untried, and so are notarization and Release builds).
+
+Finding: with the hardened runtime and NO entitlement the app does not crash. It paints (a framework screenshot works), because Blend2D falls
+back to its fixed pipelines when the JIT memory cannot be mapped; it is only slower. So a missing entitlement is invisible except as speed.
+Not measured: how much slower, and whether the entitlement really switches the JIT back on (no timing was taken).
+
+Mac: all targets build (`ALL_BUILD`); `newui_tests` 889, `manyrows_tests` 131, `sketch_tests` 253 pass signed with `flags=0x10002(adhoc,runtime)`;
+`codesign -d --entitlements` on `sketch.app` shows `allow-jit` and `get-task-allow`; `sketch` still starts and answers a screenshot.

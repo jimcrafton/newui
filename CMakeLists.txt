@@ -15,6 +15,15 @@ endif()
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
+# macOS: every executable and app is signed with the hardened runtime (what notarization requires), plus cmake/macos.entitlements, which
+# carries the JIT entitlement Blend2D needs under it. The signing identity stays the Xcode default (ad hoc, "-") until a developer
+# identity is chosen: pass -DCMAKE_XCODE_ATTRIBUTE_CODE_SIGN_IDENTITY="Developer ID Application: ..." and -DCMAKE_XCODE_ATTRIBUTE_DEVELOPMENT_TEAM=...
+# to sign for distribution. Debug builds still get get-task-allow from Xcode, so they can be debugged.
+if(APPLE AND NOT CMAKE_SYSTEM_NAME STREQUAL "iOS")
+    set(CMAKE_XCODE_ATTRIBUTE_ENABLE_HARDENED_RUNTIME YES)
+    set(CMAKE_XCODE_ATTRIBUTE_CODE_SIGN_ENTITLEMENTS "${CMAKE_CURRENT_SOURCE_DIR}/cmake/macos.entitlements")
+endif()
+
 # Version header (Major.Minor.Release.Build)
 # ============================================
 # Build advances by 1 every time the project is *built*, not just
