@@ -2,7 +2,6 @@
 #include "newui/utils.h"
 
 #include <algorithm>
-#include <cstdio>
 #include <map>
 #include <memory>
 #include <set>
@@ -140,7 +139,6 @@ namespace newui::reflection {
                     snap->captureProperty(p, instance, depth);
                 } catch (...) {
                     // Left untracked, so the property is simply always written.
-                    if (p->name() == "gradient") fprintf(stderr, "TMPDEBUG capture %s.%s THREW\n", clazz->name().c_str(), p->name().c_str());
                 }
             }
             return snap;
@@ -186,19 +184,13 @@ namespace newui::reflection {
                     if (!p->isAddressable()) {
                         std::any boxed = p->get(instance);
                         void* addr = boxed.has_value() ? p->boxedValueAddress(boxed) : nullptr;
-                        if (name == "gradient") {
-                            static int dbgN = 0;
-                            if (dbgN++ < 4) fprintf(stderr, "TMPDEBUG cmp gradient has=%d addr=%d snapClass=%s\n", boxed.has_value(), addr != nullptr, it->second->clazz_ ? it->second->clazz_->name().c_str() : "?");
-                        }
                         return addr != nullptr && it->second->matches(addr);
                     }
                     void* addr = p->address(instance);
                     return addr != nullptr && p->getClass(instance) == it->second->clazz_ &&
                            it->second->matches(addr);
                 }
-                if (p->name() == "gradient") fprintf(stderr, "TMPDEBUG cmp gradient: no snapshot entry\n");
             } catch (...) {
-                if (p->name() == "gradient") fprintf(stderr, "TMPDEBUG cmp gradient THREW\n");
             }
             return false;
         }
@@ -230,7 +222,6 @@ namespace newui::reflection {
             clazz_->allDelegates(delegates);
             for (const Delegate* d : delegates) {
                 if (!d->describedListeners(instance).empty()) {
-                    fprintf(stderr, "TMPDEBUG %s: delegate %s has listeners\n", clazz_->name().c_str(), d->name().c_str());
                     return false;
                 }
             }
@@ -238,7 +229,6 @@ namespace newui::reflection {
             clazz_->allFields(fields);
             for (const Field* f : fields) {
                 if (f->scope() == Scope::Public && !fieldMatches(f, instance)) {
-                    fprintf(stderr, "TMPDEBUG %s: field %s differs\n", clazz_->name().c_str(), f->name().c_str());
                     return false;
                 }
             }
@@ -246,7 +236,6 @@ namespace newui::reflection {
             clazz_->allProperties(props);
             for (const Property* p : props) {
                 if (!propertyMatches(p, instance)) {
-                    fprintf(stderr, "TMPDEBUG %s: property %s differs\n", clazz_->name().c_str(), p->name().c_str());
                     return false;
                 }
             }
@@ -272,7 +261,6 @@ namespace newui::reflection {
 
         void captureProperty(const Property* p, void* instance, int depth) {
             const std::string& name = p->name();
-            if (name == "gradient") fprintf(stderr, "TMPDEBUG enter gradient depth=%d canCompare=%d addressable=%d collection=%d writable=%d\n", depth, p->canCompareValues(), p->isAddressable(), dynamic_cast<const PropertyCollection*>(p) != nullptr, isWritableType(p->type()));
             if (const auto* pc = dynamic_cast<const PropertyCollection*>(p)) {
                 std::any boxed = p->get(instance);
                 const std::size_t n = pc->count(boxed);
@@ -295,7 +283,6 @@ namespace newui::reflection {
             } else if (!isWritableType(p->type())) {
                 // A type Property::writeValue() has no case for (e.g. a raw BLFont): nothing is
                 // ever written for it, so there is nothing that could differ from the default.
-                if (name == "gradient") fprintf(stderr, "TMPDEBUG capture %s opaque\n", name.c_str());
                 opaque_.insert(name);
             } else if (p->canCompareValues()) {
                 if (std::any v = p->get(instance); v.has_value()) {
@@ -312,12 +299,7 @@ namespace newui::reflection {
                 } else {
                     // By-value getter: inspect the returned copy (alive until this returns).
                     std::any boxed = p->get(instance);
-                    void* dbgAddr = boxed.has_value() ? p->boxedValueAddress(boxed) : nullptr;
-                    if (name == "gradient") {
-                        static int dbgCount = 0;
-                        if (dbgCount++ < 100) fprintf(stderr, "TMPDEBUG capture %s.%s byvalue depth=%d addr=%d\n", clazz_ ? clazz_->name().c_str() : "?", name.c_str(), depth, dbgAddr != nullptr);
-                    }
-                    if (void* addr = dbgAddr) {
+                    if (void* addr = boxed.has_value() ? p->boxedValueAddress(boxed) : nullptr) {
                         nested_[name] = capture(classinfo(p->type()), addr, depth + 1);
                     }
                 }
