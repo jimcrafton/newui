@@ -186,13 +186,19 @@ namespace newui::reflection {
                     if (!p->isAddressable()) {
                         std::any boxed = p->get(instance);
                         void* addr = boxed.has_value() ? p->boxedValueAddress(boxed) : nullptr;
+                        if (name == "gradient") {
+                            static int dbgN = 0;
+                            if (dbgN++ < 4) fprintf(stderr, "TMPDEBUG cmp gradient has=%d addr=%d snapClass=%s\n", boxed.has_value(), addr != nullptr, it->second->clazz_ ? it->second->clazz_->name().c_str() : "?");
+                        }
                         return addr != nullptr && it->second->matches(addr);
                     }
                     void* addr = p->address(instance);
                     return addr != nullptr && p->getClass(instance) == it->second->clazz_ &&
                            it->second->matches(addr);
                 }
+                if (p->name() == "gradient") fprintf(stderr, "TMPDEBUG cmp gradient: no snapshot entry\n");
             } catch (...) {
+                if (p->name() == "gradient") fprintf(stderr, "TMPDEBUG cmp gradient THREW\n");
             }
             return false;
         }
