@@ -276,7 +276,7 @@ if(APPLE)
         "src/popuptool.cpp"
         "src/apple/controls_apple.cpp"
         "src/apple/themedstyles_apple.cpp")
-    target_link_libraries(newui PUBLIC "-framework CoreText" "-framework CoreGraphics" "-framework CoreFoundation")
+    target_link_libraries(newui PUBLIC "-framework CoreText" "-framework CoreGraphics" "-framework CoreFoundation" "-framework IOSurface")
 
     # Windows, views and the application object: AppKit on macOS, inert stand-ins on iOS until there is a UIKit half.
     if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
@@ -453,6 +453,7 @@ if(APPLE AND NOT CMAKE_SYSTEM_NAME STREQUAL "iOS")
 
     # The demos that run on macOS so far.
     add_subdirectory(demos/manyrows)
+    add_subdirectory(demos/sketch)
 endif()
 
 # GoogleTest - Testing Framework

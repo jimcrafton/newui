@@ -1,6 +1,6 @@
 # sketch - vector editor demo (see ../PLAN.md).
 
-add_executable(sketch
+add_executable(sketch MACOSX_BUNDLE
     main.cpp
     canvasview.h canvasview.cpp
     canvastools.cpp
@@ -62,7 +62,20 @@ add_executable(sketch
     tracedialog.h tracedialog.cpp
 )
 
-target_link_libraries(sketch PRIVATE newui zlib_static windowscodecs ole32)
+target_link_libraries(sketch PRIVATE newui zlib_static)
+if(WIN32)
+    target_link_libraries(sketch PRIVATE windowscodecs ole32)
+elseif(APPLE)
+    # imagedata.cpp decodes pictures with ImageIO (the counterpart of Windows Imaging Component).
+    target_link_libraries(sketch PRIVATE "-framework ImageIO")
+    # MACOSX_BUNDLE (ignored elsewhere) makes a real .app bundle.
+    set_target_properties(sketch PROPERTIES
+        MACOSX_BUNDLE_BUNDLE_NAME sketch
+        MACOSX_BUNDLE_GUI_IDENTIFIER org.newui.demos.sketch
+        MACOSX_BUNDLE_BUNDLE_VERSION 1
+        MACOSX_BUNDLE_SHORT_VERSION_STRING 1.0
+        XCODE_ATTRIBUTE_PRODUCT_BUNDLE_IDENTIFIER org.newui.demos.sketch)
+endif()
 
 # GUI automation (see automation.md at the repository root): `sketch.exe --automation <pipe>` lets the Python GUI tests in demos/sketch/tests/gui (driver: tools/guitest) drive the
 # window. Never in a release build: Release, MinSizeRel and RelWithDebInfo neither link the server nor define SKETCH_GUI_AUTOMATION,
@@ -126,6 +139,11 @@ add_executable(sketch_tests
     cursorset.cpp
     newdocumentmodel.cpp
 )
-target_link_libraries(sketch_tests PRIVATE newui zlib_static windowscodecs ole32 GTest::gtest_main)
+target_link_libraries(sketch_tests PRIVATE newui zlib_static GTest::gtest_main)
+if(WIN32)
+    target_link_libraries(sketch_tests PRIVATE windowscodecs ole32)
+elseif(APPLE)
+    target_link_libraries(sketch_tests PRIVATE "-framework ImageIO")
+endif()
 target_include_directories(sketch_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 

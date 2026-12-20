@@ -12,6 +12,11 @@
 #include <wincodec.h>
 #include <wrl/client.h>
 #endif
+#ifdef __APPLE__
+#include <CoreFoundation/CoreFoundation.h>
+#include <CoreGraphics/CoreGraphics.h>
+#include <ImageIO/ImageIO.h>
+#endif
 #include <fstream>
 #include <sstream>
 
@@ -101,6 +106,77 @@ namespace sketch {
     }
 #endif
 
+#ifdef __APPLE__
+    namespace {
+        template <typename T> struct CFReleaser {
+            T ref = nullptr;
+            explicit CFReleaser(T r = nullptr) : ref(r) {}
+            ~CFReleaser() { if (ref != nullptr) { CFRelease(ref); } }
+            CFReleaser(const CFReleaser&) = delete;
+            CFReleaser& operator=(const CFReleaser&) = delete;
+        };
+
+        // Decodes a picture with ImageIO: PNG, JPEG, BMP, GIF, TIFF, HEIC ... and the turn a camera records in a photo (EXIF orientation) is
+        // applied by the thumbnail request, so a phone photo comes out the way up it was taken (the same as the Windows decoder). Blend2D's own
+        // JPEG reader is not used: it stops with a failed assertion on some photos.
+        bool decodeWithImageIO(const std::string& bytes, BLImage& out) {
+            CFReleaser<CFDataRef> data(CFDataCreateWithBytesNoCopy(kCFAllocatorDefault, reinterpret_cast<const UInt8*>(bytes.data()),
+                                                                   static_cast<CFIndex>(bytes.size()), kCFAllocatorNull));
+            if (data.ref == nullptr) {
+                return false;
+            }
+            CFReleaser<CGImageSourceRef> source(CGImageSourceCreateWithData(data.ref, nullptr));
+            if (source.ref == nullptr || CGImageSourceGetCount(source.ref) == 0) {
+                return false;
+            }
+            // The size of the picture as stored; the thumbnail request below needs the largest side to ask for the full size back.
+            long maxSide = 0;
+            if (CFReleaser<CFDictionaryRef> props(CGImageSourceCopyPropertiesAtIndex(source.ref, 0, nullptr)); props.ref != nullptr) {
+                for (CFStringRef key : {kCGImagePropertyPixelWidth, kCGImagePropertyPixelHeight}) {
+                    long value = 0;
+                    if (auto* number = static_cast<CFNumberRef>(CFDictionaryGetValue(props.ref, key));
+                        number != nullptr && CFNumberGetValue(number, kCFNumberLongType, &value)) {
+                        maxSide = std::max(maxSide, value);
+                    }
+                }
+            }
+            if (maxSide <= 0 || maxSide >= 32768) {
+                return false;
+            }
+            CFReleaser<CFNumberRef> sideNumber(CFNumberCreate(kCFAllocatorDefault, kCFNumberLongType, &maxSide));
+            const void* keys[] = {kCGImageSourceCreateThumbnailFromImageAlways, kCGImageSourceCreateThumbnailWithTransform,
+                                  kCGImageSourceThumbnailMaxPixelSize};
+            const void* values[] = {kCFBooleanTrue, kCFBooleanTrue, sideNumber.ref};
+            CFReleaser<CFDictionaryRef> options(CFDictionaryCreate(kCFAllocatorDefault, keys, values, 3, &kCFTypeDictionaryKeyCallBacks,
+                                                                   &kCFTypeDictionaryValueCallBacks));
+            CFReleaser<CGImageRef> image(CGImageSourceCreateThumbnailAtIndex(source.ref, 0, options.ref));
+            if (image.ref == nullptr) {
+                return false;
+            }
+            const std::size_t width = CGImageGetWidth(image.ref);
+            const std::size_t height = CGImageGetHeight(image.ref);
+            if (width == 0 || height == 0 || width >= 32768 || height >= 32768 ||
+                out.create(int(width), int(height), BL_FORMAT_PRGB32) != BL_SUCCESS) {
+                return false;
+            }
+            BLImageData pixels;
+            if (out.get_data(&pixels) != BL_SUCCESS) {
+                return false;
+            }
+            // Premultiplied BGRA in memory (32-bit little-endian, alpha first), the layout of BL_FORMAT_PRGB32; row 0 of the memory is the top.
+            CFReleaser<CGColorSpaceRef> colors(CGColorSpaceCreateWithName(kCGColorSpaceSRGB));
+            CFReleaser<CGContextRef> context(CGBitmapContextCreate(pixels.pixel_data, width, height, 8, static_cast<std::size_t>(pixels.stride),
+                colors.ref, static_cast<CGBitmapInfo>(kCGImageAlphaPremultipliedFirst) | kCGBitmapByteOrder32Little));
+            if (context.ref == nullptr) {
+                return false;
+            }
+            CGContextSetBlendMode(context.ref, kCGBlendModeCopy);   // over transparent black: the picture's own alpha, not blended with garbage
+            CGContextDrawImage(context.ref, CGRectMake(0, 0, double(width), double(height)), image.ref);
+            return true;
+        }
+    }
+#endif
+
     static std::shared_ptr<const ImageData> decodeImageUnguarded(const std::string& bytes, const std::string& name);
     static std::shared_ptr<const ImageData> loadImageFileUnguarded(const std::string& path);
 
@@ -121,6 +197,8 @@ namespace sketch {
         bool decoded = false;
 #ifdef _WIN32
         decoded = decodeWithWic(bytes, data->image);
+#elif defined(__APPLE__)
+        decoded = decodeWithImageIO(bytes, data->image);
 #endif
         if (!decoded) {
             if (imageMimeType(bytes) == "image/jpeg") {

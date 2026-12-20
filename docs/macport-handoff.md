@@ -813,3 +813,45 @@ Fast-forwarded `macport` to `6f1a02d` (the user merged `main`'s ownership / cont
 Mac: all targets build, `newui_tests` 859 pass, 5 skipped (3 runs), `manyrows_tests` 131 pass. iOS not built.
 To check on a Retina display: UI text comes from `getSystemFont(Message)` (13 on Apple) and is not multiplied by the
 backing scale, while the rest of the UI is in device pixels.
+
+## sketch on the Mac (2026-12-19), Windows build pending
+
+`demos/sketch` builds as `sketch.app` (and `sketch_tests`) under `out/macos/demos/sketch/Debug/`.
+
+* `demos/sketch/CMakeLists.txt`: `windowscodecs ole32` only on Windows; `-framework ImageIO` on Apple; `MACOSX_BUNDLE`. The top-level
+  `CMakeLists.txt` adds `demos/sketch` to the Apple block.
+* `imagedata.cpp`: new `decodeWithImageIO()` (Apple), the counterpart of the WIC decoder: PNG/JPEG/BMP/GIF/TIFF/HEIC, EXIF turn applied by the
+  thumbnail request, into premultiplied BGRA. Not exercised by a test here: the photo tests skip without their sample files.
+* `GetKeyState` in `CanvasView::handleMouseWheel` became `currentKeyModifiers()` (`kmCtrl` = Command on the Mac, `kmShift`).
+  The mouse wheel's delta scale (120 per notch) on the Mac is unchecked: zoom and pan by wheel need a hand test.
+* `toHWND(frame.frameHandle())` is now just `frameHandle()` (`sketchcontroller.cpp`); `newui/win32/nativehandles.h` is no longer included.
+* `StylePanel::showEffectMenu()` used `GetCursorPos`; the menu now opens under the "new effect" button (both platforms).
+* `SpecialFolders::temp()` and `createTempFile()` on Apple (`src/apple/specialfolders_apple.cpp`; `$TMPDIR`, `mkstemp`).
+* Framework fix (shared, affects Windows): `ViewStyle::resolvedFont()` falls back to the system UI font (keeping size and style) when the
+  named face does not resolve. `sketch.newui` names "Segoe UI" in a dozen labels, and without this the first paint threw
+  "LabelStyle::paint: font not resolved". `FontManager::getFont()` still returns null for an unknown name (tests rely on it).
+
+Mac: `sketch_tests` 253 pass, 4 skipped (sample files absent); `--check`, `--check-tools`, `--check-newdoc` all OK (395 `ok`, no failures);
+`newui_tests` 882 pass; `manyrows_tests` 131 pass. A framework screenshot of the window looks right (toolbars, rulers, canvas, panels).
+Real input was NOT sent (no drawing, no menus, no GUI tests run). Visible gaps: the Zoom, Spread and Apply drop-downs show no text
+(not compared with Windows). **Windows: build all targets and run `newui_tests`, `sketch_tests`, and `sketch`.**
+
+## IOSurface present (2026-12-19), Windows build pending (Mac-only code, but `CMakeLists.txt` changed)
+
+`src/macos/presentsurface_macos.mm`: `PresentSurface` now draws straight into IOSurface memory and `present()` sets the surface as
+`layer.contents`; no copy per frame. (The old `detail::setLayerImage()` / `createCGImage()` stay for popup windows and cursors.)
+
+* Three BGRA IOSurfaces (sRGB tagged) take turns. The drawing target is never the surface just shown, and prefers one that is not
+  `IOSurfaceIsInUse()`, the longest idle first. The back surface is locked read-write while `image()` (a `BLImage` over its memory, made with
+  `create_from_data`) is drawn into; `present()` resets `image_`, unlocks, shows it, then picks and locks the next one.
+* `RepaintMode::Dirty` stays valid: each surface keeps a `stale` box (union of the dirty rectangles shown since it was last drawn into) and only
+  that box is copied from the newest frame when the surface becomes the target again (`catchUp()`).
+* `layer.opaque` is set per present: YES for `BL_FORMAT_XRGB32` (its X byte is not alpha), NO for `PRGB32`.
+* `-framework IOSurface` added to `newui`'s Apple link line. iOS still uses `src/common/presentsurface_memory.cpp`.
+* New `unittests/test_presentsurface_macos.mm` (7 tests): zeroed resize, release, layer gets an IOSurface with the frame, opaque flag, no window,
+  24 scattered small repaints each compared with a model of the whole frame (checked to fail with `catchUp()` disabled), resize clears.
+
+Mac: `newui_tests` 889 pass (882 + 7), `sketch` and `manyrows` build. **Not seen on screen**: the framework screenshot reads `image()`, not what the
+compositor shows, and Screen Recording is deliberately not granted (see the security notes). Hand-test a drag, a window resize and a fast
+repaint (animation1) for tearing, a flash on resize, or a wrong color. Untried: a surface still `IsInUse` when every candidate is busy (it draws
+into the longest idle one anyway), a Retina display (scale 2), and a very large window (3 surfaces of width x height x 4 bytes).

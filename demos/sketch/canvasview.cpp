@@ -1834,9 +1834,9 @@ namespace sketch {
     // delta follows WM_MOUSEWHEEL (120 per notch, positive = away from the user).
     SyncReturn CanvasView::handleMouseWheel(View& /*sender*/, const Point& pt, float delta) {
         float notches = delta / 120.0f;
-        if ((::GetKeyState(VK_CONTROL) & 0x8000) != 0) {
+        if ((newui::currentKeyModifiers() & newui::kmCtrl) != 0) {
             zoomAt(pt, zoom_ * std::pow(1.15f, notches));
-        } else if ((::GetKeyState(VK_SHIFT) & 0x8000) != 0) {
+        } else if ((newui::currentKeyModifiers() & newui::kmShift) != 0) {
             setPan(panX_ + notches * 40.0f, panY_);
         } else {
             setPan(panX_, panY_ + notches * 40.0f);

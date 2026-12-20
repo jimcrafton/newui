@@ -1,5 +1,4 @@
 #include "stylepanel.h"
-#include "newui/win32/nativehandles.h"
 #include "newui/win32/winheaders.h"
 
 #include "numberscrubber.h"
@@ -1359,10 +1358,13 @@ namespace sketch {
             };
             menu->addChild(item);
         }
-        POINT cursor{0, 0};
-        ::GetCursorPos(&cursor);
+        // Opens under the "new effect" button that was clicked (the same place on every platform).
+        Point at(0.0f, 0.0f);
+        if (auto* button = find<Control>("newEffectButton")) {
+            at = button->localToScreen(Point(0.0f, button->bounds().height()));
+        }
         ContextMenu popup;
-        popup.show(root_.windowHandle(), *menu, cursor.x, cursor.y);
+        popup.show(root_.windowHandle(), *menu, int(at.x), int(at.y));
         menu->free();
     }
 
