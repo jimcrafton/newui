@@ -315,11 +315,43 @@ TEST(ReflectionDefaults, FreshInstanceOfEveryRegisteredClassWritesOnlyItsType) {
         if (!keys.empty()) {
             offenders += c->name() + ": " + keys + "\n";
             offenders += json5::to_string(w.doc) + "\n";
+            if (const Property* rp = c->property("rootView")) {
+                const Class* rc = rp->isAddressable() ? rp->getClass(raw) : nullptr;
+                offenders += "  rootView: addressable=" + std::to_string(rp->isAddressable()) +
+                             " address=" + std::to_string(rp->isAddressable() && rp->address(raw) != nullptr) +
+                             " getClass=" + (rc ? rc->name() : std::string("(null)")) +
+                             " isDefaultValue=" + std::to_string(c->isDefaultValue(rp, raw)) + "\n";
+            }
         }
         if (const Method* m = c->method("destroy")) {
             m->invoke(raw, {});
         }
         c->deleteInstance(raw);
+    }
+    if (!offenders.empty()) {
+        // Diagnostic: what Fill's properties look like to the default snapshot.
+        if (const Class* fc = classinfo(std::string("Fill"))) {
+            void* raw = nullptr;
+            fc->createInstance(&raw);
+            std::vector<const Property*> props;
+            fc->allProperties(props);
+            for (const Property* p : props) {
+                offenders += "  Fill." + p->name() + " type=" + std::string(p->type().name()) +
+                             " addressable=" + std::to_string(p->isAddressable()) +
+                             " comparable=" + std::to_string(p->canCompareValues());
+                try {
+                    const Class* rc = (raw && p->isAddressable()) ? p->getClass(raw) : nullptr;
+                    offenders += " getClass=" + (rc ? rc->name() : std::string("(null)"));
+                    offenders += " address=" + std::to_string(raw && p->isAddressable() && p->address(raw) != nullptr);
+                } catch (...) {
+                    offenders += " THREW";
+                }
+                offenders += "\n";
+            }
+            if (raw) { fc->deleteInstance(raw); }
+        } else {
+            offenders += "  (no class named Fill)\n";
+        }
     }
     EXPECT_TRUE(offenders.empty()) << offenders;
 }
