@@ -10,8 +10,13 @@ and what's open. Claude doesn't commit; changes stay in the working tree.
 
 ## Status
 
-### Left and Right go the way they point in right-to-left text (2026-12-19): not yet committed
+### Left and Right go the way they point in right-to-left text (2026-12-19): committed (2f868e7)
 
+* Follow-up, not yet committed: `Button.PaintWithAnUnresolvedFontDoesNotThrowAndSkipsDrawingText` failed on Windows.
+  Its font ("Trebuchet MS Bold" with bold ticked) resolves since `Font::blFont()` falls back to the nearest style
+  (a4b2910); it was skipped on Linux (no Trebuchet MS), so this went unseen. It now uses a family that doesn't exist and
+  runs everywhere; the fallback has its own test, `Font.ABoldFaceNameWithBoldTickedFallsBackToThatFace` (skips without
+  Trebuchet MS).
 * Shared code (`controls.cpp`, every platform). In a row with right-to-left text in it, Left and Right move the caret to
   the caret stop nearest on screen in that direction (`visualCaretStop()`), using the layout's own caret positions
   (`hitTestPosition`, the leading edge: a caret before a right-to-left letter is at its right edge, on all three
