@@ -16,6 +16,11 @@ namespace newui {
         // The size of window's client area, in the Frame's own units. False if there is no live window to ask.
         bool nativeClientSize(NativeWindowHandle window, Size& out);
 
+        // Moves and sizes a shown top-level window to bounds, read as at creation: the outer window rectangle, in
+        // screen coordinates. Where an application can't place its windows (Wayland) only the size applies, and only
+        // while the window is neither maximized, fullscreen nor tiled.
+        void setNativeFrameBounds(NativeWindowHandle window, const Rect& bounds);
+
     }
 
 }

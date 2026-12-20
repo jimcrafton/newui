@@ -688,6 +688,18 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NEWUI_WAYLAND)
         add_executable(${example} examples/${example}.cpp)
         target_link_libraries(${example} PRIVATE newui)
     endforeach()
+    # Vulkan for GPU content (plan 5.3, 7.18): volk loads libvulkan at run time, so nothing links to it and a machine
+    # without Vulkan still runs (3rdparty/volk, 3rdparty/vulkan-headers). vulkanview1: Vulkan in a SurfaceView (G1).
+    add_library(newui_vulkan STATIC 3rdparty/volk/volk.c)
+    target_include_directories(newui_vulkan SYSTEM PUBLIC
+        "${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/volk" "${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/vulkan-headers/include")
+    target_compile_definitions(newui_vulkan PUBLIC VK_USE_PLATFORM_WAYLAND_KHR)
+    target_link_libraries(newui_vulkan PUBLIC PkgConfig::WAYLAND ${CMAKE_DL_LIBS})
+    set_target_properties(newui_vulkan PROPERTIES POSITION_INDEPENDENT_CODE ON)
+    add_executable(vulkanview1 examples/vulkanview1.cpp)
+    target_link_libraries(vulkanview1 PRIVATE newui newui_vulkan)
+    newui_add_desktop_entry(vulkanview1 ID org.newui.examples.vulkanview1 NAME "newui vulkanview1"
+        ICON "${CMAKE_CURRENT_SOURCE_DIR}/examples/example-icon.svg" COMMENT "A newui example" CATEGORIES "Development")
     # Their .desktop files and icon (`cmake --build . --target dialogs1-desktop-user` for a build run from here).
     foreach(example ${newui_linux_examples})
         newui_add_desktop_entry(${example} ID org.newui.examples.${example} NAME "newui ${example}"

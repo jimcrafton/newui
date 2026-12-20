@@ -92,6 +92,15 @@ namespace newui {
             return true;
         }
 
+        void setNativeFrameBounds(NativeWindowHandle handle, const Rect& bounds) {
+            NSWindow* window = (__bridge NSWindow*)handle;
+            if (window == nil || bounds.size().width <= 0 || bounds.size().height <= 0) {
+                return;
+            }
+            // The outer frame, as Frame::initialize() makes it; windowDidResize: reports the new client size.
+            [window setFrame:screenRectFrom(bounds, scaleOf(window)) display:YES];
+        }
+
     }
 
     bool Frame::initialize() {

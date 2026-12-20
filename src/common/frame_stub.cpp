@@ -10,6 +10,7 @@ namespace newui {
 
         void setNativeTitle(NativeWindowHandle, const std::string&) {}
         bool nativeClientSize(NativeWindowHandle, Size&) { return false; }
+        void setNativeFrameBounds(NativeWindowHandle, const Rect&) {}
 
         // dialogs_platform.h: for every kind of frame, not only dialogs.
         void destroyNativeWindow(NativeWindowHandle) {}

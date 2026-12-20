@@ -10,7 +10,53 @@ and what's open. Claude doesn't commit; changes stay in the working tree.
 
 ## Status
 
-### G1 step 1: SurfaceView, a view with a Wayland subsurface of its own (2026-12-19): not yet committed
+### Frame::setBounds moves and sizes a shown window, on every platform (2026-12-19): not yet committed
+
+* Was: once the window existed, `Frame::setBounds` only updated newui's record and the root view (frame.h even said
+  frames are never moved after creation). The user called it a bug.
+* Now (`src/frame.cpp`): on a shown frame it calls `detail::setNativeFrameBounds` (`src/frame_platform.h`), reading the
+  rect as at creation, the outer window rect in screen coordinates: Windows `SetWindowPos` (no activation, no z-order
+  change); the Mac `setFrame:display:` through `screenRectFrom` (`coordinates.h`); Wayland
+  `WaylandWindow::requestSize()`, the size only (no placing windows there), applied as a configure would (geometry,
+  `sizeChange`, decorations, a frame) while the window floats, ignored while maximized, fullscreen or tiled, kept for
+  the first configure before it. The stub does nothing.
+* A size that comes from the window (`sizeChange()`, from WM_SIZE, windowDidResize:, a configure) goes through
+  setBounds without going back to the window (`sizeFromWindow_`). PopupFrame and ToolFrame place their own windows
+  after setBounds (moveTo, show): `placesOwnWindow()` (virtual, overridden inline in their headers) keeps setBounds a
+  record for them, as before.
+* Unchanged: after a native resize, Windows and the Mac still record the client size in getBounds() (as frame.h says),
+  Wayland the outer geometry.
+* Tests: Windows `FrameWindowRect.SetBoundsOnAShownFrameMovesAndSizesItsWindow` (`test_framewindowrect.cpp`: the
+  HWND's outer rect follows, the root view gets the new client area, a resize from outside isn't undone). Wayland: the
+  last step of `newui_surfaceview_test` sizes the shown frame to 700 x 450 (the geometry sent, the root view's client
+  width). On WSLg's Weston a throwaway copy of vulkanview1 sized its window ten times this way: the SurfaceView and the
+  swapchain followed, no validation or protocol errors. wincheck clean on `frame.cpp`, `frame_win32.cpp`,
+  `popupframe_win32.cpp`, `toolframe_win32.cpp`, `test_framewindowrect.cpp`. The Mac file couldn't be compiled here.
+
+### G1 step 2: Vulkan in a SurfaceView, vulkanview1 (2026-12-19): not yet committed
+
+* Vendored (Linux only): Vulkan-Headers `vulkan-sdk-1.4.370.0` (`3rdparty/vulkan-headers`: the C headers and
+  `vk_video`, not the C++ bindings) and volk of the same tag (`3rdparty/volk`), each with a README (source, sha256,
+  what was taken). CMake target `newui_vulkan` (static, `volk.c`; `VK_USE_PLATFORM_WAYLAND_KHR`; links only
+  libwayland-client and libdl): nothing links to libvulkan, volk loads it at run time. The newui library itself doesn't
+  use Vulkan yet (G2 will).
+* `examples/vulkanview1.cpp`: the Linux `swapchain2`. A label newui draws above a SurfaceView; a VkSurfaceKHR on the
+  view's wl_surface, a device whose queue presents to it (a GPU before a CPU device), a swapchain of `pixelSize()`
+  (B8G8R8A8_UNORM, transfer-dst images; MAILBOX, else IMMEDIATE, else FIFO). Each frame Blend2D draws swapchain2's
+  picture (a ball circling a dark green gradient, a red border on the edges) into a host-visible buffer, copied into
+  the acquired image. Frames every 16 ms from the run loop, and one in `onSurfaceResized` (the new size lands in the
+  window's commit); swapchain made again on resize and on out-of-date; everything let go in `onSurfaceDestroyed`. No
+  Vulkan loader or device: the label says why and the window runs on. The label shows the device, size, present mode
+  and frame rate.
+* Checked on WSLg (llvmpipe, CPU Vulkan): about 60 frames/s at 694x426 in mailbox mode. A throwaway copy resized the
+  view ten times (by growing the label above it), hid and showed it, and quit, under VK_LAYER_KHRONOS_validation: no
+  validation errors (none at teardown either), no Wayland protocol errors.
+* Found on the way: `Frame::setBounds` didn't move or size a shown window on any platform; fixed in the same step
+  (below).
+* Step 3 (Fedora, by hand): live resize by dragging the window edge on GNOME with the GTX 970: the ball stays on its
+  circle and the red border on the view's edges, no gaps, no stretched frames; then scroll clipping.
+
+### G1 step 1: SurfaceView, a view with a Wayland subsurface of its own (2026-12-19): committed (d2b3321)
 
 * G1 in three steps: (1) this view; (2) volk + Vulkan-Headers and an example animating Vulkan content in it (the Linux
   `swapchain2`); (3) live-resize smoothness and scroll clipping checked on Fedora.

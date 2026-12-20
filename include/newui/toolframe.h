@@ -16,6 +16,10 @@ namespace newui {
         ToolFrame();
         ~ToolFrame() override;
 
+        // Its show() places the window.
+        //@reflect ignore=true
+        bool placesOwnWindow() const override { return true; }
+
         // owner is required: it keeps this window above the window that spawned it and closes it with that window.
         bool initialize(NativeWindowHandle owner);
 

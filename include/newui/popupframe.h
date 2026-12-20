@@ -32,6 +32,10 @@ namespace newui {
         PopupFrame();
         ~PopupFrame() override;
 
+        // moveTo() places the window.
+        //@reflect ignore=true
+        bool placesOwnWindow() const override { return true; }
+
         // owner is required, unlike Frame::initialize() (which defaults to
         // Application::instance().dummyWindowHandle()) - a WS_POPUP's
         // owner relationship is what keeps this correctly stacked above/

@@ -32,6 +32,15 @@ namespace detail {
 		return true;
 	}
 
+	void setNativeFrameBounds(NativeWindowHandle window, const Rect& bounds) {
+		HWND hwnd = newui::win32::toHWND(window);
+		if (::IsWindow(hwnd)) {
+			// The outer rect, as CreateWindowExA() is given it; WM_SIZE then reports the new client size.
+			::SetWindowPos(hwnd, nullptr, int(bounds.left()), int(bounds.top()), int(bounds.size().width),
+				int(bounds.size().height), SWP_NOZORDER | SWP_NOACTIVATE);
+		}
+	}
+
 }
 
 Rect Frame::windowRect() const

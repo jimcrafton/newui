@@ -148,6 +148,9 @@ public:
 	//@reflect ignore=true
 	bool resolveBindings();
 
+	// Before the window exists, the outer window rectangle it is made with. Afterwards the same: the window is moved
+	// and sized to it (on Wayland only sized, and only while it is floating). A resize by the user or the system comes
+	// back through here too, with the size the platform reports.
 	void setBounds(const Rect& bounds);
 
 	const Rect& getBounds() const {
@@ -270,6 +273,11 @@ public:
 	void sizeChange(const Size& newSize);
 	void updateViewBounds();
 
+	// True for a frame whose class moves its own window after setBounds() (PopupFrame::moveTo(), ToolFrame): then
+	// setBounds() only keeps the record.
+	//@reflect ignore=true
+	virtual bool placesOwnWindow() const { return false; }
+
 
     private:
 	// Its window is gone while the window procedure (and often one of this frame's own handlers) is still on the stack:
@@ -278,6 +286,8 @@ public:
 
 	// From WM_DESTROY on.
 	bool windowGoing_ = false;
+	// sizeChange() in progress: the bounds come from the window, not for it.
+	bool sizeFromWindow_ = false;
 	RunLoop* freeLoop_ = nullptr;
 
 	// The macOS window delegate (src/macos) and the Wayland toplevel (src/linux/wayland) play the part of WndProc.

@@ -199,6 +199,10 @@ void Frame::setBounds(const Rect& bounds)
 		onPosChanged(*this, bounds.pos());
 	}
 
+	if (frameHandle_ != nullptr && !sizeFromWindow_ && !placesOwnWindow()) {
+		detail::setNativeFrameBounds(frameHandle_, bounds);
+	}
+
 	updateViewBounds();
 }
 
@@ -221,7 +225,15 @@ void Frame::sizeChange(const Size& newSize)
 
 	auto tmp = bounds_;
 	tmp.setSize(newSize);
-	setBounds(tmp);
+	const bool outer = sizeFromWindow_;
+	sizeFromWindow_ = true;
+	try {
+		setBounds(tmp);
+	} catch (...) {
+		sizeFromWindow_ = outer;
+		throw;
+	}
+	sizeFromWindow_ = outer;
 }
 
 bool Frame::frameCreated()

@@ -1229,6 +1229,34 @@ namespace newui {
 
         // Takes on the configure last acknowledged: states, decorations, size; resizes the frame (and through it the view,
         // which repaints), then commits a buffer of the new size straight away.
+        void WaylandWindow::requestSize(const Size& size) {
+            if (popupRole_ || size.width < 1.0f || size.height < 1.0f) {
+                return;
+            }
+            const int width = std::max(int(std::lround(size.width / scale())), minWidth());
+            const int height = std::max(int(std::lround(size.height / scale())), minHeight());
+            if (!configured_) {
+                width_ = width;   // the first configure keeps a size the client picked
+                height_ = height;
+                return;
+            }
+            if (maximized_ || fullscreen_ || tiled_ || (width == width_ && height == height_)) {
+                return;
+            }
+            width_ = width;
+            height_ = height;
+            // As a configure with this size would: the geometry, the frame and its views, decorations, a frame.
+            inConfigure_ = true;
+            decorationsChanged();
+            xdg_surface_set_window_geometry(xdgSurface_, margin(), margin(), width_, height_);
+            if (frame_ != nullptr) {
+                WaylandAccess::sizeChange(*frame_, geometrySize());
+                WaylandAccess::updateViewBounds(*frame_);
+            }
+            inConfigure_ = false;
+            scheduleCommit(true);
+        }
+
         void WaylandWindow::applyConfigure() {
             // A window that belongs to another (a ToolFrame) is only closed, as a Windows tool window and a Mac utility
             // panel are: no minimize or maximize buttons, nor a double-click on the title bar. So is a dialog.

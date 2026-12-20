@@ -45,6 +45,12 @@ namespace newui {
             }
         }
 
+        void setNativeFrameBounds(NativeWindowHandle handle, const Rect& bounds) {
+            if (WaylandWindow* window = windowOf(handle)) {
+                window->requestSize(bounds.size());   // no placing windows on Wayland: the size only
+            }
+        }
+
         bool nativeClientSize(NativeWindowHandle handle, Size& out) {
             WaylandWindow* window = windowOf(handle);
             if (window == nullptr) {

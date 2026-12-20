@@ -98,7 +98,7 @@ namespace {
         // What the client asked of surfaces other than the toplevel's, subsurfaces and viewports, in order, as text
         // ("subsurface 12 parent 5", "position 12 30 40", "sync 12", "desync 12", "unsubsurface 12", "source 12 0 0 70
         // 120" (-1s: unset), "destination 12 70 120", "inputregion 12", "commit 12", "destroy 12"; 12 is the surface's
-        // id). Read with requests().
+        // id), and the toplevel's window geometry size ("geometry 5 700 450"). Read with requests().
         std::vector<std::string> requests() {
             std::lock_guard<std::mutex> lock(logMutex_);
             return log_;
@@ -301,6 +301,8 @@ namespace {
             FakeCompositor& self = of(xdgSurface);
             if (opcode == 0) {
                 wl_resource_destroy(xdgSurface);
+            } else if (opcode == 3 && self.toplevelSurface != nullptr) {   // set_window_geometry, logged for the toplevel
+                self.record("geometry", self.toplevelSurface, " " + std::to_string(args[2].i) + " " + std::to_string(args[3].i));
             } else if (opcode == 1) {   // get_toplevel: configured straight away, 800 x 600, activated
                 wl_resource* toplevel = make(wl_resource_get_client(xdgSurface), &xdg_toplevel_interface,
                                              wl_resource_get_version(xdgSurface), args[0].n, &self, &toplevelRequest);

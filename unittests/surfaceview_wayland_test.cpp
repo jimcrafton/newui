@@ -1,7 +1,8 @@
 // SurfaceView on Wayland (include/newui/linux/surfaceview.h, src/linux/wayland/surfaceview_wayland.cpp), end to end:
 // a real newui window against a fake compositor in this process (fake_compositor_wayland.h), which logs what the
 // client asks of subsurfaces and viewports. The view's surface is made with the window's frame, moved, resized,
-// clipped by a parent, hidden, shown and destroyed, each change synchronized with the window's commit. Its own program
+// clipped by a parent, hidden, shown and destroyed, each change synchronized with the window's commit; then the shown
+// window is sized by Frame::setBounds(). Its own program
 // (the unit tests open no windows): newui_surfaceview_test.
 #include <gtest/gtest.h>
 
@@ -120,9 +121,13 @@ TEST(SurfaceViewWayland, ItsSurfaceFollowsTheViewInStepWithTheWindow) {
         changed([&] { view->setVisible(false); }),
         changed([&] { view->setVisible(true); }),
         changed([&] { clipper->removeChild(view); view->destroy(); delete view; view = nullptr; }),
+        // Frame::setBounds() on the shown window sizes it (Wayland can't place it): 700 x 450, newui's title bar and
+        // borders included.
+        changed([&] { frame.setBounds(newui::Rect(0, 0, 700, 450)); }),
     };
     std::size_t next = 0;
     int waited = 0;
+    float rootWidth = 0.0f;   // the root view's, as the last step was taken
     const auto script = [&]() {
         if (next == 0 && (compositor.toplevelSurface == nullptr || view->nativeSurface() == nullptr)) {
             if (++waited < 100) {
@@ -132,6 +137,7 @@ TEST(SurfaceViewWayland, ItsSurfaceFollowsTheViewInStepWithTheWindow) {
             return true;
         }
         logs.push_back(compositor.requests());
+        rootWidth = root.bounds().width();
         if (next < steps.size()) {
             steps[next]();
             ++next;
@@ -152,10 +158,16 @@ TEST(SurfaceViewWayland, ItsSurfaceFollowsTheViewInStepWithTheWindow) {
     // Made with the window's first frame: a subsurface of the window's surface, taking no input, as big as the view.
     const std::vector<std::string>& all = logs.back();
     ASSERT_FALSE(all.empty());
-    std::istringstream first(all.front());
+    // The view's surface: the one given a subsurface (the window's own entries are its geometry).
     std::string what;
     std::uint32_t id = 0;
-    first >> what >> id;
+    for (const std::string& entry : all) {
+        if (entry.rfind("subsurface ", 0) == 0) {
+            std::istringstream first(entry);
+            first >> what >> id;
+            break;
+        }
+    }
     ASSERT_NE(id, 0u);
     const std::vector<std::string> start = entriesFor(logs[0], id);
     EXPECT_TRUE(contains(start, "inputregion"));
@@ -199,4 +211,11 @@ TEST(SurfaceViewWayland, ItsSurfaceFollowsTheViewInStepWithTheWindow) {
     EXPECT_EQ(events.back(), "destroyed");
     EXPECT_TRUE(handleWhenDestroyed);
     EXPECT_TRUE(contains(entriesFor(logs[6], id), "destroy"));
+
+    // The window took the size it was given: its geometry, and the root view's client area inside it.
+    const std::vector<std::string> window = entriesFor(logs[7], compositor.toplevelSurfaceId());
+    ASSERT_FALSE(window.empty());
+    EXPECT_EQ(window.back(), "geometry 700 450");
+    EXPECT_LT(rootWidth, 700.0f);
+    EXPECT_GT(rootWidth, 650.0f);
 }
