@@ -322,6 +322,24 @@ namespace newui {
 			}
 			break;
 
+			// The side buttons (XBUTTON1 back, XBUTTON2 forward) go to View::onNavigateButton on the press (a quick
+			// second press comes as a double-click: a press as well), never to mouseDown(). Handled, the messages
+			// return TRUE, as they must; the release does nothing (it isn't passed on either, so no WM_APPCOMMAND).
+			case WM_XBUTTONDOWN: case WM_XBUTTONDBLCLK: {
+				Point pt(static_cast<short>(LOWORD(lParam)), static_cast<short>(HIWORD(lParam)));
+				const std::uint32_t button = GET_XBUTTON_WPARAM(wParam) == XBUTTON1 ? mbmBackButton : mbmForwardButton;
+				navigateButton(pt, button, translateKeyMask(GET_KEYSTATE_WPARAM(wParam)));
+				outLRESULT = TRUE;
+				result = true;
+			}
+			break;
+
+			case WM_XBUTTONUP: {
+				outLRESULT = TRUE;
+				result = true;
+			}
+			break;
+
 			case WM_LBUTTONDOWN: case WM_MBUTTONDOWN: case WM_RBUTTONDOWN: {
 				// Signed: a captured drag that leaves the window above or to the left reports negative coordinates.
 				Point pt(static_cast<short>(LOWORD(lParam)), static_cast<short>(HIWORD(lParam)));

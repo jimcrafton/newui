@@ -1708,11 +1708,21 @@ namespace newui {
 
         void WaylandWindow::pointerButton(std::uint32_t button, bool pressed, std::uint32_t serial, std::uint32_t time) {
             WaylandConnection* connection = WaylandConnection::get();
+            RootView* root = view_ != nullptr ? view_->owner : nullptr;
+            // A mouse's back and forward side buttons: View::onNavigateButton on the press, over the client area, never a
+            // mouse down; nothing on the release.
+            if (button == BTN_SIDE || button == BTN_BACK || button == BTN_EXTRA || button == BTN_FORWARD) {
+                if (pressed && root != nullptr && toplevel()->isEnabled() && hover_ == Area::Client) {
+                    WaylandAccess::navigateButton(*root, clientPoint(pointerX_, pointerY_),
+                                                  button == BTN_SIDE || button == BTN_BACK ? mbmBackButton : mbmForwardButton,
+                                                  keys());
+                }
+                return;
+            }
             const std::uint32_t mask = buttonMask(button);
             if (mask == mbmUndefined) {
-                return;   // TODO(linuxport): back/forward buttons
+                return;
             }
-            RootView* root = view_ != nullptr ? view_->owner : nullptr;
 
             if (pressed && !toplevel()->isEnabled()) {
                 return;   // a modal dialog is up (Windows beeps)

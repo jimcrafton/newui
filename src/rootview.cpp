@@ -998,6 +998,30 @@ namespace newui {
 		}
 	}
 
+	void RootView::navigateButton(const Point& pt, std::uint32_t button, std::uint32_t keyMask)
+	{
+		if (onNavigateButton.syncCallFirst(*this, pt, button, keyMask).handled()) {
+			return;
+		}
+		// From the view under the pointer up through its parents, as mouseScroll() does.
+		Point localPt;
+		SubView* target = resolveInteractiveHit(pt, localPt);
+		for (View* cur = target; cur != nullptr; ) {
+			SubView* sv = dynamic_cast<SubView*>(cur);
+			if (sv == nullptr) {
+				break;
+			}
+			if (!sv->isDesignTime() && sv->onNavigateButton.syncCallFirst(*sv, localPt, button, keyMask).handled()) {
+				return;
+			}
+			View* parent = sv->parent();
+			if (parent != nullptr) {
+				localPt = localPt + sv->bounds().pos() - parent->origin();
+			}
+			cur = parent;
+		}
+	}
+
 	void RootView::mouseLeft(const Point& pt, std::uint32_t btnMask, std::uint32_t keyMask)
 	{
 		onMouseLeft(*this, pt, btnMask, keyMask);

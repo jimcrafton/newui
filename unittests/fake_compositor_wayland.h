@@ -98,6 +98,9 @@ namespace {
             wl_resource_post_event(pointer, 0, ++serial, toplevelSurface, wl_fixed_from_double(x), wl_fixed_from_double(y));
         }
         void pointerFrame() { wl_resource_post_event(pointer, 5); }
+        void pointerButton(std::uint32_t which, bool pressed) {
+            wl_resource_post_event(pointer, 3, ++serial, std::uint32_t(0), which, pressed ? 1u : 0u);
+        }
         void pinchBegin() { wl_resource_post_event(pinch, 0, ++serial, std::uint32_t(0), toplevelSurface, std::uint32_t(2)); }
         void pinchUpdate(double scale) {
             wl_resource_post_event(pinch, 1, std::uint32_t(0), wl_fixed_from_double(0), wl_fixed_from_double(0),

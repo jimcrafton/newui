@@ -266,10 +266,27 @@ namespace newui {
 
 - (void)mouseDown:(NSEvent*)event { [self pressed:event button:newui::mbmLeftButton]; }
 - (void)rightMouseDown:(NSEvent*)event { [self pressed:event button:newui::mbmRightButton]; }
-- (void)otherMouseDown:(NSEvent*)event { [self pressed:event button:newui::mbmMiddleButton]; }
+// Buttons 3 and 4 are a mouse's back and forward side buttons: View::onNavigateButton on the press, nothing on the
+// release, never a mouse down. Any other button is the middle one.
+- (void)otherMouseDown:(NSEvent*)event {
+    if (event.buttonNumber == 3 || event.buttonNumber == 4) {
+        if (_owner != nullptr) {
+            MacAccess::navigateButton(*_owner, [self pixelPoint:event],
+                                      event.buttonNumber == 3 ? newui::mbmBackButton : newui::mbmForwardButton,
+                                      keyMaskFrom(event.modifierFlags));
+        }
+        return;
+    }
+    [self pressed:event button:newui::mbmMiddleButton];
+}
 - (void)mouseUp:(NSEvent*)event { [self released:event]; }
 - (void)rightMouseUp:(NSEvent*)event { [self released:event]; }
-- (void)otherMouseUp:(NSEvent*)event { [self released:event]; }
+- (void)otherMouseUp:(NSEvent*)event {
+    if (event.buttonNumber == 3 || event.buttonNumber == 4) {
+        return;
+    }
+    [self released:event];
+}
 - (void)mouseMoved:(NSEvent*)event { [self moved:event]; }
 - (void)mouseDragged:(NSEvent*)event { [self moved:event]; }
 - (void)rightMouseDragged:(NSEvent*)event { [self moved:event]; }

@@ -10,7 +10,26 @@ and what's open. Claude doesn't commit; changes stay in the working tree.
 
 ## Status
 
-### Touchpad pinch as Ctrl+wheel (2026-12-19): not yet committed
+### A mouse's back and forward buttons, on every platform (2026-12-19): not yet committed
+
+* Shared: `mbmBackButton` (8) and `mbmForwardButton` (16) in `mouse_constants.h`, and a new event,
+  `View::onNavigateButton` (sender, point, button, keys), fired on the press. Like the wheel it goes to the RootView's own
+  handler first, then the view under the pointer and up through its parents until one returns Handled
+  (`RootView::navigateButton()`). The side buttons are never `onMouseDown`/`onMouseUp`: the controls take a press of any
+  button as a click (Button, list rows), so they would otherwise be clicked by them.
+* Windows (`rootview_win32.cpp`): `WM_XBUTTONDOWN` and `WM_XBUTTONDBLCLK` (XBUTTON1 back, XBUTTON2 forward);
+  `WM_XBUTTONUP` is taken and does nothing (so no `WM_APPCOMMAND`); all return TRUE.
+* Mac (`rootview_macos.mm`): `otherMouseDown` with buttonNumber 3 (back) or 4 (forward), and their `otherMouseUp` is
+  ignored. Before, these came through as the middle button.
+* Linux (`window_wayland.cpp`): BTN_SIDE/BTN_BACK (back) and BTN_EXTRA/BTN_FORWARD (forward), over the client area,
+  when the window isn't disabled by a modal dialog. Before, they were dropped (a TODO).
+* Tests: `RootViewMouseEvents.SideButtonsBubbleToOnNavigateButtonAndAreNotPresses` (`test_controls.cpp`, every
+  platform); `newui_gestures_test` also presses BTN_SIDE and BTN_EXTRA against the fake compositor. `newui_tests` 967
+  GCC, Clang and pre-generated, 861 headless; wincheck clean on `rootview_win32.cpp`, `rootview.cpp`,
+  `test_controls.cpp`, `test_rootview.cpp`. The Mac file couldn't be compiled here.
+* Nothing in newui uses the event yet (no control has a back/forward of its own); it is for applications.
+
+### Touchpad pinch as Ctrl+wheel (2026-12-19): committed (4e6d970)
 
 * Linux only. The connection binds `zwp_pointer_gestures_v1` (pointer-gestures-unstable-v1, vendored from
   wayland-protocols 1.45, generated code committed) and gets a pinch gesture for the pointer. Each pinch update goes to

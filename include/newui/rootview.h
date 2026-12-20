@@ -488,6 +488,8 @@ namespace newui {
         void mouseWheel(const Point& pt, float mouseDelta, std::uint32_t btnMask, std::uint32_t keyMask);
         // A scroll as View::onScroll describes it; pixelsPerNotch converts a precise amount for wheel-only listeners.
         void mouseScroll(const Point& pt, const Point& amount, bool precise, float pixelsPerNotch);
+        // A side button pressed (button: mbmBackButton or mbmForwardButton), as View::onNavigateButton describes it.
+        void navigateButton(const Point& pt, std::uint32_t button, std::uint32_t keyMask);
         void mouseLeft(const Point& pt, std::uint32_t btnMask, std::uint32_t keyMask);
         void mouseUp(const Point& pt, std::uint32_t btnMask, std::uint32_t keyMask);
         void mouseDblClick(const Point& pt, std::uint32_t btnMask, std::uint32_t keyMask);

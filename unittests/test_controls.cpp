@@ -2,6 +2,9 @@
 #include "newui/win32/winheaders.h"
 #include "newui/items.h"
 #include "newui/keyboard_constants.h"
+#include "newui/mouse_constants.h"
+#include "newui/rootview.h"
+#include "newui/subview.h"
 #include "newui/segmentedcontrol.h"
 #include "newui/popupframe.h"
 #include "testowner.h"
@@ -5248,6 +5251,80 @@ TEST(TextField, AnEmojiSequenceIsMovedOverAndDeletedAsOneCharacter) {
     text.caret().setPosition(newui::text::TextPosition(0));
     text.handleKeyDown(newui::kmShift, 0, 1, newui::vkRightArrow);
     EXPECT_EQ(text.caret().position().offset(), 2u) << "Shift+Right selects the accented letter whole";
+}
+
+namespace {
+    // RootView::navigateButton() is protected: what each platform's window calls.
+    class NavigateRootView : public newui::RootView {
+    public:
+        using newui::RootView::RootView;
+        using newui::RootView::navigateButton;
+    };
+}
+
+// A mouse's back and forward side buttons go to onNavigateButton, from the view under the pointer up to the
+// nearest ancestor that handles them - never to onMouseDown, so a control that takes any press as a click (Button,
+// a list row) isn't clicked by them.
+TEST(RootViewMouseEvents, SideButtonsBubbleToOnNavigateButtonAndAreNotPresses) {
+    auto* root = new NavigateRootView(nullptr, newui::Rect(0, 0, 200, 200), "root");
+
+    auto* container = new newui::SubView();
+    container->setBounds(newui::Rect(20, 20, 100, 100));
+    container->setVisible(true);
+    root->addChild(container);
+
+    auto* leaf = new newui::SubView();
+    leaf->setBounds(newui::Rect(5, 5, 30, 30));  // local to container
+    leaf->setVisible(true);
+    container->addChild(leaf);
+
+    struct Seen {
+        newui::View* sender = nullptr;
+        newui::Point pt;
+        std::uint32_t button = 0;
+        std::uint32_t keys = 0;
+    };
+    std::vector<Seen> seen;
+    int rootSaw = 0;
+    int presses = 0;
+    container->onNavigateButton.add([&](newui::View& sender, const newui::Point& pt, std::uint32_t button, std::uint32_t keys) {
+        seen.push_back(Seen{ &sender, pt, button, keys });
+        return newui::SyncReturn::Handled;
+    });
+    root->onNavigateButton.add([&](newui::View&, const newui::Point&, std::uint32_t, std::uint32_t) {
+        ++rootSaw;
+        return newui::SyncReturn::Ignored;
+    });
+    const auto press = [&](newui::View&, const newui::Point&, std::uint32_t, std::uint32_t) {
+        ++presses;
+        return newui::SyncReturn::Handled;
+    };
+    leaf->onMouseDown.add(press);
+    container->onMouseDown.add(press);
+
+    // root-local (30,30) -> container-local (10,10) -> leaf-local (5,5).
+    root->navigateButton(newui::Point(30, 30), newui::mbmBackButton, newui::kmShift);
+    root->navigateButton(newui::Point(30, 30), newui::mbmForwardButton, 0);
+
+    EXPECT_EQ(rootSaw, 2) << "the root view's own handler sees each first";
+    ASSERT_EQ(seen.size(), 2u);
+    EXPECT_EQ(seen[0].sender, container);
+    EXPECT_FLOAT_EQ(seen[0].pt.x, 10.0f);
+    EXPECT_FLOAT_EQ(seen[0].pt.y, 10.0f);
+    EXPECT_EQ(seen[0].button, std::uint32_t(newui::mbmBackButton));
+    EXPECT_EQ(seen[0].keys, std::uint32_t(newui::kmShift));
+    EXPECT_EQ(seen[1].button, std::uint32_t(newui::mbmForwardButton));
+    EXPECT_EQ(presses, 0);
+
+    // Handled by the root view itself: no further.
+    root->onNavigateButton.add([&](newui::View&, const newui::Point&, std::uint32_t, std::uint32_t) {
+        return newui::SyncReturn::Handled;
+    });
+    root->navigateButton(newui::Point(30, 30), newui::mbmBackButton, 0);
+    EXPECT_EQ(seen.size(), 2u);
+
+    root->destroy();
+    delete root;
 }
 
 namespace {

@@ -593,6 +593,10 @@ namespace newui {
         // onMouseWheel still gets the vertical part, converted to wheel units; handle this one to scroll sideways or to
         // follow a trackpad pixel for pixel. Returning Ignored passes on to onMouseWheel, then to the parent.
         ScrollDelegate onScroll;
+        // A mouse's back or forward side button pressed: (sender, pointer, mbmBackButton or mbmForwardButton, keys).
+        // Like the wheel it goes to the view under the pointer, then to its parent, and on up until one returns
+        // Handled; the RootView's own fires first. Never part of onMouseDown/onMouseUp.
+        MouseEventDelegate onNavigateButton;
         MouseEventDelegate onMouseEntered;
         MouseEventDelegate onMouseLeft;
         MouseEventDelegate onMouseDblClick;
