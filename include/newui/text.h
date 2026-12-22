@@ -349,6 +349,8 @@ namespace newui::text {
         // mismatched count gets a partial paint rather than an out-of-
         // bounds access.
         void draw(BLContext& ctx, const std::vector<Rect>& rects) const;
+        // The same in `fill` (not color()).
+        void draw(BLContext& ctx, const std::vector<Rect>& rects, const Color& fill) const;
 
     private:
         std::vector<TextRange> ranges_;

@@ -158,6 +158,11 @@ namespace newui {
 		}
 		break;
 
+		case VK_OEM_2: {   // the / key of a US layout: Ctrl+/ comments a line
+			result = vkForwardSlash;
+		}
+		break;
+
 		case VK_OEM_6: {
 			result = vkCloseBracket;
 		}

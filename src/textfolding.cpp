@@ -169,7 +169,10 @@ namespace newui {
         const text::TextLayoutEngine& engine = layoutEngine();
         const GutterColumns columns = gutterColumns();
         const float descent = resolvedFont().measureText("0").descent;
-        const BLRgba32 color = UIColorManager::colorFor(UIColorRole::DisabledText).toBLRgba32();
+        const auto* edit = dynamic_cast<const ThemedEditStyle*>(&control().style());
+        const bool coded = edit != nullptr && !edit->codeBackground().isNull();
+        const BLRgba32 color = edit != nullptr && !edit->lineNumberColor().isNull()
+            ? edit->lineNumberColor().toBLRgba32() : UIColorManager::colorFor(UIColorRole::DisabledText).toBLRgba32();
 
         ctx.save();
         const double width = gutterWidth();
@@ -178,8 +181,9 @@ namespace newui {
         // Set apart from the text: a shade of its background toward the text color (so it works
         // in light and dark themes alike), and a recessed (etched) edge - a shadow line, then a
         // highlight.
-        const Color background = UIColorManager::colorFor(UIColorRole::ControlBackground);
-        const Color ink = UIColorManager::colorFor(UIColorRole::ControlText);
+        // A code background (ThemedEditStyle::codeBackground) and its text color stand in for the roles.
+        const Color background = coded ? edit->codeBackground() : UIColorManager::colorFor(UIColorRole::ControlBackground);
+        const Color ink = coded && !textColor().isNull() ? textColor() : UIColorManager::colorFor(UIColorRole::ControlText);
         auto toward = [&](float amount) {
             return Color(background.r + (ink.r - background.r) * amount, background.g + (ink.g - background.g) * amount,
                 background.b + (ink.b - background.b) * amount, 1.0f).toBLRgba32();

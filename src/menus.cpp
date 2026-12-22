@@ -377,6 +377,10 @@ bool ContextMenu::show(HWND owner, MenuItem& parentItem, int screenX, int screen
     enableDarkModeForWindow(owner);
 
     ::SetForegroundWindow(owner);
+    if (firstHighlighted_) {
+        // The menu's own loop reads it first: Down highlights the first item.
+        ::PostMessage(owner, WM_KEYDOWN, VK_DOWN, 0);
+    }
     UINT id = UINT(::TrackPopupMenuEx(hmenu_, TPM_RETURNCMD | TPM_LEFTALIGN | TPM_TOPALIGN,
         screenX, screenY, owner, nullptr));
     // Documented MSDN workaround: without this, the popup can reappear on

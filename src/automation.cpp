@@ -9,6 +9,7 @@
 #include "newui/runloop.h"
 #include "newui/segmentedcontrol.h"
 #include "newui/subview.h"
+#include "newui/textfolding.h"
 #include "newui/uiinputmanager.h"
 #include "newui/utils.h"
 
@@ -609,6 +610,27 @@ std::string textPointReply(const Request& request) {
                                 ",\"h\":" + number(screen.height()));
 }
 
+// A TextControl's styled ranges (every layer: start, length, style name) and, for a TextFoldingControl, its folds.
+std::string textStylesReply(const Request& request) {
+    auto* edit = dynamic_cast<TextControl*>(findNamed(request.text("name")));
+    if (edit == nullptr) {
+        return failure(request, "'" + request.text("name") + "' is not a TextControl");
+    }
+    std::string ranges;
+    for (const text::TextStyleRange& range : edit->styledRanges()) {
+        ranges += (ranges.empty() ? "" : ",") + std::string("{\"start\":") + std::to_string(range.start) +
+                  ",\"length\":" + std::to_string(range.length) + ",\"style\":" + quote(range.style) + "}";
+    }
+    std::string folds;
+    if (auto* folding = dynamic_cast<TextFoldingControl*>(edit)) {
+        for (const text::TextFold& fold : folding->folds()) {
+            folds += (folds.empty() ? "" : ",") + std::string("{\"start\":") + std::to_string(fold.start) +
+                     ",\"length\":" + std::to_string(fold.length) + ",\"collapsed\":" + (fold.collapsed ? "true" : "false") + "}";
+        }
+    }
+    return reply(request, true, "\"ranges\":[" + ranges + "],\"folds\":[" + folds + "]");
+}
+
 // One segment of a SegmentedControl: the control's count/selected plus the segment's label and screen rect.
 std::string segmentReply(const Request& request) {
     View* view = findNamed(request.text("name"));
@@ -762,6 +784,9 @@ std::string Automation::handle(const std::string& requestJson) {
     }
     if (cmd == "textPoint") {
         return textPointReply(request);
+    }
+    if (cmd == "textStyles") {
+        return textStylesReply(request);
     }
     if (cmd == "describe") {
         return describeReply(request);

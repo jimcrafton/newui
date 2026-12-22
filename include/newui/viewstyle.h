@@ -1389,6 +1389,21 @@ namespace newui {
     public:
         ThemedEditStyle() : ThemedViewStyle(L"EDIT") {}
 
+        // A code editor's own colors. Each is off (Color::null()) by default: the native edit chrome, the theme's
+        // selection highlight, the faint current-line tint and the muted line numbers.
+        // codeBackground fills the whole control in place of the native chrome.
+        const Color& codeBackground() const { return codeBackground_; }
+        void setCodeBackground(const Color& color) { codeBackground_ = color; }
+        const Color& selectionColor() const { return selectionColor_; }
+        void setSelectionColor(const Color& color) { selectionColor_ = color; }
+        const Color& currentLineColor() const { return currentLineColor_; }
+        void setCurrentLineColor(const Color& color) { currentLineColor_ = color; }
+        // The gutter's numbers (TextFoldingControl); its background follows codeBackground.
+        const Color& lineNumberColor() const { return lineNumberColor_; }
+        void setLineNumberColor(const Color& color) { lineNumberColor_ = color; }
+
+        void paint(BLContext& ctx, const Size& size, bool highlighted, Rect& clientBounds) const override;
+
         bool focused = false;
         bool readOnly = false;
         bool enabled = true;
@@ -1412,6 +1427,8 @@ namespace newui {
 
     protected:
         int partId() const override { return EP_EDITTEXT; }
+        // Fills with codeBackground() when it is set; false (nothing drawn) otherwise.
+        bool paintCodeBackground(BLContext& ctx, const Size& size, Rect& clientBounds) const;
 
         int stateId(bool highlighted) const override {
             if (!enabled) return ETS_DISABLED;
@@ -1420,6 +1437,12 @@ namespace newui {
             if (highlighted) return ETS_HOT;
             return ETS_NORMAL;
         }
+
+    private:
+        Color codeBackground_ = Color::null();
+        Color selectionColor_ = Color::null();
+        Color currentLineColor_ = Color::null();
+        Color lineNumberColor_ = Color::null();
     };
 
     // Fluent-style text field chrome - custom-drawn instead of

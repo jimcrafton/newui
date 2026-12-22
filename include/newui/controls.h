@@ -2198,6 +2198,9 @@ namespace newui {
         // inserts a newline into model() - that's TextControl's own
         // behavior for the same key.
         ReturnPressedDelegate onReturnPressed;
+        // Every key press, before the field handles it (keyMask, char, repeat count, virtual key): a listener that
+        // returns Handled takes the key. For a list shown under the field (completions) that Up/Down move through.
+        Delegate<TextField, std::uint32_t, int, int, std::uint32_t> onKeyPreview;
 
         // A hint drawn ghosted (the theme's disabled-text color) while the field is empty - "Search",
         // say. Gone as soon as there's text; back if it's cleared. Never part of text().
@@ -2449,7 +2452,11 @@ namespace newui {
             if (swallow != 0 && keyCharVal == swallow) {
                 return SyncReturn::Handled;
             }
-            return controller_->handleKeyPress(keyMask, keyCharVal, repeatCount, VKeyCode);
+            const SyncReturn typed = controller_->handleKeyPress(keyMask, keyCharVal, repeatCount, VKeyCode);
+            if (typed.handled()) {
+                onCharTyped.syncCall(*this, static_cast<wchar_t>(keyCharVal));
+            }
+            return typed;
         }
         SyncReturn handleKeyDown(View& sender, std::uint32_t keyMask, int keyCharVal, int repeatCount, std::uint32_t VKeyCode) {
             swallowChar_ = 0;
@@ -2477,6 +2484,10 @@ namespace newui {
         // inserted (a chat box sending on Enter, a dialog accepting on Ctrl+Enter).
         typedef Delegate<TextControl, std::uint32_t> ReturnPressedDelegate;
         ReturnPressedDelegate onReturnPressed;
+
+        // A character was typed into the text (after the edit, the caret past it): an editor reindenting a typed }.
+        typedef Delegate<TextControl, wchar_t> CharTypedDelegate;
+        CharTypedDelegate onCharTyped;
 
     private:
         // Answers this control's own onQueryContentSize (view.h) - see

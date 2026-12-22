@@ -1664,7 +1664,28 @@ namespace newui {
 		return full.deflate(6.0f, 4.0f, 6.0f, 6.0f);
 	}
 
+	bool ThemedEditStyle::paintCodeBackground(BLContext& ctx, const Size& size, Rect& clientBounds) const {
+		if (codeBackground_.isNull()) {
+			return false;
+		}
+		clientBounds = computeClientBounds(size);   // the same text area as with the chrome
+		if (size.width > 0.0f && size.height > 0.0f) {
+			ctx.set_fill_style(codeBackground_.toBLRgba32());
+			ctx.fill_rect(BLRect(0.0, 0.0, size.width, size.height));
+		}
+		return true;
+	}
+
+	void ThemedEditStyle::paint(BLContext& ctx, const Size& size, bool highlighted, Rect& clientBounds) const {
+		if (!paintCodeBackground(ctx, size, clientBounds)) {
+			ThemedViewStyle::paint(ctx, size, highlighted, clientBounds);
+		}
+	}
+
 	void FluentEditStyle::paint(BLContext& ctx, const Size& size, bool highlighted, Rect& clientBounds) const {
+		if (paintCodeBackground(ctx, size, clientBounds)) {
+			return;
+		}
 		clientBounds = computeClientBounds(size);
 
 		if (size.width <= 0.0f || size.height <= 0.0f) {

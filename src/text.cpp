@@ -237,6 +237,10 @@ namespace newui::text {
     }
 
     void TextSelection::draw(BLContext& ctx, const std::vector<Rect>& rects) const {
+        draw(ctx, rects, color());
+    }
+
+    void TextSelection::draw(BLContext& ctx, const std::vector<Rect>& rects, const Color& fill) const {
         // Deliberately NOT paired 1:1 against ranges_ by index (an
         // earlier version was, via min(ranges_.size(), rects.size())) -
         // a single range wrapped across several visual lines legitimately
@@ -252,7 +256,7 @@ namespace newui::text {
         }
 
         ctx.save();
-        ctx.set_fill_style(color().toBLRgba32());
+        ctx.set_fill_style(fill.toBLRgba32());
         for (const Rect& r : rects) {
             ctx.fill_rect(BLRect(r.left(), r.top(), r.width(), r.height()));
         }

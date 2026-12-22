@@ -338,6 +338,10 @@ namespace newui {
         // clicked (its onClick already fired by the time this returns).
         bool show(HWND owner, MenuItem& parentItem, int screenX, int screenY);
 
+        // The popup opens with its first item highlighted, so Enter takes it (a chooser whose first item is the likely
+        // one).
+        void setFirstHighlighted(bool on) { firstHighlighted_ = on; }
+
         // Looks up the leaf MenuItem registered for id (assigned during
         // the show() currently on the stack) and fires its onClick. If
         // item->radioGroup >= 0, first unchecks every sibling sharing the
@@ -363,6 +367,9 @@ namespace newui {
         HMENU handle() const {
             return hmenu_;
         }
+
+    private:
+        bool firstHighlighted_ = false;
 
     protected:
         // The "build" half of show() - (re)creates hmenu_ via

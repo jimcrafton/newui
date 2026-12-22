@@ -2897,9 +2897,11 @@ namespace newui {
         // faint enough (a fraction of the alpha a real selection/match highlight uses) to mark
         // which line the caret is on without fighting with syntax-highlight colors drawn over it.
         const Color base = UIColorManager::isDarkMode() ? Color(1.0f, 1.0f, 1.0f) : Color(0.0f, 0.0f, 0.0f);
+        const auto* edit = dynamic_cast<const ThemedEditStyle*>(&control_.style());
+        const Color fill = edit != nullptr && !edit->currentLineColor().isNull() ? edit->currentLineColor() : Color(base.r, base.g, base.b, 0.06f);
         ctx.save();
         ctx.translate(0.0f, -scrollOffsetY_);
-        ctx.set_fill_style(Color(base.r, base.g, base.b, 0.06f).toBLRgba32());
+        ctx.set_fill_style(fill.toBLRgba32());
         ctx.fill_rect(BLRect(0.0, static_cast<double>(caretTopLeft.y), static_cast<double>(width), static_cast<double>(caretHeight)));
         ctx.restore();
     }
@@ -2930,7 +2932,8 @@ namespace newui {
                 selectionRects.insert(selectionRects.end(), rangeRects.begin(), rangeRects.end());
             }
         }
-        selection_.draw(ctx, selectionRects);
+        const auto* edit = dynamic_cast<const ThemedEditStyle*>(&control_.style());
+        selection_.draw(ctx, selectionRects, edit != nullptr && !edit->selectionColor().isNull() ? edit->selectionColor() : selection_.color());
         ctx.restore();
     }
 
@@ -4316,6 +4319,9 @@ namespace newui {
     }
 
     SyncReturn TextField::handleKeyDown(View& sender, std::uint32_t keyMask, int keyCharVal, int repeatCount, std::uint32_t VKeyCode) {
+        if (onKeyPreview.syncCallFirst(*this, keyMask, keyCharVal, repeatCount, VKeyCode).handled()) {
+            return SyncReturn::Handled;
+        }
         if (VKeyCode == vkReturn) {
             // A listener that returns Ignored lets the key go on to the window's default button.
             return onReturnPressed.syncCallFirst(*this);
