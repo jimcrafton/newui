@@ -90,6 +90,13 @@ namespace {
 		return length > 0 && !(length == 1 && buffer[0] == '0');
 	}
 
+	// A view in a window that never activates (a popup list beside the text being typed into) leaves the keyboard focus
+	// where it is: creating it or clicking it must not take the keys from the window the user is typing in.
+	bool takesFocus(HWND view) {
+		HWND top = ::GetAncestor(view, GA_ROOT);
+		return top == nullptr || (::GetWindowLongPtr(top, GWL_EXSTYLE) & WS_EX_NOACTIVATE) == 0;
+	}
+
 }
 
 namespace newui {
@@ -1328,7 +1335,7 @@ namespace newui {
 			mouseDown(state.position, mbmLeftButton, translateKeyMask(keys));
 		}
 		// As for a mouse press: the handler may have closed this window, which must then not take the focus.
-		if (viewHwnd_ != nullptr && ::IsWindowVisible(viewHwnd_)) {
+		if (viewHwnd_ != nullptr && ::IsWindowVisible(viewHwnd_) && takesFocus(viewHwnd_)) {
 			::SetFocus(viewHwnd_);
 		}
 		return true;
@@ -1538,7 +1545,9 @@ namespace newui {
 				// unconditionally overwrote it right back onto the
 				// popup's own now-hidden HWND).
 				if (::IsWindowVisible(viewHwnd_)) {
-					::SetFocus(viewHwnd_);
+					if (takesFocus(viewHwnd_)) {
+						::SetFocus(viewHwnd_);
+					}
 					// Keeps delivering WM_MOUSEMOVE/WM_*BUTTONUP to this
 					// window even once the cursor leaves it - needed so
 					// capturedSubView_ (set by mouseDown() above) keeps
@@ -1971,7 +1980,9 @@ namespace newui {
 		postCreate();
 
 		::ShowWindow(viewHwnd_, SW_SHOW);
-		::SetFocus(viewHwnd_);
+		if (takesFocus(viewHwnd_)) {
+			::SetFocus(viewHwnd_);
+		}
 
 		return View::initialize();
 	}

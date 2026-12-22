@@ -168,6 +168,16 @@ namespace newui {
 		}
 		break;
 
+		case VK_OEM_PERIOD: {   // the same key on every layout: Ctrl+. (quick fix) types no character
+			result = vkPeriod;
+		}
+		break;
+
+		case VK_OEM_COMMA: {
+			result = vkComma;
+		}
+		break;
+
 		case VK_F1: {
 			result = vkF1;
 		}

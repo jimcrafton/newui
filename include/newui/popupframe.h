@@ -61,11 +61,18 @@ namespace newui {
         typedef Delegate<PopupFrame> DismissedDelegate;
         DismissedDelegate onDismissed;
 
+        // Whether the click outside that dismisses the popup is swallowed (a dropdown: the click only closes it) or
+        // goes on to where it landed too (a completion list: clicking elsewhere in the window does what it does).
+        // True by default.
+        bool swallowsOutsideClick() const { return swallowsOutsideClick_; }
+        void setSwallowsOutsideClick(bool value) { swallowsOutsideClick_ = value; }
+
     protected:
         bool handleMessage(UINT message, WPARAM wParam, LPARAM lParam, LRESULT& outLRESULT) override;
 
     private:
         HWND owner_ = nullptr;
+        bool swallowsOutsideClick_ = true;
 
         // A WH_MOUSE_LL (low-level, system-wide) hook, installed only
         // while shown, is used to detect an outside click - not

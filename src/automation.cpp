@@ -1,4 +1,5 @@
 #include "newui/automation.h"
+#include "newui/popupframe.h"
 
 #include "newui/controls.h"
 #include "newui/dialogs.h"
@@ -149,8 +150,8 @@ std::vector<ExposedRoot> exposed;
 // The UI loop's thread (set by start()); 0 when no server runs, then the calling thread is the one asked about.
 std::atomic<DWORD> uiThreadId{0};
 
-// The exposed windows, then every open Dialog of the UI thread: a modal dialog blocks the exposed window, so a driver
-// must be able to answer it.
+// The exposed windows, then every open Dialog and showing PopupFrame of the UI thread: a modal dialog blocks the exposed
+// window, so a driver must be able to answer it, and a popup (a completion list) is part of the window it belongs to.
 std::vector<RootView*> exposedRoots() {
     std::vector<RootView*> roots;
     {
@@ -161,11 +162,14 @@ std::vector<RootView*> exposedRoots() {
     }
     const DWORD thread = uiThreadId != 0 ? uiThreadId.load() : ::GetCurrentThreadId();
     ::EnumThreadWindows(thread, [](HWND window, LPARAM param) -> BOOL {
-        auto* dialog = dynamic_cast<Dialog*>(Frame::fromHandle(window));
-        if (dialog != nullptr && ::IsWindowVisible(window) && !dialog->isClosed()) {
+        Frame* frame = Frame::fromHandle(window);
+        auto* dialog = dynamic_cast<Dialog*>(frame);
+        auto* popup = dynamic_cast<PopupFrame*>(frame);
+        const bool open = (dialog != nullptr && !dialog->isClosed()) || (popup != nullptr && popup->isVisible());
+        if (open && ::IsWindowVisible(window)) {
             auto* found = reinterpret_cast<std::vector<RootView*>*>(param);
-            if (std::find(found->begin(), found->end(), &dialog->rootView()) == found->end()) {
-                found->push_back(&dialog->rootView());
+            if (std::find(found->begin(), found->end(), &frame->rootView()) == found->end()) {
+                found->push_back(&frame->rootView());
             }
         }
         return TRUE;

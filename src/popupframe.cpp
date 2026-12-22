@@ -163,7 +163,9 @@ namespace newui {
                             // its own - confirmed live - whereas a real
                             // combo box's first outside click only ever
                             // closes the dropdown.
-                            return 1;
+                            if (t_hookOwner->swallowsOutsideClick_) {
+                                return 1;
+                            }
                         }
                     }
                 }
@@ -186,6 +188,13 @@ namespace newui {
                 // nothing further to do beyond letting window creation
                 // continue with a popup that simply has no content.
                 frameCreated();
+                return true;
+            }
+
+            // A click on the popup never activates it: the window it pops up over keeps the keyboard (WS_EX_NOACTIVATE
+            // alone keeps it out of the foreground but still lets a click take the focus).
+            case WM_MOUSEACTIVATE: {
+                outLRESULT = MA_NOACTIVATE;
                 return true;
             }
 
