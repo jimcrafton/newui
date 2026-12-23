@@ -80,19 +80,26 @@ namespace newui {
         // see FontManager::createFont(). bold/italic are folded into the
         // name FontManager is asked to resolve (e.g. "Arial" -> "Arial
         // Bold"), matching how Windows registers style-specific font
-        // faces under their own names.
+        // faces under their own names. A family without the styled face
+        // (Selawik, the Linux UI font, has no italic) gets the nearest one
+        // it has: Bold Italic, then Bold, then the plain face - as text
+        // drawing does, rather than no font at all.
         BLFont* blFont() const {
             if (dirty_) {
-                std::string lookupName = name_;
+                FontManager& fonts = FontManager::instance();
+                blFont_ = nullptr;
                 if (bold_ && italic_) {
-                    lookupName += " Bold Italic";
-                } else if (bold_) {
-                    lookupName += " Bold";
-                } else if (italic_) {
-                    lookupName += " Italic";
+                    blFont_ = fonts.getFont(name_ + " Bold Italic", size_);
                 }
-
-                blFont_ = FontManager::instance().getFont(lookupName, size_);
+                if (blFont_ == nullptr && bold_) {
+                    blFont_ = fonts.getFont(name_ + " Bold", size_);
+                }
+                if (blFont_ == nullptr && italic_ && !bold_) {
+                    blFont_ = fonts.getFont(name_ + " Italic", size_);
+                }
+                if (blFont_ == nullptr) {
+                    blFont_ = fonts.getFont(name_, size_);
+                }
                 dirty_ = false;
             }
             return blFont_;

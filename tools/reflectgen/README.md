@@ -301,6 +301,9 @@ python -m venv .venv
 .venv\Scripts\pip install -r requirements.txt
 ```
 
+On Linux the venv is `.venv-linux` instead (`python3 -m venv .venv-linux`, then `.venv-linux/bin/pip install -r
+requirements.txt`), so a checkout shared by Windows and WSL keeps one venv for each. CMake makes the right one by itself.
+
 Uses the `clang` PyPI package (bindings only, no bundled native library) so
 the venv stays in sync with whatever LLVM/libclang is actually installed on
 the machine rather than an older bundled copy. It points at

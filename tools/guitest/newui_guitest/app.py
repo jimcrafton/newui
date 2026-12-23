@@ -14,6 +14,7 @@ import ctypes
 import json
 import os
 import subprocess
+import sys
 import tempfile
 import time
 import uuid
@@ -21,11 +22,16 @@ from ctypes import wintypes
 from dataclasses import dataclass, field
 from typing import Callable, List, Optional, Tuple
 
-from . import _win32 as w
 from .keys import EXTENDED, parse_key_combination
 from .screenshot import ScreenShot
 
-w.make_dpi_aware()
+if sys.platform == "win32":
+    from . import _win32 as w
+    w.make_dpi_aware()
+
+# The events the input methods are written in (these are SendInput's own values; the macOS backend translates them).
+LEFT_DOWN, LEFT_UP, RIGHT_DOWN, RIGHT_UP = 0x0002, 0x0004, 0x0008, 0x0010
+WHEEL, WHEEL_DELTA = 0x0800, 120
 
 Point = Tuple[int, int]
 
@@ -181,30 +187,40 @@ class App:
 
     # ---- the pipe ----------------------------------------------------------------------------------------------
 
+    def _write_line(self, line: bytes):
+        written = wintypes.DWORD(0)
+        if not w.WriteFile(self._pipe, line, len(line), ctypes.byref(written), None):
+            raise GuiTestError("the app's automation pipe is closed")
+
+    def _read_available(self, cmd: str) -> bytes:
+        """What has arrived, without blocking (b"" for nothing yet)."""
+        closed = "the app's automation pipe closed while waiting for a reply to %s" % cmd
+        available = wintypes.DWORD(0)
+        if not w.PeekNamedPipe(self._pipe, None, 0, None, ctypes.byref(available), None):
+            raise GuiTestError(closed)
+        if available.value == 0:
+            return b""
+        chunk = ctypes.create_string_buffer(available.value)
+        got = wintypes.DWORD(0)
+        if not w.ReadFile(self._pipe, chunk, available.value, ctypes.byref(got), None) or got.value == 0:
+            raise GuiTestError(closed)
+        return chunk.raw[:got.value]
+
     def ask(self, cmd: str, check: bool = True, timeout: Optional[float] = None, **fields) -> dict:
         """One request, one reply (a dict). ask("findView", name="canvas"). With check=False an {"ok": false} reply is
         returned instead of raised. Polls the pipe instead of blocking, so a modal loop in the app is a timeout, not a hang."""
         request = dict(fields, cmd=cmd)
-        line = (json.dumps(request) + "\n").encode("utf-8")
-        written = wintypes.DWORD(0)
-        if not w.WriteFile(self._pipe, line, len(line), ctypes.byref(written), None):
-            raise GuiTestError("the app's automation pipe is closed")
+        self._write_line((json.dumps(request) + "\n").encode("utf-8"))
         deadline = time.monotonic() + (timeout if timeout is not None else self.REPLY_TIMEOUT)
         while b"\n" not in self._buffer:
-            available = wintypes.DWORD(0)
-            if not w.PeekNamedPipe(self._pipe, None, 0, None, ctypes.byref(available), None):
-                raise GuiTestError("the app's automation pipe closed while waiting for a reply to %s" % cmd)
-            if available.value == 0:
+            data = self._read_available(cmd)
+            if not data:
                 if time.monotonic() > deadline:
                     raise GuiTestError("the app did not answer %r within %d s (a modal loop, or a hang?)" %
                                        (cmd, int(timeout if timeout is not None else self.REPLY_TIMEOUT)))
                 time.sleep(0.002)
                 continue
-            chunk = ctypes.create_string_buffer(available.value)
-            got = wintypes.DWORD(0)
-            if not w.ReadFile(self._pipe, chunk, available.value, ctypes.byref(got), None) or got.value == 0:
-                raise GuiTestError("the app's automation pipe closed while waiting for a reply to %s" % cmd)
-            self._buffer += chunk.raw[:got.value]
+            self._buffer += data
         reply_line, _, self._buffer = self._buffer.partition(b"\n")
         reply = json.loads(reply_line.decode("utf-8"))
         if check and not reply.get("ok"):
@@ -413,8 +429,15 @@ class App:
         i.mi.dx, i.mi.dy, i.mi.mouseData, i.mi.dwFlags = dx, dy, data & 0xFFFFFFFF, flags
         return i
 
+    def _release_left(self):
+        """Button up, even when the guard would refuse to send anything."""
+        array = (w.INPUT * 1)(self._mouse(LEFT_UP))
+        w.SendInput(1, array, ctypes.sizeof(w.INPUT))
+
     @staticmethod
     def _key(vk, up=False, unicode_char=None):
+        if vk > 0xFF:
+            raise GuiTestError("that key exists only on macOS")
         i = w.INPUT()
         i.type = w.INPUT_KEYBOARD
         if unicode_char is not None:
@@ -447,8 +470,7 @@ class App:
             self._wait_quiet()
         self._require_ours_at(point)
         self._move_to(point)
-        down, up = (w.MOUSEEVENTF_RIGHTDOWN, w.MOUSEEVENTF_RIGHTUP) if button == "right" else \
-            (w.MOUSEEVENTF_LEFTDOWN, w.MOUSEEVENTF_LEFTUP)
+        down, up = (RIGHT_DOWN, RIGHT_UP) if button == "right" else (LEFT_DOWN, LEFT_UP)
         self._send([self._mouse(down), self._mouse(up)])
         if settle:
             self.wait_idle()
@@ -463,8 +485,7 @@ class App:
         self.bring_to_front()
         self._require_ours_at(point)
         self._move_to(point)
-        self._send([self._mouse(w.MOUSEEVENTF_LEFTDOWN), self._mouse(w.MOUSEEVENTF_LEFTUP),
-                    self._mouse(w.MOUSEEVENTF_LEFTDOWN), self._mouse(w.MOUSEEVENTF_LEFTUP)])
+        self._send([self._mouse(LEFT_DOWN), self._mouse(LEFT_UP), self._mouse(LEFT_DOWN), self._mouse(LEFT_UP)])
         self.wait_idle()
 
     def type(self, text: str):
@@ -489,7 +510,7 @@ class App:
         self.bring_to_front()
         self._require_ours_at(point)
         self._move_to(point)
-        self._send([self._mouse(w.MOUSEEVENTF_WHEEL, notches * w.WHEEL_DELTA)])
+        self._send([self._mouse(WHEEL, notches * WHEEL_DELTA)])
         self.wait_idle()
 
     def drag(self, start, end, steps: int = 10):
@@ -499,17 +520,16 @@ class App:
         self.bring_to_front()
         self._require_ours_at(a)
         self._move_to(a)
-        self._send([self._mouse(w.MOUSEEVENTF_LEFTDOWN)])
+        self._send([self._mouse(LEFT_DOWN)])
         try:
             for i in range(1, steps + 1):       # a real drag passes through points; some controls need the moves
                 self._move_to((a[0] + (b[0] - a[0]) * i // steps, a[1] + (b[1] - a[1]) * i // steps))
                 self.wait_idle()
         except BaseException:
             # never leave the button held, whatever stopped the drag
-            arr = (w.INPUT * 1)(self._mouse(w.MOUSEEVENTF_LEFTUP))
-            w.SendInput(1, arr, ctypes.sizeof(w.INPUT))
+            self._release_left()
             raise
-        self._send([self._mouse(w.MOUSEEVENTF_LEFTUP)])
+        self._send([self._mouse(LEFT_UP)])
         self.wait_idle()
 
     def drag_by(self, name: str, dx: int, dy: int):

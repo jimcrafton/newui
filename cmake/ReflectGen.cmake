@@ -27,7 +27,7 @@
 # see HANDOFF.md "Where things stand"), where a manual reconfigure may
 # occasionally still be needed for that specific case.
 #
-# Needs reflectgen's own venv (tools/reflectgen/.venv, see its README's
+# Needs reflectgen's own venv (tools/reflectgen/.venv, .venv-linux on Linux; see its README's
 # "Setup" section), not a bare system Python - reflectgen.py needs the
 # `clang` bindings package installed there specifically.
 #
@@ -40,35 +40,45 @@
 
 set(NEWUI_REFLECTGEN_DIR ${CMAKE_CURRENT_SOURCE_DIR}/tools/reflectgen)
 set(NEWUI_REFLECTGEN_LIB_DIR ${CMAKE_CURRENT_SOURCE_DIR}/tools/reflectgen_lib)
-set(NEWUI_REFLECTGEN_VENV_DIR ${NEWUI_REFLECTGEN_DIR}/.venv)
-if(WIN32)
+
+# Linux gets its own venv folder: one checkout is often used from both Windows and WSL, and a venv only works for the
+# Python that made it (a Linux `python -m venv` over the Windows .venv rewrites its pyvenv.cfg and breaks it).
+if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux")
+    set(NEWUI_REFLECTGEN_VENV_DIR ${NEWUI_REFLECTGEN_DIR}/.venv-linux)
+else()
+    set(NEWUI_REFLECTGEN_VENV_DIR ${NEWUI_REFLECTGEN_DIR}/.venv)
+endif()
+if(CMAKE_HOST_WIN32)
     set(NEWUI_REFLECTGEN_PYTHON ${NEWUI_REFLECTGEN_VENV_DIR}/Scripts/python.exe)
 else()
-    set(NEWUI_REFLECTGEN_PYTHON ${NEWUI_REFLECTGEN_VENV_DIR}/bin/python)
+    set(NEWUI_REFLECTGEN_PYTHON ${NEWUI_REFLECTGEN_VENV_DIR}/bin/python3)
 endif()
 
 # Bootstrap reflectgen's venv automatically at configure time: create it if
-# missing, and (re)install requirements.txt whenever it's newer than the
-# stamp file written after the last successful install.
+# missing (a fresh checkout/worktree never has it: .venv is untracked), and
+# (re)install requirements.txt whenever it's newer than the stamp file
+# written after the last successful install. Uses whatever Python 3 CMake
+# finds on the host; set Python3_EXECUTABLE to pick a specific one. A failed
+# setup leaves the venv in place, to be looked at or deleted by hand.
 set(NEWUI_REFLECTGEN_REQUIREMENTS ${NEWUI_REFLECTGEN_DIR}/requirements.txt)
 set(NEWUI_REFLECTGEN_VENV_STAMP ${NEWUI_REFLECTGEN_VENV_DIR}/.requirements.stamp)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${NEWUI_REFLECTGEN_REQUIREMENTS})
 
 if(NOT EXISTS ${NEWUI_REFLECTGEN_PYTHON})
-    find_package(Python3 QUIET COMPONENTS Interpreter)
-    if(NOT Python3_EXECUTABLE)
+    find_package(Python3 COMPONENTS Interpreter)
+    if(NOT Python3_FOUND)
         message(FATAL_ERROR
-            "reflectgen: no system Python 3 found to create '${NEWUI_REFLECTGEN_VENV_DIR}' - "
-            "install Python 3 or follow tools/reflectgen/README.md's setup steps manually.")
+            "reflectgen: no Python 3 found to create ${NEWUI_REFLECTGEN_VENV_DIR} - install Python 3 "
+            "or pass -DPython3_EXECUTABLE=<path>.")
     endif()
-    message(STATUS "reflectgen: creating venv at ${NEWUI_REFLECTGEN_VENV_DIR}")
+    message(STATUS "reflectgen: creating venv in ${NEWUI_REFLECTGEN_VENV_DIR}")
     execute_process(
         COMMAND ${Python3_EXECUTABLE} -m venv ${NEWUI_REFLECTGEN_VENV_DIR}
         RESULT_VARIABLE venv_result
         OUTPUT_VARIABLE venv_output
         ERROR_VARIABLE venv_output)
     if(NOT venv_result EQUAL 0 OR NOT EXISTS ${NEWUI_REFLECTGEN_PYTHON})
-        message(FATAL_ERROR "reflectgen: 'python -m venv' failed:\n${venv_output}")
+        message(FATAL_ERROR "reflectgen: 'python -m venv' failed (manual steps: tools/reflectgen/README.md):\n${venv_output}")
     endif()
     file(REMOVE ${NEWUI_REFLECTGEN_VENV_STAMP})
 endif()
@@ -109,6 +119,49 @@ set(NEWUI_REFLECTGEN_BASE_INCLUDE_DIRS
     ${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/json5/include
     ${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/blend2d
 )
+
+# libclang, called from Python, doesn't know where Apple's SDK or libc++ headers are (without these every parse
+# fails on <cstdint>). Headers that only parse for Windows are left out of the Apple scan.
+set(NEWUI_REFLECTGEN_PLATFORM_CLANG_ARGS)
+set(NEWUI_REFLECTGEN_PLATFORM_EXCLUDES)
+if(APPLE)
+    if(CMAKE_OSX_SYSROOT)
+        set(newui_sdk ${CMAKE_OSX_SYSROOT})
+    else()
+        set(newui_sdk macosx)
+    endif()
+    execute_process(COMMAND xcrun --sdk ${newui_sdk} --show-sdk-path
+        OUTPUT_VARIABLE newui_sdk_path OUTPUT_STRIP_TRAILING_WHITESPACE RESULT_VARIABLE newui_sdk_result)
+    if(NOT newui_sdk_result EQUAL 0)
+        message(FATAL_ERROR "reflectgen: 'xcrun --sdk ${newui_sdk} --show-sdk-path' failed")
+    endif()
+    set(NEWUI_REFLECTGEN_PLATFORM_CLANG_ARGS
+        -isysroot ${newui_sdk_path} -isystem ${newui_sdk_path}/usr/include/c++/v1)
+    if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
+        if(newui_sdk_path MATCHES "iPhoneSimulator")
+            list(APPEND NEWUI_REFLECTGEN_PLATFORM_CLANG_ARGS -target arm64-apple-ios16.0-simulator)
+        else()
+            list(APPEND NEWUI_REFLECTGEN_PLATFORM_CLANG_ARGS -target arm64-apple-ios16.0)
+        endif()
+    endif()
+    set(NEWUI_REFLECTGEN_PLATFORM_EXCLUDES
+        ${CMAKE_CURRENT_SOURCE_DIR}/include/newui/win32)
+elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    set(NEWUI_REFLECTGEN_PLATFORM_EXCLUDES
+        ${CMAKE_CURRENT_SOURCE_DIR}/include/newui/win32)
+else()
+    # include/newui/common/themedstyles.h declares the same Themed*Style names as the Windows header.
+    set(NEWUI_REFLECTGEN_PLATFORM_EXCLUDES
+        ${CMAKE_CURRENT_SOURCE_DIR}/include/newui/common)
+endif()
+if(NOT WIN32)
+    # Docking and FileLock are only built on Windows (CMakeLists.txt).
+    foreach(header filelock docklayout panel paneldock panelframe dockcontroller)
+        list(APPEND NEWUI_REFLECTGEN_PLATFORM_EXCLUDES ${CMAKE_CURRENT_SOURCE_DIR}/include/newui/${header}.h)
+    endforeach()
+endif()
+# include/newui/linux (SurfaceView) is Linux's own and not reflected anywhere.
+list(APPEND NEWUI_REFLECTGEN_PLATFORM_EXCLUDES ${CMAKE_CURRENT_SOURCE_DIR}/include/newui/linux)
 
 # Default OFF - scan-all is the real default (see reflection.md and this
 # file's own HANDOFF.md entry): every real header under include/newui is
@@ -212,6 +265,23 @@ function(newui_add_reflectgen_output target)
         list(APPEND include_args --clang-arg=-I${dir})
     endforeach()
 
+    foreach(arg ${NEWUI_REFLECTGEN_PLATFORM_CLANG_ARGS})
+        list(APPEND include_args --clang-arg=${arg})
+    endforeach()
+
+    set(exclude_args)
+    foreach(path ${NEWUI_REFLECTGEN_PLATFORM_EXCLUDES})
+        list(APPEND exclude_args --exclude ${path})
+    endforeach()
+
+    # The probe runs on the build machine, so it can't run when cross-compiling for iOS.
+    set(probe_args)
+    set(probe_depends)
+    if(TARGET reflectgen_sizeof_probe)
+        set(probe_args --sizeof-probe $<TARGET_FILE:reflectgen_sizeof_probe>)
+        set(probe_depends reflectgen_sizeof_probe)
+    endif()
+
     add_custom_command(
         OUTPUT ${output}
         COMMAND ${NEWUI_REFLECTGEN_PYTHON}
@@ -222,7 +292,8 @@ function(newui_add_reflectgen_output target)
             ${require_marker_arg}
             ${include_args}
             ${register_function_args}
-            --sizeof-probe $<TARGET_FILE:reflectgen_sizeof_probe>
+            ${exclude_args}
+            ${probe_args}
         DEPENDS
             ${candidate_headers}
             ${NEWUI_REFLECTGEN_DIR}/generate_reflection.py
@@ -230,7 +301,7 @@ function(newui_add_reflectgen_output target)
             ${NEWUI_REFLECTGEN_DIR}/reflectgen.py
             ${NEWUI_REFLECTGEN_LIB_DIR}/parser.py
             ${NEWUI_REFLECTGEN_LIB_DIR}/driver.py
-            reflectgen_sizeof_probe
+            ${probe_depends}
         COMMENT "reflectgen: discovering + regenerating ${output}"
         VERBATIM
     )

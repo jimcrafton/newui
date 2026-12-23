@@ -1,8 +1,10 @@
 #include <newui/panelframe.h>
 
+#include <newui/win32/winheaders.h>
+
 namespace newui {
 
-    bool PanelFrame::handleMessage(UINT message, WPARAM wParam, LPARAM lParam, LRESULT& outLRESULT) {
+    bool PanelFrame::handleMessage(NativeMessage message, NativeWParam wParam, NativeLParam lParam, NativeLResult& outLRESULT) {
         const bool handled = ToolFrame::handleMessage(message, wParam, lParam, outLRESULT);
         if (message == WM_MOVING || message == WM_EXITSIZEMOVE) {
             POINT cursor = {};

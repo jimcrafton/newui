@@ -44,7 +44,7 @@
 
 
 newui::SyncReturn FrameClosed(newui::Frame& frame) {
-    printf("Frame (%p, hwnd: %p) closed, exiting application.\n", &frame, frame.frameHandle());
+    printf("Frame (%p) closed, exiting application.\n", static_cast<void*>(&frame));
     return newui::SyncReturn::Handled;
 }
 
@@ -117,7 +117,7 @@ int main() {
     // laid out past the visible client height with nothing to scroll to
     // them, which is why the toolbar (added partway down the stack)
     // wasn't visible before this was widened.
-    frame.setBounds(newui::Rect(10, 10, 520, 720));
+    frame.setBounds(newui::Rect(10, 10, 520, 780));
     frame.onClosed += FrameClosed;
 
     newui::RootView& root = frame.rootView();
@@ -242,7 +242,13 @@ int main() {
     verticalBar->setVisible(true);
     verticalBar->setHorizontal(false);
     verticalBar->setValue(0.7f);
-    verticalBar->setLayoutParams(std::make_unique<newui::FlexLayoutParams>(1.0f));
+    // Narrow and centred: the row would otherwise stretch it across the window, wider than it is tall. The weight
+    // makes it take the row's spare height, so it grows and shrinks with the window (80 is its height at the
+    // window's starting size).
+    verticalBar->setDesiredSize(newui::Size(24.0f, 80.0f));
+    auto verticalBarParams = std::make_unique<newui::FlexLayoutParams>(1.0f);
+    verticalBarParams->setCrossAxisAlignment(newui::CrossAxisAlignment::Center);
+    verticalBar->setLayoutParams(std::move(verticalBarParams));
     verticalRow->addChild(verticalBar);
 
     // Live bar - counts up over a couple of seconds then wraps back to 0,
@@ -508,7 +514,7 @@ int main() {
 
     auto* textField = new newui::TextField();
     textField->setLayoutParams(std::make_unique<newui::FlexLayoutParams>(1.0f));
-    textField->setText(L"Hello, DirectWrite!");
+    textField->setText(u"Hello, DirectWrite!");
     textFieldRow->addChild(textField);
 
     // Highlights "DirectWrite" (offsets 7-18 of "Hello, DirectWrite!") and
@@ -560,14 +566,14 @@ int main() {
 
     auto* textControl = new newui::TextControl();
     textControl->setText(
-        L"This is a multi-line TextControl.\n"
-        L"It word-wraps automatically, and Enter starts a new paragraph.\n"
-        L"Up/Down move between visual lines.\n"
-        L"This text is deliberately long enough to overflow the box's own height, "
-        L"so a vertical scrollbar should appear automatically on the right edge, "
-        L"provided by the ScrollView this TextControl is hosted inside - try "
-        L"scrolling with the mouse wheel or dragging the scrollbar's thumb.\n"
-        L"One more paragraph, just to be sure there's plenty to scroll through.");
+        u"This is a multi-line TextControl.\n"
+        u"It word-wraps automatically, and Enter starts a new paragraph.\n"
+        u"Up/Down move between visual lines.\n"
+        u"This text is deliberately long enough to overflow the box's own height, "
+        u"so a vertical scrollbar should appear automatically on the right edge, "
+        u"provided by the ScrollView this TextControl is hosted inside - try "
+        u"scrolling with the mouse wheel or dragging the scrollbar's thumb.\n"
+        u"One more paragraph, just to be sure there's plenty to scroll through.");
     textControlScrollView->addChild(textControl);
 
     /*

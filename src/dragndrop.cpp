@@ -1,10 +1,13 @@
 #include "newui/dragndrop.h"
+#include "newui/win32/nativehandles.h"
 
 #include "newui/dibimage.h"
-#include "newui/enum_format_etc.h"
+#include "newui/win32/dragndrop_com.h"
+#include "newui/win32/enum_format_etc.h"
 #include "newui/rootview.h"
 #include "newui/subview.h"
 #include "newui/view.h"
+#include "drop_routing.h"
 
 #include <ole2.h>
 #include <shlobj.h>
@@ -82,7 +85,7 @@ bool extractFilePaths(IDataObject* dataObject, std::vector<std::wstring>& outPat
     return true;
 }
 
-bool extractUnicodeText(IDataObject* dataObject, std::wstring& outText) {
+bool extractUnicodeText(IDataObject* dataObject, std::u16string& outText) {
     wil::unique_stg_medium medium;
     if (!getGlobalMedium(dataObject, CF_UNICODETEXT, medium)) {
         return false;
@@ -93,7 +96,7 @@ bool extractUnicodeText(IDataObject* dataObject, std::wstring& outText) {
         return false;
     }
 
-    outText = static_cast<const wchar_t*>(lock.get());
+    outText = static_cast<const char16_t*>(lock.get());
     return true;
 }
 
@@ -125,7 +128,7 @@ namespace {
 
 }
 
-TextDataObject::TextDataObject(std::wstring text) : text_(std::move(text)) {
+TextDataObject::TextDataObject(std::u16string text) : text_(std::move(text)) {
 }
 
 STDMETHODIMP TextDataObject::GetData(FORMATETC* formatEtcIn, STGMEDIUM* medium) {
@@ -136,7 +139,7 @@ STDMETHODIMP TextDataObject::GetData(FORMATETC* formatEtcIn, STGMEDIUM* medium) 
         return DV_E_FORMATETC;
     }
 
-    std::size_t byteCount = (text_.size() + 1) * sizeof(wchar_t);
+    std::size_t byteCount = (text_.size() + 1) * sizeof(char16_t);   // CF_UNICODETEXT is UTF-16
     wil::unique_hglobal handle(::GlobalAlloc(GMEM_MOVEABLE, byteCount));
     if (!handle) {
         return E_OUTOFMEMORY;
@@ -377,7 +380,7 @@ STDMETHODIMP COMDropSource::GiveFeedback(DWORD) {
     return DRAGDROP_S_USEDEFAULTCURSORS;
 }
 
-HRESULT StartDragOperation(HWND hwndSource, const std::wstring& text, POINT ptCursorClient,
+HRESULT StartDragOperation(HWND hwndSource, const std::u16string& text, POINT ptCursorClient,
         DWORD allowedEffects, DWORD* outEffect) {
     auto dataObject = Microsoft::WRL::Make<TextDataObject>(text);
     auto dropSource = Microsoft::WRL::Make<COMDropSource>();
@@ -425,47 +428,6 @@ namespace {
         return dataObject->QueryGetData(&formatEtc) == S_OK;
     }
 
-    // True if view has its own DropTarget (View::dropTarget(), never
-    // allocated just by asking) with a listener that also matches a
-    // format dataObject actually offers - checked in CF_HDROP -> CF_DIB ->
-    // CF_UNICODETEXT priority order, matching DropTarget's own class
-    // comment (dragndrop.h).
-    bool viewAcceptsOffered(View* view, IDataObject* dataObject) {
-        DropTarget* dropTarget = view->dropTarget();
-        if (dropTarget == nullptr) {
-            return false;
-        }
-        if (!dropTarget->onFilesDropped.empty() && offersFormat(dataObject, CF_HDROP)) {
-            return true;
-        }
-        if (!dropTarget->onImageDropped.empty() && offersFormat(dataObject, CF_DIB)) {
-            return true;
-        }
-        if ((!dropTarget->onTextDropped.empty() || !dropTarget->onTextDroppedAt.empty())
-                && offersFormat(dataObject, CF_UNICODETEXT)) {
-            return true;
-        }
-        return false;
-    }
-
-    // Hit-tests rootView's tree at clientPt, then walks from the hit View
-    // (or rootView itself, if the point isn't over any child) up through
-    // parent() looking for the first View that actually accepts
-    // dataObject - mirrors RootView::canPerformCommand()'s own chain-walk
-    // (command.h) for the same "let an ancestor answer on behalf of an
-    // uninterested descendant" reasoning.
-    View* findDropTargetView(RootView& rootView, const Point& clientPt, IDataObject* dataObject) {
-        Point localPt;
-        SubView* hit = rootView.hitTest(clientPt, localPt);
-        View* start = (hit != nullptr) ? static_cast<View*>(hit) : static_cast<View*>(&rootView);
-        for (View* v = start; v != nullptr; v = v->parent()) {
-            if (viewAcceptsOffered(v, dataObject)) {
-                return v;
-            }
-        }
-        return nullptr;
-    }
-
     // Only ever proposes DROPEFFECT_COPY - and only if some View in the
     // hit-tested chain accepts, and the source allowed COPY in the first
     // place (the incoming *effect on every IDropTarget call carries the
@@ -480,7 +442,7 @@ namespace {
 
     Point toClientPoint(RootView& rootView, POINTL screenPt) {
         POINT pt{ screenPt.x, screenPt.y };
-        ::ScreenToClient(rootView.windowHandle(), &pt);
+        ::ScreenToClient(newui::win32::toHWND(rootView.windowHandle()), &pt);
         return Point(static_cast<float>(pt.x), static_cast<float>(pt.y));
     }
 
@@ -490,10 +452,13 @@ COMDropTarget::COMDropTarget(RootView& rootView) : rootView_(rootView) {
     ::CoCreateInstance(CLSID_DragDropHelper, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dropTargetHelper_));
 }
 
+
 COMDropTarget::~COMDropTarget() {
     setHoverView(nullptr);
 }
 
+// hoverView_ is watched through its onFreeing(), so a View destroyed mid-drag never leaves it dangling. The
+// detail:: drop helpers update a hover pointer they're given; they get a copy, and the result comes back through here.
 void COMDropTarget::setHoverView(View* view) {
     if (view == hoverView_) {
         return;
@@ -513,31 +478,20 @@ void COMDropTarget::setHoverView(View* view) {
 }
 
 void COMDropTarget::endHover() {
-    View* view = hoverView_;
+    View* view = hoverView_;   // nullptr if nothing is hovered, or it has been destroyed since
     setHoverView(nullptr);
-    if (view == nullptr) {
-        return;  // nothing hovered, or it has been destroyed since
-    }
-    if (DropTarget* dropTarget = view->dropTarget(); dropTarget != nullptr && !dropTarget->onDragLeave.empty()) {
-        dropTarget->onDragLeave(*dropTarget);
-    }
+    detail::endDropHover(view);
 }
 
 void COMDropTarget::updateHover(const Point& clientPt, DWORD* effect) {
-    View* target = findDropTargetView(rootView_, clientPt, currentDataObject_.Get());
-    if (target != hoverView_) {
-        endHover();
-    }
-
-    DropEffect proposed = (target != nullptr) ? DropEffect::Copy : DropEffect::None;
-    if (target != nullptr) {
-        setHoverView(target);
-        DropTarget* dropTarget = target->dropTarget();
-        if (hasCurrentText_ && !dropTarget->onTextDragOver.empty()) {
-            dropTarget->onTextDragOver(*dropTarget, currentText_, target->rootToLocal(clientPt), proposed);
-        }
-    }
-    negotiateEffect(target != nullptr && proposed != DropEffect::None, effect);
+    detail::DropOffer offer;
+    offer.files = offersFormat(currentDataObject_.Get(), CF_HDROP);
+    offer.image = offersFormat(currentDataObject_.Get(), CF_DIB);
+    offer.text = hasCurrentText_ ? &currentText_ : nullptr;
+    View* hover = hoverView_;
+    const bool accepted = detail::updateDropHover(rootView_, clientPt, offer, hover);
+    setHoverView(hover);
+    negotiateEffect(accepted, effect);
 }
 
 HRESULT COMDropTarget::dragEnterAt(IDataObject* dataObject, const Point& clientPt, DWORD* effect) {
@@ -555,41 +509,21 @@ HRESULT COMDropTarget::dragOverAt(const Point& clientPt, DWORD* effect) {
 }
 
 HRESULT COMDropTarget::dropAt(IDataObject* dataObject, const Point& clientPt, DWORD* effect) {
-    View* target = findDropTargetView(rootView_, clientPt, dataObject);
+    std::u16string text;
+    detail::DropOffer offer;
+    offer.files = offersFormat(dataObject, CF_HDROP);
+    offer.image = offersFormat(dataObject, CF_DIB);
+    offer.text = extractUnicodeText(dataObject, text) ? &text : nullptr;
 
-    // Give a text hover handler the same chance to refuse at the drop point that it had while
-    // hovering (it may have set None) - a drop refused there must not be delivered.
-    DropEffect proposed = (target != nullptr) ? DropEffect::Copy : DropEffect::None;
-    std::wstring text;
-    bool hasText = extractUnicodeText(dataObject, text);
-    if (target != nullptr && hasText) {
-        DropTarget* dropTarget = target->dropTarget();
-        if (!dropTarget->onTextDragOver.empty()) {
-            dropTarget->onTextDragOver(*dropTarget, text, target->rootToLocal(clientPt), proposed);
-        }
-    }
-    negotiateEffect(target != nullptr && proposed != DropEffect::None, effect);
+    detail::DropPayload payload;
+    payload.files = [dataObject](std::vector<std::wstring>& paths) { return extractFilePaths(dataObject, paths); };
+    payload.image = [dataObject](BLImage& image) { return extractDibImage(dataObject, image); };
 
-    // The hover ends here either way - subscribers clear their feedback off onDragLeave alone.
-    endHover();
-
-    if (target != nullptr && effect != nullptr && *effect != DROPEFFECT_NONE) {
-        DropTarget* dropTarget = target->dropTarget();
-        std::vector<std::wstring> paths;
-        BLImage image;
-        if (!dropTarget->onFilesDropped.empty() && extractFilePaths(dataObject, paths)) {
-            dropTarget->onFilesDropped(*dropTarget, paths);
-        } else if (!dropTarget->onImageDropped.empty() && extractDibImage(dataObject, image)) {
-            dropTarget->onImageDropped(*dropTarget, image);
-        } else if (hasText && (!dropTarget->onTextDropped.empty() || !dropTarget->onTextDroppedAt.empty())) {
-            if (!dropTarget->onTextDroppedAt.empty()) {
-                dropTarget->onTextDroppedAt(*dropTarget, text, target->rootToLocal(clientPt));
-            }
-            if (!dropTarget->onTextDropped.empty()) {
-                dropTarget->onTextDropped(*dropTarget, text);
-            }
-        }
-    }
+    const bool canCopy = effect != nullptr && (*effect & DROPEFFECT_COPY) != 0;
+    View* hover = hoverView_;
+    const bool dropped = detail::performDrop(rootView_, clientPt, offer, payload, canCopy, hover);
+    setHoverView(hover);
+    negotiateEffect(dropped, effect);
 
     currentDataObject_.Reset();
     currentText_.clear();
@@ -602,7 +536,7 @@ STDMETHODIMP COMDropTarget::DragEnter(IDataObject* dataObject, DWORD, POINTL pt,
 
     if (dropTargetHelper_) {
         POINT screenPt{ pt.x, pt.y };
-        dropTargetHelper_->DragEnter(rootView_.windowHandle(), dataObject, &screenPt, effect != nullptr ? *effect : DROPEFFECT_NONE);
+        dropTargetHelper_->DragEnter(newui::win32::toHWND(rootView_.windowHandle()), dataObject, &screenPt, effect != nullptr ? *effect : DROPEFFECT_NONE);
     }
     return hr;
 }

@@ -8,6 +8,10 @@
 // Model::size()/TreeModel::childCount().
 
 #include "newui/newui.h"
+#ifdef _WIN32
+#include "newui/win32/winheaders.h"
+#include "newui/win32/nativehandles.h"
+#endif
 #include "newui/application.h"
 #include "newui/controls.h"
 #include "newui/frame.h"
@@ -19,6 +23,9 @@
 #include "newui/uicolormanager.h"
 #include "newui/view.h"
 #include "newui/viewstyle.h"
+#ifdef NEWUI_EXAMPLE_AUTOMATION
+#include "newui/automation.h"
+#endif
 
 #include <any>
 #include <cstdio>
@@ -41,7 +48,7 @@
 extern void registerReflectionData();
 
 newui::SyncReturn FrameClosed(newui::Frame& frame) {
-    printf("Frame (%p, hwnd: %p) closed, exiting application.\n", &frame, frame.frameHandle());
+    printf("Frame (%p) closed, exiting application.\n", static_cast<void*>(&frame));
     return newui::SyncReturn::Handled;
 }
 
@@ -173,7 +180,7 @@ public:
     }
 };
 
-int main() {
+int main(int argc, char** argv) {
     registerReflectionData();
 
     std::cout << "newui " << newui::version() << " - MVC example\n";
@@ -321,11 +328,13 @@ int main() {
     colorModel.rows = { "Red", "Orange", "Yellow", "Green", "Blue", "Indigo", "Violet" };
 
     auto* dropDown = new newui::DropDownList();
+    dropDown->setName("colorDropDown");
     dropDown->setModel(colorModelOwner.release());
     dropDown->setDesiredSize(newui::Size(0.0f, 24.0f));
     root.addChild(dropDown);
 
     auto* dropDownSelectionLabel = new newui::Label();
+    dropDownSelectionLabel->setName("colorSelection");
     dropDownSelectionLabel->setText("(nothing selected)");
     dropDownSelectionLabel->setDesiredSize(newui::Size(0.0f, 24.0f));
     root.addChild(dropDownSelectionLabel);
@@ -389,7 +398,22 @@ int main() {
         return newui::SyncReturn::Handled;
         });
 
+#ifdef NEWUI_EXAMPLE_AUTOMATION
+    // `mvc1 --automation <name>` serves the window to a GUI test driver (automation.md; examples/tests/gui).
+    for (int i = 1; i + 1 < argc; ++i) {
+        if (std::string(argv[i]) == "--automation") {
+            newui::Automation::expose(root);
+            newui::Automation::start(argv[i + 1], app.runLoop());
+        }
+    }
+#else
+    (void)argc;
+    (void)argv;
+#endif
     app.run();
+#ifdef NEWUI_EXAMPLE_AUTOMATION
+    newui::Automation::stop();
+#endif
 
     return 0;
 }

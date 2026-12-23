@@ -1,6 +1,10 @@
 #include "newui/controls.h"
+#include "newui/win32/winheaders.h"
 #include "newui/items.h"
 #include "newui/keyboard_constants.h"
+#include "newui/mouse_constants.h"
+#include "newui/rootview.h"
+#include "newui/subview.h"
 #include "newui/segmentedcontrol.h"
 #include "newui/popupframe.h"
 #include "testowner.h"
@@ -160,7 +164,13 @@ TEST(ScrollBar, OnValueChangedFiresOnlyOnActualChange) {
 // onMouseUp delegates RootView would, see this file's own top comment.
 // ---------------------------------------------------------------------
 
+namespace {
+    // Apple's scroll bars have no arrow buttons (their part size is zero).
+    bool scrollBarsHaveArrows() { return ThemedScrollbarArrowStyle().partSize(Size(16.0f, 16.0f)).width > 0.0f; }
+}
+
 TEST(ScrollBar, ClickingDownArrowStepsForwardByLineStep) {
+    if (!scrollBarsHaveArrows()) { GTEST_SKIP() << "this platform's scroll bars have no arrow buttons"; }
     auto* bar = new ScrollBar();
     bar->setBounds(Rect(0, 0, 20, 200));
     bar->setRange(0.0f, 100.0f);
@@ -179,6 +189,7 @@ TEST(ScrollBar, ClickingDownArrowStepsForwardByLineStep) {
 }
 
 TEST(ScrollBar, ClickingUpArrowStepsBackwardByLineStep) {
+    if (!scrollBarsHaveArrows()) { GTEST_SKIP() << "this platform's scroll bars have no arrow buttons"; }
     auto* bar = new ScrollBar();
     bar->setBounds(Rect(0, 0, 20, 200));
     bar->setRange(0.0f, 100.0f);
@@ -489,7 +500,7 @@ TEST(Button, TextLandsOnWholePixelsWhereverTheButtonIs) {
     Button& button = *owner.make<Button>();
     button.setText("Hamburg 0123");
     button.setTextColor(BLRgba32(0xFF000000u));
-    button.style().setFont(Font("Segoe UI", 12.0f));
+    button.style().setFont(Font(FontManager::uiFont().name(), 12.0f));   // Segoe UI on Windows
     ASSERT_NE(nullptr, button.style().font().blFont());
     button.setBounds(Rect(0, 0, 120, 30));
     const BLImage still = paintButtonText(button, 0.0, 0.0);
@@ -860,6 +871,39 @@ TEST(ScrollView, PlainContentFallsBackToTheDefaultLineStep) {
     delete view;
 }
 
+TEST(ScrollView, APreciseScrollMovesBothWaysByWholePixels) {
+    auto* view = new ScrollView();
+    view->setBounds(Rect(0, 0, 200, 200));
+    view->setContentSize(Size(500.0f, 800.0f));
+
+    // Positive is toward the top/left, as for the wheel.
+    view->onScroll(*view, Point(10, 10), Point(-7.0f, -30.0f), true);
+    EXPECT_FLOAT_EQ(view->hBar()->value(), 7.0f);
+    EXPECT_FLOAT_EQ(view->vBar()->value(), 30.0f);
+
+    view->onScroll(*view, Point(10, 10), Point(0.0f, -0.6f), true);
+    EXPECT_FLOAT_EQ(view->vBar()->value(), 30.0f);
+    view->onScroll(*view, Point(10, 10), Point(0.0f, -0.6f), true);
+    EXPECT_FLOAT_EQ(view->vBar()->value(), 31.0f);
+
+    view->destroy();
+    delete view;
+}
+
+TEST(ScrollView, ASidewaysWheelScrollsHorizontallyAndAVerticalOneIsLeftToTheWheel) {
+    auto* view = new ScrollView();
+    view->setBounds(Rect(0, 0, 200, 200));
+    view->setContentSize(Size(500.0f, 800.0f));
+
+    view->onScroll(*view, Point(10, 10), Point(-120.0f, 0.0f), false);
+    EXPECT_FLOAT_EQ(view->hBar()->value(), 3 * ScrollView::kDefaultLineStep);
+    view->onScroll(*view, Point(10, 10), Point(0.0f, -120.0f), false);
+    EXPECT_FLOAT_EQ(view->vBar()->value(), 0.0f);
+
+    view->destroy();
+    delete view;
+}
+
 TEST(ScrollView, BarValueChangesUpdateContentOrigin) {
     auto* view = new ScrollView();
     view->setBounds(Rect(0, 0, 200, 200));
@@ -1116,25 +1160,12 @@ TEST(Button, DisabledButtonRendersVisiblyDifferentPixelsThanEnabled) {
 
 // Real, live-reported crash: ViewStyle::font()/setFont() (now a real, Properties-panel-editable
 // property, not just a plain field - see FontPropertyEditor, cpp_codetools) lets a user pick any
-// font name and independently tick "bold" - a combination Font::blFont() has no guarantee will
-// resolve. The exact combination reported live: "Trebuchet MS Bold" is itself a real, separately
-// installed face name (not "Trebuchet MS" + a synthesized bold variant), so picking it as the
-// font *name* and also ticking "bold" makes blFont() look up "Trebuchet MS Bold Bold", which
-// doesn't exist. Button::paint() used to treat "didn't resolve" as a "shouldn't happen" invariant
-// and threw, crashing the whole app the moment this now-reachable combination came up - it must
-// degrade gracefully (skip drawing the text) instead, same as LabelStyle::paint() already does
-// for its own now-editable font.
+// font name. Button::paint() used to treat "didn't resolve" as a "shouldn't happen" invariant and
+// threw, crashing the whole app - it must degrade gracefully (skip drawing the text) instead, same
+// as LabelStyle::paint() already does for its own now-editable font. (The combination reported
+// live, "Trebuchet MS Bold" with bold ticked as well, now resolves: Font::blFont() falls back from
+// a style the family lacks to the nearest one it has - see the second test.)
 TEST(Button, PaintWithAnUnresolvedFontDoesNotThrowAndSkipsDrawingText) {
-    // Skips (rather than failing) if this machine has no such face installed at all - the point
-    // is the "name alone resolves, but name+bold together doesn't" combination, not this exact
-    // family.
-    const std::vector<SystemFontInfo>& fonts = FontManager::listFonts();
-    bool hasTrebuchetBold = std::any_of(fonts.begin(), fonts.end(),
-        [](const SystemFontInfo& info) { return info.name == "Trebuchet MS Bold"; });
-    if (!hasTrebuchetBold) {
-        GTEST_SKIP() << "this machine has no 'Trebuchet MS Bold' font face installed";
-    }
-
     auto* button = new Button();
     button->setBounds(Rect(0, 0, 80, 24));
     button->setText("Click Me");
@@ -1142,10 +1173,10 @@ TEST(Button, PaintWithAnUnresolvedFontDoesNotThrowAndSkipsDrawingText) {
     auto* style = dynamic_cast<ThemedButtonStyle*>(&button->style());
     ASSERT_NE(style, nullptr);
     Font font = style->font();
-    font.setName("Trebuchet MS Bold");
+    font.setName("No Such Font Family Anywhere");
     font.setBold(true);
     style->setFont(font);
-    ASSERT_EQ(font.blFont(), nullptr) << "test assumption: 'Trebuchet MS Bold Bold' must not resolve";
+    ASSERT_EQ(font.blFont(), nullptr) << "test assumption: the family must not resolve";
 
     BLImage image(80, 24, BL_FORMAT_PRGB32);
     BLContext ctx(image);
@@ -1155,6 +1186,20 @@ TEST(Button, PaintWithAnUnresolvedFontDoesNotThrowAndSkipsDrawingText) {
 
     button->destroy();
     delete button;
+}
+
+TEST(Font, ABoldFaceNameWithBoldTickedFallsBackToThatFace) {
+    // Skips if this machine has no such face installed (Linux has no Trebuchet MS).
+    const std::vector<SystemFontInfo>& fonts = FontManager::listFonts();
+    bool hasTrebuchetBold = std::any_of(fonts.begin(), fonts.end(),
+        [](const SystemFontInfo& info) { return info.name == "Trebuchet MS Bold"; });
+    if (!hasTrebuchetBold) {
+        GTEST_SKIP() << "this machine has no 'Trebuchet MS Bold' font face installed";
+    }
+    Font font;
+    font.setName("Trebuchet MS Bold");
+    font.setBold(true);
+    EXPECT_NE(font.blFont(), nullptr) << "'Trebuchet MS Bold Bold' doesn't exist: 'Trebuchet MS Bold' is used";
 }
 
 // ---------------------------------------------------------------------
@@ -1668,7 +1713,7 @@ TEST(TextField, DefaultConstructedIsVisibleAndEmpty) {
     auto* field = new TextField();
 
     EXPECT_TRUE(field->isEnabled());
-    EXPECT_EQ(field->text(), L"");
+    EXPECT_EQ(field->text(), u"");
     EXPECT_TRUE(field->model().empty());
 
     field->destroy();
@@ -1687,10 +1732,10 @@ TEST(TextField, StyleIsThemedEditStyle) {
 TEST(TextField, SetTextForwardsToModel) {
     auto* field = new TextField();
 
-    field->setText(L"hello");
+    field->setText(u"hello");
 
-    EXPECT_EQ(field->text(), L"hello");
-    EXPECT_EQ(field->model().text(), L"hello");
+    EXPECT_EQ(field->text(), u"hello");
+    EXPECT_EQ(field->model().text(), u"hello");
 
     field->destroy();
     delete field;
@@ -1704,9 +1749,9 @@ TEST(TextField, ModelAccessorReachesTheRealMutatorsAndEvents) {
         return SyncReturn::Handled;
         });
 
-    field->model().insert(0, L"hi");
+    field->model().insert(0, u"hi");
 
-    EXPECT_EQ(field->text(), L"hi");
+    EXPECT_EQ(field->text(), u"hi");
     EXPECT_EQ(onChangedCount, 1);
 
     field->destroy();
@@ -1847,7 +1892,7 @@ TEST(TextControl, ASwappedInControllerIsOwnedMultiLineAndReportsModelChanges) {
         ++contentSizeChanges;
         return SyncReturn(SyncReturn::Handled);
     });
-    control->setText(L"two\nlines");
+    control->setText(u"two\nlines");
     EXPECT_GT(contentSizeChanges, 0) << "the control must hear the new controller's model";
     control->free();
 }
@@ -2006,16 +2051,16 @@ TEST(DropDownList, GotAndLostFocusToggleThemedEditStyleFocused) {
 
 TEST(TextField, SetModelReplacesTheModelAndReflectsItsContent) {
     auto* field = new TextField();
-    field->setText(L"original");
+    field->setText(u"original");
 
     auto* newModelPtr = new text::TextModel();
-    newModelPtr->setText(L"replacement");
+    newModelPtr->setText(u"replacement");
 
     field->setModel(newModelPtr);
 
     EXPECT_EQ(&field->model(), newModelPtr);
     EXPECT_EQ(newModelPtr->owner(), &field->controller());
-    EXPECT_EQ(field->text(), L"replacement");
+    EXPECT_EQ(field->text(), u"replacement");
 
     field->destroy();
     delete field;
@@ -2034,8 +2079,8 @@ TEST(TextField, TwoFieldsCanShareAModelOwnedElsewhere) {
     first->destroy();
     delete first;
     EXPECT_EQ(shared->viewCount(), 1u);
-    shared->setText(L"after the first field went");   // reaches no freed controller
-    EXPECT_EQ(second->text(), L"after the first field went");
+    shared->setText(u"after the first field went");   // reaches no freed controller
+    EXPECT_EQ(second->text(), u"after the first field went");
 
     second->destroy();
     delete second;
@@ -2052,8 +2097,8 @@ TEST(TextField, ReplacingASharedModelDetachesTheFieldFromIt) {
 
     EXPECT_EQ(shared->owner(), &owner.component());
     EXPECT_EQ(shared->viewCount(), 0u);
-    shared->setText(L"not the field's any more");
-    EXPECT_EQ(field->text(), L"");
+    shared->setText(u"not the field's any more");
+    EXPECT_EQ(field->text(), u"");
 
     field->destroy();
     delete field;
@@ -2086,11 +2131,11 @@ TEST(TextControl, SetModelRewiresContentSizeChangeNotificationToTheNewModel) {
     EXPECT_GE(contentSizeChangedCount, 1) << "setModel() itself should notify";
 
     int countBeforeOldModelChange = contentSizeChangedCount;
-    oldModel->setText(L"typed into the replaced model");
+    oldModel->setText(u"typed into the replaced model");
     EXPECT_EQ(contentSizeChangedCount, countBeforeOldModelChange) << "the replaced model no longer reaches the control";
 
     int countAfterSwap = contentSizeChangedCount;
-    textControl->model().setText(L"typed after swap");
+    textControl->model().setText(u"typed after swap");
 
     EXPECT_GT(contentSizeChangedCount, countAfterSwap) << "a change on the NEW model should still reach handleModelChanged after the swap";
 
@@ -2112,9 +2157,9 @@ TEST(TextControl, SetModelRewiresContentSizeChangeNotificationToTheNewModel) {
 
 namespace {
 
-const std::wstring kManyLines =
-    L"line one\nline two\nline three\nline four\nline five\nline six\n"
-    L"line seven\nline eight\nline nine\nline ten";
+const std::u16string kManyLines =
+    u"line one\nline two\nline three\nline four\nline five\nline six\n"
+    u"line seven\nline eight\nline nine\nline ten";
 
 }  // namespace
 
@@ -2154,7 +2199,7 @@ TEST(TextControl, ReportsRealContentHeightEvenBeforeAnyPaintCall) {
 TEST(TextControl, ReportsBoundsSizeWhenContentFits) {
     auto* textControl = new TextControl();
     textControl->setBounds(Rect(0, 0, 100, 60));
-    textControl->setText(L"short");
+    textControl->setText(u"short");
 
     Size reported = textControl->contentSize();
 
@@ -4370,7 +4415,7 @@ TEST(TextControl, ColorRunsRecolorTheirRangeOfTheText) {
     TestOwner owner;
     auto& textControl = *owner.make<TextControl>();
     textControl.setBounds(Rect(0, 0, 300, 40));
-    textControl.setText(L"WWWWWW plain");
+    textControl.setText(u"WWWWWW plain");
     textControl.setTextColor(Color(0.0f, 0.0f, 0.0f, 1.0f));
     ASSERT_EQ(redTextPixels(textControl), 0u);
 
@@ -4404,7 +4449,7 @@ TEST(TextControl, HighlightsCurrentLineTintsTheFullLineWidthPastTheTextItself) {
     TestOwner owner;
     auto& textControl = *owner.make<TextControl>();
     textControl.setBounds(Rect(0, 0, 300, 40));
-    textControl.setText(L"ab");
+    textControl.setText(u"ab");
     textControl.caret().setPosition(text::TextPosition(0));
 
     const std::uint32_t before = pixelAt(textControl, 300, 40, 250, 10);   // far right of "ab", same line
@@ -4417,7 +4462,7 @@ TEST(TextControl, HighlightsCurrentLineIsOffByDefault) {
     TestOwner owner;
     auto& textControl = *owner.make<TextControl>();
     textControl.setBounds(Rect(0, 0, 300, 40));
-    textControl.setText(L"ab");
+    textControl.setText(u"ab");
     textControl.caret().setPosition(text::TextPosition(0));
     EXPECT_FALSE(textControl.highlightsCurrentLine());
 }
@@ -4429,7 +4474,7 @@ TEST(TextControl, HighlightsCurrentLineStaysThroughAnActiveSelection) {
     TestOwner owner;
     auto& textControl = *owner.make<TextControl>();
     textControl.setBounds(Rect(0, 0, 300, 40));
-    textControl.setText(L"ab");
+    textControl.setText(u"ab");
     textControl.caret().setPosition(text::TextPosition(0));
 
     const std::uint32_t before = pixelAt(textControl, 300, 40, 250, 10);
@@ -4443,7 +4488,7 @@ TEST(TextControl, ColorRunsPastTheEndOfTheTextAreIgnored) {
     TestOwner owner;
     auto& textControl = *owner.make<TextControl>();
     textControl.setBounds(Rect(0, 0, 300, 40));
-    textControl.setText(L"abc");
+    textControl.setText(u"abc");
     textControl.setColorRuns({ text::TextColorRun{ 2, 50, Color(1.0f, 0.0f, 0.0f, 1.0f) },
                                text::TextColorRun{ 10, 5, Color(0.0f, 1.0f, 0.0f, 1.0f) } });
 
@@ -4481,7 +4526,7 @@ namespace {
 
     TextControl& decoratedText(TextControl& textControl) {
         textControl.setBounds(Rect(0, 0, 300, 40));
-        textControl.setText(L"alpha beta gamma");
+        textControl.setText(u"alpha beta gamma");
         textControl.setTextColor(Color(0.0f, 0.0f, 0.0f, 1.0f));
         return textControl;
     }
@@ -4631,7 +4676,7 @@ TEST(TextControlLineAnnotations, TheFirstListedWinsItsLineEvenWhenItsOffsetIsLat
     green.offset = 3;
     green.lineBackground = Color(0.0f, 1.0f, 0.0f, 1.0f);
     textControl.setLineAnnotations({ red, green });
-    textControl.model().insert(0, L"abc ");   // shifted, still in step
+    textControl.model().insert(0, u"abc ");   // shifted, still in step
     EXPECT_GT(colorPixels(textControl, 0), 3000u);
     EXPECT_EQ(colorPixels(textControl, 1), 0u);
 }
@@ -4645,7 +4690,7 @@ TEST(TextControlLineAnnotations, AnnotationsMoveWithEditsBeforeThem) {
     annotation.text = "x";
     textControl.setLineAnnotations({ annotation });
 
-    textControl.model().insert(0, L"abc ");
+    textControl.model().insert(0, u"abc ");
     ASSERT_EQ(textControl.lineAnnotations().size(), 1u);
     EXPECT_EQ(textControl.lineAnnotations()[0].offset, 10u);
 }
@@ -4692,7 +4737,7 @@ namespace {
         return pixels;
     }
 
-    const std::wstring kLongLine = L"a long line of text that is a good deal wider than a hundred pixel control could ever show";
+    const std::u16string kLongLine = u"a long line of text that is a good deal wider than a hundred pixel control could ever show";
 }
 
 TEST(TextControlWordWrap, WrappingIsTheDefaultAndTheContentIsNeverWiderThanTheView) {
@@ -4702,7 +4747,7 @@ TEST(TextControlWordWrap, WrappingIsTheDefaultAndTheContentIsNeverWiderThanTheVi
     textControl.setText(kLongLine);
 
     EXPECT_TRUE(textControl.wordWrap());
-    EXPECT_FLOAT_EQ(textControl.contentSize().width, 100.0f);
+    EXPECT_FLOAT_EQ(textControl.contentSize().width, textControl.controller().textArea().width());   // the text area: the view less its padding
     EXPECT_GT(textControl.contentSize().height, 40.0f) << "it wrapped onto several rows";
 }
 
@@ -4722,10 +4767,10 @@ TEST(TextControlWordWrap, ShortTextWithWrappingOffIsNeverNarrowerThanTheView) {
     TestOwner owner;
     auto& textControl = *owner.make<TextControl>();
     textControl.setBounds(Rect(0, 0, 300, 40));
-    textControl.setText(L"abc");
+    textControl.setText(u"abc");
     textControl.setWordWrap(false);
 
-    EXPECT_FLOAT_EQ(textControl.contentSize().width, 300.0f);
+    EXPECT_FLOAT_EQ(textControl.contentSize().width, textControl.controller().textArea().width());
 }
 
 TEST(TextControlWordWrap, TheTextIsDrawnShiftedBySidewaysScrolling) {
@@ -4816,7 +4861,7 @@ namespace {
         return scan;
     }
 
-    TextControl& styledText(TextControl& textControl, const std::wstring& text) {
+    TextControl& styledText(TextControl& textControl, const std::u16string& text) {
         textControl.setBounds(Rect(0, 0, 400, 40));
         textControl.setFont(Font("Segoe UI", 16.0f));
         textControl.setText(text);
@@ -4828,14 +4873,14 @@ namespace {
 TEST(TextControlFontRuns, BoldWidensTheTextAndMovesTheCaretPositionsAfterIt) {
     TestOwner owner;
     auto& plain = *owner.make<TextControl>();
-    styledText(plain, L"mmmmmm x");
+    styledText(plain, u"mmmmmm x");
     plain.controller().ensureLayoutUpToDate();
     Point plainX;
     float height = 0.0f;
     plain.controller().layoutEngine().hitTestPosition(text::TextPosition(7), plainX, height);
 
     auto& bold = *owner.make<TextControl>();
-    styledText(bold, L"mmmmmm x");
+    styledText(bold, u"mmmmmm x");
     text::TextFontRun run;
     run.start = 0;
     run.length = 6;
@@ -4852,7 +4897,7 @@ TEST(TextControlFontRuns, BoldWidensTheTextAndMovesTheCaretPositionsAfterIt) {
 TEST(TextControlFontRuns, TheDrawnBoldTextEndsWhereItsHitTestRectEnds) {
     TestOwner owner;
     auto& textControl = *owner.make<TextControl>();
-    styledText(textControl, L"mmmmmmmm");
+    styledText(textControl, u"mmmmmmmm");
     text::TextFontRun run;
     run.start = 0;
     run.length = 8;
@@ -4863,16 +4908,17 @@ TEST(TextControlFontRuns, TheDrawnBoldTextEndsWhereItsHitTestRectEnds) {
     const std::vector<Rect> rects = textControl.controller().layoutEngine().hitTestRange(text::TextRange(0, 8));
     ASSERT_FALSE(rects.empty());
     ASSERT_GE(scan.rightmostInk, 0);
-    EXPECT_LE(scan.rightmostInk, rects.back().right() + 1.0f);
-    EXPECT_GE(scan.rightmostInk, rects.back().right() - 4.0f);
+    const float areaLeft = textControl.controller().textArea().left();   // rects are in the text area's space, the ink scan in the view's
+    EXPECT_LE(scan.rightmostInk, areaLeft + rects.back().right() + 1.0f);
+    EXPECT_GE(scan.rightmostInk, areaLeft + rects.back().right() - 4.0f);
 }
 
 TEST(TextControlFontRuns, UnderlineAddsInkBelowTheText) {
     TestOwner owner;
     auto& plain = *owner.make<TextControl>();
-    styledText(plain, L"abc abc abc");
+    styledText(plain, u"abc abc abc");
     auto& underlined = *owner.make<TextControl>();
-    styledText(underlined, L"abc abc abc");
+    styledText(underlined, u"abc abc abc");
     text::TextFontRun run;
     run.start = 0;
     run.length = 11;
@@ -4886,9 +4932,9 @@ TEST(TextControlFontRuns, UnderlineAddsInkBelowTheText) {
 TEST(TextControlFontRuns, ItalicChangesTheDrawnGlyphs) {
     TestOwner owner;
     auto& plain = *owner.make<TextControl>();
-    styledText(plain, L"lllllll");
+    styledText(plain, u"lllllll");
     auto& italic = *owner.make<TextControl>();
-    styledText(italic, L"lllllll");
+    styledText(italic, u"lllllll");
     text::TextFontRun run;
     run.start = 0;
     run.length = 7;
@@ -4974,7 +5020,7 @@ TEST(TextStyles, ATextControlStylesItsRangesAndRestylesWhenTheSheetChanges) {
     TestOwner owner;
     auto& textControl = *owner.make<TextControl>();
     textControl.setBounds(Rect(0, 0, 300, 40));
-    textControl.setText(L"auto x = 1; // note");
+    textControl.setText(u"auto x = 1; // note");
     textControl.setStyledRanges({ { 0, 4, "keyword" }, { 12, 7, "comment" } });
     EXPECT_TRUE(textControl.colorRuns().empty()) << "nothing to resolve names against yet";
 
@@ -5020,7 +5066,7 @@ TEST(TextStyles, LayersDrawAsIfTheirRangesWereOneList) {
 
     TextControl textControl;
     textControl.setBounds(Rect(0, 0, 300, 40));
-    textControl.setText(L"auto x = 1; // note");
+    textControl.setText(u"auto x = 1; // note");
     textControl.setStyleSheet(sheet);
     textControl.setStyleLayer(2, tints);
     textControl.setStyleLayer(0, colors);
@@ -5042,7 +5088,7 @@ TEST(TextStyles, LayersDrawAsIfTheirRangesWereOneList) {
 TEST(TextStyles, ReplacingATintLayerLeavesTheColorRunsAlone) {
     TextControl textControl;
     textControl.setBounds(Rect(0, 0, 300, 40));
-    textControl.setText(L"auto x = 1; // note");
+    textControl.setText(u"auto x = 1; // note");
     textControl.setStyleSheet(layeredSheet());
     textControl.setStyleLayer(0, { { 0, 4, "keyword" } });
     const text::TextColorRun* before = textControl.colorRuns().data();
@@ -5059,11 +5105,11 @@ TEST(TextStyles, ReplacingATintLayerLeavesTheColorRunsAlone) {
 TEST(TextStyles, EditsMoveTheLayersAlongWithTheText) {
     TextControl textControl;
     textControl.setBounds(Rect(0, 0, 300, 40));
-    textControl.setText(L"auto x = 1; // note");
+    textControl.setText(u"auto x = 1; // note");
     textControl.setStyleSheet(layeredSheet());
     textControl.setStyleLayer(0, { { 0, 4, "keyword" }, { 12, 7, "comment" } });
 
-    textControl.model().insert(0, L"  ");
+    textControl.model().insert(0, u"  ");
     textControl.model().remove(text::TextRange(14, 2));   // "//" goes: the comment shrinks to 5
     ASSERT_EQ(textControl.styleLayer(0).size(), 2u);
     EXPECT_EQ(textControl.styleLayer(0)[0].start, 2u);
@@ -5083,7 +5129,7 @@ TEST(TextStyles, ALayerExpandedWithAnotherSheetIsExpandedAgain) {
     auto* old = layeredSheet(&owner);
     TextControl textControl;
     textControl.setBounds(Rect(0, 0, 300, 40));
-    textControl.setText(L"auto x = 1;");
+    textControl.setText(u"auto x = 1;");
     textControl.setStyleSheet(sampleSheet(Color(0.0f, 0.5f, 0.0f, 1.0f)));
 
     const std::vector<text::TextStyleRange> ranges = { { 0, 4, "keyword" } };
@@ -5106,13 +5152,13 @@ TEST(TextStyles, AStyleFontSizeChangesTheLayout) {
 
     auto& plain = *owner.make<TextControl>();
     plain.setBounds(Rect(0, 0, 400, 80));
-    plain.setText(L"small BIG");
+    plain.setText(u"small BIG");
     plain.controller().ensureLayoutUpToDate();
     const std::vector<Rect> plainRects = plain.controller().layoutEngine().hitTestRange(text::TextRange(6, 3));
 
     auto& styled = *owner.make<TextControl>();
     styled.setBounds(Rect(0, 0, 400, 80));
-    styled.setText(L"small BIG");
+    styled.setText(u"small BIG");
     styled.setStyleSheet(sheet);
     styled.setStyledRanges({ { 6, 3, "big" } });
     styled.controller().ensureLayoutUpToDate();
@@ -5287,11 +5333,11 @@ TEST(TextFieldPlaceholder, TextReplacesItAndClearingBringsItBack) {
     field.setPlaceholder("Search");
     const std::vector<std::uint32_t> empty = renderField(field);
 
-    field.setText(L"abc");
+    field.setText(u"abc");
     EXPECT_NE(renderField(field), empty);
-    EXPECT_EQ(field.text(), L"abc");
+    EXPECT_EQ(field.text(), u"abc");
 
-    field.setText(L"");
+    field.setText(u"");
     EXPECT_EQ(renderField(field), empty);
 }
 
@@ -5311,7 +5357,7 @@ TEST(TextFieldPlaceholder, IsAReflectedProperty) {
 TEST(TextController, EditStateChangesAreReported) {
     TestOwner owner;
     auto& control = *owner.make<TextControl>();
-    control.setText(L"hello\nworld");
+    control.setText(u"hello\nworld");
     int changes = 0;
     control.controller().onEditStateChanged.add([&changes](TextController&) {
         ++changes;
@@ -5404,4 +5450,206 @@ TEST(TextStyles, ALaterRunWinsAsTheBackdropOfAnOverlay) {
     text::ExpandedTextStyles out = text::expandTextStyles(*sheet, { { 0, 6, "keyword" }, { 0, 6, "green" }, { 0, 6, "dim" } });
     ASSERT_EQ(out.colorRuns.size(), 3u);
     EXPECT_EQ(out.colorRuns[2].color, Color(0.0f, 0.0f, 0.0f, 1.0f)) << "green times black";
+}
+
+TEST(TextField, ASurrogatePairIsMovedOverAndDeletedAsOneCharacter) {
+    newui::TextField field;
+    field.setBounds(newui::Rect(0, 0, 200, 24));
+    auto& text = field.controller();
+    text.model().setText(u"a\U0001F600b");
+    text.caret().setPosition(newui::text::TextPosition(3));
+
+    text.handleKeyDown(newui::kmUndefined, 0, 1, newui::vkLeftArrow);
+    EXPECT_EQ(text.caret().position().offset(), 1u);
+    text.handleKeyDown(newui::kmUndefined, 0, 1, newui::vkRightArrow);
+    EXPECT_EQ(text.caret().position().offset(), 3u);
+    text.handleKeyDown(newui::kmUndefined, 0, 1, newui::vkBackSpace);
+    EXPECT_EQ(text.model().text(), u"ab");
+
+    text.model().setText(u"a\U0001F600b");
+    text.caret().setPosition(newui::text::TextPosition(1));
+    text.handleKeyDown(newui::kmUndefined, 0, 1, newui::vkDelete);
+    EXPECT_EQ(text.model().text(), u"ab");
+}
+
+// Caret stops are grapheme cluster boundaries: a family emoji (joined with ZWJs), a flag (two regional indicators), a
+// letter with a combining accent, a skin-tone emoji and "\r\n" are each one step; plain text steps one unit.
+TEST(TextStorage, CaretStopsAreGraphemeClusterBoundaries) {
+    const std::u16string family = u"\U0001F468\u200D\U0001F469\u200D\U0001F467";   // 8 units
+    const std::u16string flag = u"\U0001F1EF\U0001F1F5";                             // 4 units
+    const std::u16string accented = u"e\u0301";                                        // 2 units
+    const std::u16string thumb = u"\U0001F44D\U0001F3FD";                            // 4 units
+    newui::text::TextStorage storage(u"a" + family + flag + accented + thumb + u"\r\nz");
+    const std::vector<size_t> stops = { 0, 1, 9, 13, 15, 19, 21, 22 };
+    ASSERT_EQ(storage.length(), 22u);
+    for (size_t i = 0; i + 1 < stops.size(); ++i) {
+        EXPECT_EQ(storage.nextCaretStop(stops[i]), stops[i + 1]) << "from " << stops[i];
+        EXPECT_EQ(storage.previousCaretStop(stops[i + 1]), stops[i]) << "from " << stops[i + 1];
+    }
+    EXPECT_EQ(storage.nextCaretStop(22), 22u);
+    EXPECT_EQ(storage.previousCaretStop(0), 0u);
+    // From inside a cluster: to its ends.
+    EXPECT_EQ(storage.nextCaretStop(4), 9u);
+    EXPECT_EQ(storage.previousCaretStop(4), 1u);
+}
+
+TEST(TextStorage, CaretStopsInPlainTextAreEveryUnit) {
+    newui::text::TextStorage storage(u"ab\ncd\u00E9");
+    for (size_t i = 0; i < storage.length(); ++i) {
+        EXPECT_EQ(storage.nextCaretStop(i), i + 1);
+        EXPECT_EQ(storage.previousCaretStop(i + 1), i);
+    }
+}
+
+TEST(TextField, AnEmojiSequenceIsMovedOverAndDeletedAsOneCharacter) {
+    newui::TextField field;
+    field.setBounds(newui::Rect(0, 0, 200, 24));
+    auto& text = field.controller();
+    const std::u16string family = u"\U0001F468\u200D\U0001F469\u200D\U0001F467";
+    text.model().setText(u"a" + family + u"b");
+    text.caret().setPosition(newui::text::TextPosition(9));
+
+    text.handleKeyDown(newui::kmUndefined, 0, 1, newui::vkLeftArrow);
+    EXPECT_EQ(text.caret().position().offset(), 1u);
+    text.handleKeyDown(newui::kmUndefined, 0, 1, newui::vkRightArrow);
+    EXPECT_EQ(text.caret().position().offset(), 9u);
+    text.handleKeyDown(newui::kmUndefined, 0, 1, newui::vkBackSpace);
+    EXPECT_EQ(text.model().text(), u"ab");
+
+    text.model().setText(u"a" + family + u"b");
+    text.caret().setPosition(newui::text::TextPosition(1));
+    text.handleKeyDown(newui::kmUndefined, 0, 1, newui::vkDelete);
+    EXPECT_EQ(text.model().text(), u"ab");
+
+    text.model().setText(u"e\u0301x");
+    text.caret().setPosition(newui::text::TextPosition(0));
+    text.handleKeyDown(newui::kmShift, 0, 1, newui::vkRightArrow);
+    EXPECT_EQ(text.caret().position().offset(), 2u) << "Shift+Right selects the accented letter whole";
+}
+
+namespace {
+    // RootView::navigateButton() is protected: what each platform's window calls.
+    class NavigateRootView : public newui::RootView {
+    public:
+        using newui::RootView::RootView;
+        using newui::RootView::navigateButton;
+    };
+}
+
+// A mouse's back and forward side buttons go to onNavigateButton, from the view under the pointer up to the
+// nearest ancestor that handles them - never to onMouseDown, so a control that takes any press as a click (Button,
+// a list row) isn't clicked by them.
+TEST(RootViewMouseEvents, SideButtonsBubbleToOnNavigateButtonAndAreNotPresses) {
+    auto* root = new NavigateRootView(nullptr, newui::Rect(0, 0, 200, 200), "root");
+
+    auto* container = new newui::SubView();
+    container->setBounds(newui::Rect(20, 20, 100, 100));
+    container->setVisible(true);
+    root->addChild(container);
+
+    auto* leaf = new newui::SubView();
+    leaf->setBounds(newui::Rect(5, 5, 30, 30));  // local to container
+    leaf->setVisible(true);
+    container->addChild(leaf);
+
+    struct Seen {
+        newui::View* sender = nullptr;
+        newui::Point pt;
+        std::uint32_t button = 0;
+        std::uint32_t keys = 0;
+    };
+    std::vector<Seen> seen;
+    int rootSaw = 0;
+    int presses = 0;
+    container->onNavigateButton.add([&](newui::View& sender, const newui::Point& pt, std::uint32_t button, std::uint32_t keys) {
+        seen.push_back(Seen{ &sender, pt, button, keys });
+        return newui::SyncReturn::Handled;
+    });
+    root->onNavigateButton.add([&](newui::View&, const newui::Point&, std::uint32_t, std::uint32_t) {
+        ++rootSaw;
+        return newui::SyncReturn::Ignored;
+    });
+    const auto press = [&](newui::View&, const newui::Point&, std::uint32_t, std::uint32_t) {
+        ++presses;
+        return newui::SyncReturn::Handled;
+    };
+    leaf->onMouseDown.add(press);
+    container->onMouseDown.add(press);
+
+    // root-local (30,30) -> container-local (10,10) -> leaf-local (5,5).
+    root->navigateButton(newui::Point(30, 30), newui::mbmBackButton, newui::kmShift);
+    root->navigateButton(newui::Point(30, 30), newui::mbmForwardButton, 0);
+
+    EXPECT_EQ(rootSaw, 2) << "the root view's own handler sees each first";
+    ASSERT_EQ(seen.size(), 2u);
+    EXPECT_EQ(seen[0].sender, container);
+    EXPECT_FLOAT_EQ(seen[0].pt.x, 10.0f);
+    EXPECT_FLOAT_EQ(seen[0].pt.y, 10.0f);
+    EXPECT_EQ(seen[0].button, std::uint32_t(newui::mbmBackButton));
+    EXPECT_EQ(seen[0].keys, std::uint32_t(newui::kmShift));
+    EXPECT_EQ(seen[1].button, std::uint32_t(newui::mbmForwardButton));
+    EXPECT_EQ(presses, 0);
+
+    // Handled by the root view itself: no further.
+    root->onNavigateButton.add([&](newui::View&, const newui::Point&, std::uint32_t, std::uint32_t) {
+        return newui::SyncReturn::Handled;
+    });
+    root->navigateButton(newui::Point(30, 30), newui::mbmBackButton, 0);
+    EXPECT_EQ(seen.size(), 2u);
+
+    root->destroy();
+    delete root;
+}
+
+namespace {
+    std::vector<std::size_t> caretStopsPressing(newui::TextController& text, std::uint32_t key, int presses) {
+        std::vector<std::size_t> stops;
+        for (int i = 0; i < presses; ++i) {
+            text.handleKeyDown(newui::kmUndefined, 0, 1, key);
+            stops.push_back(text.caret().position().offset());
+        }
+        return stops;
+    }
+}
+
+TEST(TextField, LeftAndRightMoveTheWayTheyPointInRightToLeftText) {
+    newui::TextField field;
+    field.setBounds(newui::Rect(0, 0, 300, 24));
+    auto& text = field.controller();
+
+    // Drawn "abc", then the Hebrew right to left (gimel bet alef), then "def". The caret before a right-to-left letter
+    // is drawn at its right edge, so offsets 3 and 6 are both drawn at the left of "d", and none is drawn between "c" and
+    // gimel: the caret steps over that place.
+    text.model().setText(u"abc\u05D0\u05D1\u05D2def");
+    text.caret().setPosition(newui::text::TextPosition(0));
+    EXPECT_EQ(caretStopsPressing(text, newui::vkRightArrow, 9), (std::vector<std::size_t>{1, 2, 5, 4, 3, 7, 8, 9, 9}));
+    EXPECT_EQ(caretStopsPressing(text, newui::vkLeftArrow, 9), (std::vector<std::size_t>{8, 7, 6, 4, 5, 2, 1, 0, 0}));
+
+    // All right to left: Left goes on through the text, Right back to its start.
+    text.model().setText(u"\u05D0\u05D1\u05D2");
+    text.caret().setPosition(newui::text::TextPosition(0));
+    EXPECT_EQ(caretStopsPressing(text, newui::vkLeftArrow, 4), (std::vector<std::size_t>{1, 2, 3, 3}));
+    EXPECT_EQ(caretStopsPressing(text, newui::vkRightArrow, 4), (std::vector<std::size_t>{2, 1, 0, 0}));
+
+    // Shift extends the selection the same way.
+    text.caret().setPosition(newui::text::TextPosition(0));
+    text.handleKeyDown(newui::kmShift, 0, 1, newui::vkLeftArrow);
+    text.handleKeyDown(newui::kmShift, 0, 1, newui::vkLeftArrow);
+    ASSERT_FALSE(text.selection().isEmpty());
+    EXPECT_EQ(text.selection().ranges()[0].start(), 0u);
+    EXPECT_EQ(text.selection().ranges()[0].length(), 2u);
+}
+
+TEST(TextControl, LeftAtTheEndOfARightToLeftLineGoesOnToTheNextLine) {
+    newui::TextControl view;
+    view.setBounds(newui::Rect(0, 0, 300, 120));
+    auto& text = view.controller();
+    text.model().setText(u"\u05D0\u05D1\nxy");
+    text.caret().setPosition(newui::text::TextPosition(2));
+    text.handleKeyDown(newui::kmUndefined, 0, 1, newui::vkLeftArrow);
+    EXPECT_EQ(text.caret().position().offset(), 3u);
+    text.handleKeyDown(newui::kmUndefined, 0, 1, newui::vkLeftArrow);
+    EXPECT_EQ(text.caret().position().offset(), 2u) << "xy is left to right: Left at its start goes back a line, as always";
+    text.handleKeyDown(newui::kmUndefined, 0, 1, newui::vkRightArrow);
+    EXPECT_EQ(text.caret().position().offset(), 1u) << "back in the right-to-left line, Right goes the way it points";
 }

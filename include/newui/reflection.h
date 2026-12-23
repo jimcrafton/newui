@@ -31,6 +31,24 @@ namespace newui::reflection {
     class DefaultSnapshot;
     class Property;
 
+    // Forward declarations: templates below call these with dependent
+    // arguments, and two-phase lookup (Clang/GCC, and MSVC in /permissive-)
+    // only finds names declared before the template definition. The
+    // definitions are near the end of this file.
+    inline const Class* classinfo(std::type_index type);
+    inline const Class* classinfo(const std::string& name);
+
+    // Makes a type dependent on a template parameter so member access on it
+    // is checked at instantiation, not at template definition. Class and
+    // Property are only forward-declared where the field/property templates
+    // are defined; MSVC (without /permissive-) tolerates calling their members
+    // there, Clang/GCC do not.
+    namespace detail {
+        template<typename Tag, typename T> struct DependentHelper { using type = T; };
+    }
+    template<typename Tag, typename T>
+    using DependentOn = typename detail::DependentHelper<Tag, T>::type;
+
 
 
     class ClassWriter {
@@ -277,18 +295,10 @@ namespace newui::reflection {
             friend constexpr auto accessThiefGet(Tag) { return Member; }
         };
 
-        // typeid's name with only MSVC's leading "class "/"struct "/"enum "/"union " removed - the
-        // namespace stays (unlike demangleTypeName(), which drops it).
+        // typeid's name with the namespace kept (unlike demangleTypeName(), which drops it):
+        // "newui::Size" on every compiler.
         inline std::string qualifiedTypeName(const std::type_info& info) {
-            std::string name = info.name();
-            for (const char* prefix : { "class ", "struct ", "enum ", "union " }) {
-                const std::size_t length = std::char_traits<char>::length(prefix);
-                if (name.compare(0, length, prefix) == 0) {
-                    name.erase(0, length);
-                    break;
-                }
-            }
-            return name;
+            return readableTypeName(info);
         }
 
         // T as C++ source spells it, minus references: "const newui::Size", "int*", "const View* const".
@@ -745,20 +755,20 @@ namespace newui::reflection {
         // readValue()'s scalar path otherwise - same two-way split
         // TypedProperty::write()/read() already use for the same reason.
         void write(void* instancePtr, ClassWriter* writer) const override {
-            if (const Class* nestedClazz = classinfo(typeid(ValueT)); nestedClazz != nullptr) {
+            if (const DependentOn<SourceT, Class>* nestedClazz = classinfo(typeid(ValueT)); nestedClazz != nullptr) {
                 nestedClazz->write(address(instancePtr), writer, name());
                 return;
             }
-            Property::writeValue(name(), typeid(ValueT), get(instancePtr), instancePtr, writer);
+            DependentOn<SourceT, Property>::writeValue(name(), typeid(ValueT), get(instancePtr), instancePtr, writer);
         }
 
         void read(void* instancePtr, ClassReader* reader) const override {
-            if (const Class* nestedClazz = classinfo(typeid(ValueT)); nestedClazz != nullptr) {
+            if (const DependentOn<SourceT, Class>* nestedClazz = classinfo(typeid(ValueT)); nestedClazz != nullptr) {
                 void* nestedPtr = address(instancePtr);
                 if (tryReadStringValue(nestedClazz, nestedPtr, name(), reader)) {
                     return;
                 }
-                const Class* resolvedClazz = reader->beginObject(name());
+                const DependentOn<SourceT, Class>* resolvedClazz = reader->beginObject(name());
                 if (resolvedClazz != nullptr && resolvedClazz->isOrDerivesFrom(nestedClazz)) {
                     bool onHeap = false;
                     reader->readInto(resolvedClazz, nestedPtr, onHeap);
@@ -767,7 +777,7 @@ namespace newui::reflection {
                 return;
             }
             std::any val;
-            Property::readValue(name(), typeid(ValueT), val, instancePtr, reader);
+            DependentOn<SourceT, Property>::readValue(name(), typeid(ValueT), val, instancePtr, reader);
             // val stays empty when ValueT is a type readValue() has no
             // case for at all (not a registered Class/Enum, not one of
             // its known scalar leaf types - e.g. a Delegate<> field
@@ -1380,7 +1390,7 @@ namespace newui::reflection {
         // value, just no live storage location backing it to take the
         // address of.
         void write(void* instancePtr, ClassWriter* writer) const override {
-            if (const Class* nestedClazz = classinfo(type()); nestedClazz != nullptr) {
+            if (const DependentOn<SourceT, Class>* nestedClazz = classinfo(type()); nestedClazz != nullptr) {
                 if (isAddressable()) {
                     if (void* nestedPtr = address(instancePtr); nestedPtr != nullptr) {
                         // Resolve the *actual* runtime Class of whatever's
@@ -1404,7 +1414,7 @@ namespace newui::reflection {
                         // came from. Falls back to nestedClazz itself if
                         // the pointee's real runtime type was never
                         // registered.
-                        const Class* runtimeClazz = classinfo(typeid(*static_cast<ValueT*>(nestedPtr)));
+                        const DependentOn<SourceT, Class>* runtimeClazz = classinfo(typeid(*static_cast<ValueT*>(nestedPtr)));
                         (runtimeClazz != nullptr ? runtimeClazz : nestedClazz)->write(nestedPtr, writer, this->name());
                     }
                 } else if constexpr (kCopyable) {
@@ -1441,7 +1451,7 @@ namespace newui::reflection {
         //     heap involved), then hand the finished value to the real
         //     setter by copy.
         void read(void* instancePtr, ClassReader* reader) const override {
-            if (const Class* nestedClazz = classinfo(type()); nestedClazz != nullptr) {
+            if (const DependentOn<SourceT, Class>* nestedClazz = classinfo(type()); nestedClazz != nullptr) {
                 // "@name": a component written in full elsewhere in the document - set once it is all read.
                 if constexpr (std::is_base_of_v<Component, ValueT>) {
                     if (reader->valueIsString(name())) {
@@ -1492,7 +1502,7 @@ namespace newui::reflection {
                     //     type change has to replace the object, nothing
                     //     else can safely have been relying on the old
                     //     one's identity anyway.
-                    const Class* resolvedClazz = reader->beginObject(name());
+                    const DependentOn<SourceT, Class>* resolvedClazz = reader->beginObject(name());
                     if (resolvedClazz != nullptr && resolvedClazz->isOrDerivesFrom(nestedClazz)) {
                         void* existingPtr = address(instancePtr);
                         bool sameType = existingPtr != nullptr &&
@@ -1513,7 +1523,7 @@ namespace newui::reflection {
                         if (tryReadStringValue(nestedClazz, nestedPtr, name(), reader)) {
                             return;
                         }
-                        const Class* resolvedClazz = reader->beginObject(name());
+                        const DependentOn<SourceT, Class>* resolvedClazz = reader->beginObject(name());
                         if (resolvedClazz != nullptr && resolvedClazz->isOrDerivesFrom(nestedClazz)) {
                             bool onHeap = false;
                             reader->readInto(resolvedClazz, nestedPtr, onHeap);
@@ -1532,7 +1542,7 @@ namespace newui::reflection {
                         set(instancePtr, std::any(temp));
                         return;
                     }
-                    const Class* resolvedClazz = reader->beginObject(name());
+                    const DependentOn<SourceT, Class>* resolvedClazz = reader->beginObject(name());
                     if (resolvedClazz != nullptr && resolvedClazz->isOrDerivesFrom(nestedClazz)) {
                         void* tempPtr = &temp;
                         bool onHeap = false;
@@ -2038,10 +2048,10 @@ namespace newui::reflection {
                         // own childViews_ loop) before falling through to
                         // construct a proper replacement.
                         const Class* peekedClazz = reader->peekElementType();
-                        const Class* existingClazz = classinfo(typeid(*existing));
+                        const DependentOn<SourceT, Class>* existingClazz = classinfo(typeid(*existing));
                         if (peekedClazz == nullptr || peekedClazz == existingClazz) {
-                            if (const Class* nestedClazz = classinfo(typeid(PointeeT)); nestedClazz != nullptr) {
-                                const Class* resolvedClazz = reader->beginObject("");
+                            if (const DependentOn<SourceT, Class>* nestedClazz = classinfo(typeid(PointeeT)); nestedClazz != nullptr) {
+                                const DependentOn<SourceT, Class>* resolvedClazz = reader->beginObject("");
                                 if (resolvedClazz != nullptr && resolvedClazz->isOrDerivesFrom(nestedClazz)) {
                                     void* existingPtr = existing;
                                     bool onHeap = false;
@@ -2117,8 +2127,8 @@ namespace newui::reflection {
                 // (same assumption writeItem()'s own runtime-type lookup
                 // above already relies on for the write side).
                 using PointeeT = std::remove_pointer_t<ElementT>;
-                if (const Class* nestedClazz = classinfo(typeid(PointeeT)); nestedClazz != nullptr) {
-                    const Class* resolvedClazz = reader->beginObject("");
+                if (const DependentOn<SourceT, Class>* nestedClazz = classinfo(typeid(PointeeT)); nestedClazz != nullptr) {
+                    const DependentOn<SourceT, Class>* resolvedClazz = reader->beginObject("");
                     void* raw = nullptr;
                     if (resolvedClazz != nullptr && resolvedClazz->isOrDerivesFrom(nestedClazz)) {
                         bool onHeap = false;
@@ -2130,10 +2140,10 @@ namespace newui::reflection {
                     }
                 }
                 return std::any();
-            } else if (const Class* nestedClazz = classinfo(elementType()); nestedClazz != nullptr) {
+            } else if (const DependentOn<SourceT, Class>* nestedClazz = classinfo(elementType()); nestedClazz != nullptr) {
                 if constexpr (std::is_default_constructible_v<ElementT> && std::is_copy_constructible_v<ElementT>) {
                     ElementT value{};
-                    const Class* resolvedClazz = reader->beginObject("");
+                    const DependentOn<SourceT, Class>* resolvedClazz = reader->beginObject("");
                     if (resolvedClazz != nullptr && resolvedClazz->isOrDerivesFrom(nestedClazz)) {
                         void* valuePtr = &value;
                         bool onHeap = false;
@@ -3564,7 +3574,7 @@ namespace newui::reflection {
             static_assert(std::is_base_of_v<BaseT, T>,
                 "ClassBuilder<T>::base<BaseT>(): BaseT must actually be a base class of T");
 
-            const Class* baseClass = ReflectionRegistry::getClass(std::type_index(typeid(BaseT)));
+            const Class* baseClass = classinfo(std::type_index(typeid(BaseT)));
             if (!baseClass) {
                 throw std::logic_error(
                     "ClassBuilder<" + demangleTypeName(typeid(T)) + ">::base<" + demangleTypeName(typeid(BaseT)) +

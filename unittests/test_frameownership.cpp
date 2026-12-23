@@ -13,6 +13,7 @@
 #include "newui/runloop.h"
 #include "newui/subview.h"
 #include "newui/toolframe.h"
+#include "newui/win32/nativehandles.h"
 
 #include <gtest/gtest.h>
 
@@ -127,7 +128,7 @@ private:
 
 void showHidden(Frame& frame) {
     ASSERT_TRUE(frame.initialize());
-    ::ShowWindow(frame.frameHandle(), SW_HIDE);
+    ::ShowWindow(newui::win32::toHWND(frame.frameHandle()), SW_HIDE);
 }
 
 class FrameOwnership : public ::testing::Test {
@@ -153,7 +154,7 @@ TEST_F(FrameOwnership, AFrameIsAComponentThatOwnsItsRootView) {
     EXPECT_FALSE(frame.isInitialized());
     showHidden(frame);
     EXPECT_TRUE(frame.isInitialized());
-    const HWND window = frame.frameHandle();
+    const HWND window = newui::win32::toHWND(frame.frameHandle());
     EXPECT_TRUE(frame.initialize()) << "a second call keeps the window";
     EXPECT_EQ(frame.frameHandle(), window);
     ::DestroyWindow(window);
@@ -164,7 +165,7 @@ TEST_F(FrameOwnership, ADestroyedWindowLeavesNoHandleOrRootView) {
     showHidden(frame);
     Watched<newui::RootView> root(&frame.rootView());
 
-    ::DestroyWindow(frame.frameHandle());
+    ::DestroyWindow(newui::win32::toHWND(frame.frameHandle()));
 
     EXPECT_EQ(frame.frameHandle(), nullptr);
     EXPECT_FALSE(root);
@@ -182,7 +183,7 @@ TEST_F(FrameOwnership, AFrameConstructedOnOneThreadBelongsToItsWindowsThread) {
     LoopThread loop;
     loop.run([&]() {
         showHidden(*frame);
-        ::DestroyWindow(frame->frameHandle());
+        ::DestroyWindow(newui::win32::toHWND(frame->frameHandle()));
         takeQuit();
         EXPECT_EQ(countOf("deleted feature"), 1u);
         EXPECT_EQ(frame->componentCount(), 1u);
@@ -251,7 +252,7 @@ TEST_F(FrameOwnership, FreeingAFrameTakesOwnedFramesThenTheViewsThenItsOtherComp
     auto* main = Application::instance().createFrame<Probe<Frame>>("main");
     Application::instance().setFrame(main);
     showHidden(*main);
-    const HWND mainWindow = main->frameHandle();
+    const HWND mainWindow = newui::win32::toHWND(main->frameHandle());
     main->rootView().addChild(new ProbeView("main view"));
     auto* controller = new ProbeController(*main, "controller");
     main->addComponent(controller);
@@ -320,7 +321,7 @@ TEST_F(FrameOwnership, FreeingAndClosingTakeAFrameApartInTheSameOrder) {
     g_events.clear();
     LoopThread loop;
     loop.run([&]() {
-        ::SendMessage(make()->frameHandle(), WM_CLOSE, 0, 0);
+        ::SendMessage(newui::win32::toHWND(make()->frameHandle()), WM_CLOSE, 0, 0);
         takeQuit();
     });
     loop.run([&]() { EXPECT_EQ(withoutTheFrame(), expected); });
@@ -329,7 +330,7 @@ TEST_F(FrameOwnership, FreeingAndClosingTakeAFrameApartInTheSameOrder) {
 TEST_F(FrameOwnership, OwnedFramesAddedBeforeAControllerStillGoWhileTheWindowExists) {
     auto* main = Application::instance().createFrame<Probe<Frame>>("main");
     showHidden(*main);
-    const HWND mainWindow = main->frameHandle();
+    const HWND mainWindow = newui::win32::toHWND(main->frameHandle());
     auto* tool = main->createOwned<Probe<ToolFrame>>("tool");
     ASSERT_TRUE(tool->initialize(mainWindow));
     tool->onBefore = [&]() { EXPECT_TRUE(::IsWindow(mainWindow)); };
@@ -364,7 +365,7 @@ TEST_F(FrameOwnership, AClosedDialogFreesItsViewsBeforeItsOtherComponents) {
     dialog->rootView().addChild(new ProbeView("field"));
     dialog->createOwned<Probe<newui::Controller>>("controller");
     ASSERT_TRUE(dialog->show());
-    ::SendMessage(dialog->frameHandle(), WM_CLOSE, 0, 0);
+    ::SendMessage(newui::win32::toHWND(dialog->frameHandle()), WM_CLOSE, 0, 0);
     takeQuit();
     ASSERT_EQ(countOf("deleted field"), 0u);
 
@@ -399,7 +400,7 @@ TEST_F(FrameOwnership, ClosingTheMainWindowQuitsOnceAndOwnedFramesStillGoOnce) {
         auto* made = main->createOwned<Probe<ToolFrame>>("tool");
         made->initialize(main->frameHandle());
         tool = made;
-        ::SendMessage(main->frameHandle(), WM_CLOSE, 0, 0);
+        ::SendMessage(newui::win32::toHWND(main->frameHandle()), WM_CLOSE, 0, 0);
         EXPECT_TRUE(takeQuit());
         EXPECT_FALSE(takeQuit());
     });
@@ -424,7 +425,7 @@ TEST_F(FrameOwnership, AClosedWindowIsGoneBeforeItsFrameOwnedControllerIsFreed) 
             EXPECT_EQ(main->frameHandle(), nullptr);
             EXPECT_EQ(countOf("deleted main view"), 1u);
         };
-        ::SendMessage(main->frameHandle(), WM_CLOSE, 0, 0);
+        ::SendMessage(newui::win32::toHWND(main->frameHandle()), WM_CLOSE, 0, 0);
         EXPECT_EQ(countOf("deleted main view"), 1u);
         EXPECT_EQ(countOf("before controller"), 0u) << "freed on a later turn, not inside WM_DESTROY";
         takeQuit();
@@ -442,10 +443,10 @@ TEST_F(FrameOwnership, ASecondFrameClosingDoesNotQuit) {
     Frame second;
     showHidden(second);
 
-    ::SendMessage(second.frameHandle(), WM_CLOSE, 0, 0);
+    ::SendMessage(newui::win32::toHWND(second.frameHandle()), WM_CLOSE, 0, 0);
     EXPECT_FALSE(takeQuit());
 
-    ::SendMessage(main.frameHandle(), WM_CLOSE, 0, 0);
+    ::SendMessage(newui::win32::toHWND(main.frameHandle()), WM_CLOSE, 0, 0);
     EXPECT_TRUE(takeQuit());
 }
 
@@ -453,7 +454,7 @@ TEST_F(FrameOwnership, WithNoMainFrameADestroyedFrameStillQuits) {
     Frame frame;
     showHidden(frame);
 
-    ::DestroyWindow(frame.frameHandle());
+    ::DestroyWindow(newui::win32::toHWND(frame.frameHandle()));
 
     EXPECT_TRUE(takeQuit());
 }
@@ -479,10 +480,10 @@ TEST_F(FrameOwnership, AToolFrameWhoseWindowIsDestroyedFromItsClosedHandlerGoesO
         made->initialize(main->frameHandle());
         made->onClosed.add([&closed](ToolFrame& sender) {
             ++closed;
-            ::DestroyWindow(sender.frameHandle());
+            ::DestroyWindow(newui::win32::toHWND(sender.frameHandle()));
             return SyncReturn::Handled;
         });
-        toolWindow = made->frameHandle();
+        toolWindow = newui::win32::toHWND(made->frameHandle());
         tool = made;
         made->show();
 
@@ -510,12 +511,12 @@ TEST_F(FrameOwnership, ClosingAToolFrameOnlyHidesIt) {
     auto* tool = keeper->createOwned<Probe<ToolFrame>>("tool");
     ASSERT_TRUE(tool->initialize(main.frameHandle()));
 
-    ::SendMessage(tool->frameHandle(), WM_CLOSE, 0, 0);
+    ::SendMessage(newui::win32::toHWND(tool->frameHandle()), WM_CLOSE, 0, 0);
 
     EXPECT_NE(tool->frameHandle(), nullptr);
     EXPECT_FALSE(tool->isDestroying());
     keeper->free();
-    ::DestroyWindow(main.frameHandle());
+    ::DestroyWindow(newui::win32::toHWND(main.frameHandle()));
 }
 
 TEST_F(FrameOwnership, AToolFrameCanBeFreedShownOrHidden) {
@@ -528,8 +529,8 @@ TEST_F(FrameOwnership, AToolFrameCanBeFreedShownOrHidden) {
     ASSERT_TRUE(shown->initialize(main.frameHandle()));
     ASSERT_TRUE(hidden->initialize(main.frameHandle()));
     shown->show();
-    const HWND shownWindow = shown->frameHandle();
-    const HWND hiddenWindow = hidden->frameHandle();
+    const HWND shownWindow = newui::win32::toHWND(shown->frameHandle());
+    const HWND hiddenWindow = newui::win32::toHWND(hidden->frameHandle());
 
     shown->free();
     hidden->free();
@@ -539,7 +540,7 @@ TEST_F(FrameOwnership, AToolFrameCanBeFreedShownOrHidden) {
     EXPECT_FALSE(takeQuit());
     EXPECT_EQ(keeper->componentCount(), 0u);
     keeper->free();
-    ::DestroyWindow(main.frameHandle());
+    ::DestroyWindow(newui::win32::toHWND(main.frameHandle()));
 }
 
 TEST_F(FrameOwnership, FramesWhoseOwnerWindowIsDestroyedTearDownAndReleaseThemselves) {
@@ -559,7 +560,7 @@ TEST_F(FrameOwnership, FramesWhoseOwnerWindowIsDestroyedTearDownAndReleaseThemse
         tool = madeTool;
         popup = madePopup;
 
-        ::DestroyWindow(main->frameHandle());
+        ::DestroyWindow(newui::win32::toHWND(main->frameHandle()));
 
         EXPECT_EQ(countOf("deleted tool view"), 1u);
         EXPECT_TRUE(tool) << "still there until the loop turns";
@@ -583,7 +584,7 @@ TEST_F(FrameOwnership, FreeingAReleasedFrameBeforeTheLoopTurnsFreesItOnce) {
     loop.run([&]() {
         auto* frame = Application::instance().createFrame<Probe<Frame>>("frame");
         showHidden(*frame);
-        ::DestroyWindow(frame->frameHandle());
+        ::DestroyWindow(newui::win32::toHWND(frame->frameHandle()));
         frame->free();
         takeQuit();
     });
@@ -616,16 +617,16 @@ TEST_F(FrameOwnership, ClosingAFrameFromItsOwnViewsEventWithAPostedCloseIsSafe) 
         frame->rootView().addChild(view);
         view->setBounds(Rect(0, 0, 100, 100));
         view->onMouseDown.add([frame](newui::View&, const newui::Point&, int, int) {
-            ::PostMessage(frame->frameHandle(), WM_CLOSE, 0, 0);
+            ::PostMessage(newui::win32::toHWND(frame->frameHandle()), WM_CLOSE, 0, 0);
             return SyncReturn::Handled;
         });
-        ::SendMessage(frame->rootView().windowHandle(), WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(10, 10));
+        ::SendMessage(newui::win32::toHWND(frame->rootView().windowHandle()), WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(10, 10));
         EXPECT_TRUE(reference);
         EXPECT_EQ(countOf("deleted view"), 0u);
     });
     // The posted WM_CLOSE destroys the window, then the frame frees itself through the loop.
     HWND window = nullptr;
-    loop.run([&]() { window = reference ? reference->frameHandle() : nullptr; });
+    loop.run([&]() { window = reference ? newui::win32::toHWND(reference->frameHandle()) : nullptr; });
     int turns = 0;
     bool gone = false;
     while (!gone && turns < 50) {
@@ -647,12 +648,12 @@ TEST(FrameOwnershipDeathTest, FreeingAFrameFromItsOwnEventHandlerAsserts) {
         {
             auto* frame = Application::instance().createFrame<Frame>();
             if (frame->initialize()) {
-                ::ShowWindow(frame->frameHandle(), SW_HIDE);
+                ::ShowWindow(newui::win32::toHWND(frame->frameHandle()), SW_HIDE);
                 frame->onClosed.add([](Frame& sender) {
                     sender.free();
                     return SyncReturn::Handled;
                 });
-                ::SendMessage(frame->frameHandle(), WM_CLOSE, 0, 0);
+                ::SendMessage(newui::win32::toHWND(frame->frameHandle()), WM_CLOSE, 0, 0);
             }
         },
         "");
@@ -663,7 +664,7 @@ TEST(FrameOwnershipDeathTest, FreeingAFrameFromItsViewsEventHandlerAsserts) {
         {
             auto* frame = Application::instance().createFrame<Frame>();
             if (frame->initialize()) {
-                ::ShowWindow(frame->frameHandle(), SW_HIDE);
+                ::ShowWindow(newui::win32::toHWND(frame->frameHandle()), SW_HIDE);
                 auto* view = new SubView();
                 view->setVisible(true);
                 frame->rootView().addChild(view);
@@ -672,7 +673,7 @@ TEST(FrameOwnershipDeathTest, FreeingAFrameFromItsViewsEventHandlerAsserts) {
                     frame->free();
                     return SyncReturn::Handled;
                 });
-                ::SendMessage(frame->rootView().windowHandle(), WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(10, 10));
+                ::SendMessage(newui::win32::toHWND(frame->rootView().windowHandle()), WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(10, 10));
             }
         },
         "");
@@ -696,7 +697,7 @@ TEST_F(FrameOwnership, AFloatingPanelSurvivesItsToolFrameAndCanGoBack) {
     panel->setParent(&main.rootView());
     EXPECT_EQ(panel->rootView(), &main.rootView());
     keeper->free();
-    ::DestroyWindow(main.frameHandle());
+    ::DestroyWindow(newui::win32::toHWND(main.frameHandle()));
 }
 
 TEST_F(FrameOwnership, AnOwnedDialogKeepsItsViewsUntilItIsFreed) {
@@ -709,7 +710,7 @@ TEST_F(FrameOwnership, AnOwnedDialogKeepsItsViewsUntilItIsFreed) {
         made->rootView().addChild(new ProbeView("field"));
         made->show();
         dialog = made;
-        ::SendMessage(made->frameHandle(), WM_CLOSE, 0, 0);
+        ::SendMessage(newui::win32::toHWND(made->frameHandle()), WM_CLOSE, 0, 0);
     });
     loop.run([&]() {
         ASSERT_TRUE(dialog);
@@ -725,7 +726,7 @@ TEST_F(FrameOwnership, AnOwnedDialogKeepsItsViewsUntilItIsFreed) {
 TEST_F(FrameOwnership, FreeingAShownDialogTakesItsWindowDown) {
     auto* dialog = Application::instance().createFrame<Probe<Dialog>>("dialog");
     ASSERT_TRUE(dialog->show());
-    const HWND window = dialog->frameHandle();
+    const HWND window = newui::win32::toHWND(dialog->frameHandle());
     dialog->rootView().addChild(new ProbeView("field"));
 
     dialog->free();
@@ -806,7 +807,7 @@ TEST_F(FrameOwnership, ADropDownListOwnsItsPopupAndFreesItWithItself) {
     ASSERT_TRUE(list->isOpen());
     Watched<PopupFrame> popup(ownedPopup(*list));
     ASSERT_TRUE(popup);
-    const HWND popupWindow = popup->frameHandle();
+    const HWND popupWindow = newui::win32::toHWND(popup->frameHandle());
     ASSERT_NE(popupWindow, nullptr);
 
     frame->rootView().removeChild(list);
@@ -833,7 +834,7 @@ TEST_F(FrameOwnership, ADropDownListLetsGoOfAPopupThatFreedItselfWithItsWindow) 
         ASSERT_TRUE(list->isOpen());
         popup = ownedPopup(*list);
         ASSERT_TRUE(popup);
-        ::DestroyWindow(popup->frameHandle());
+        ::DestroyWindow(newui::win32::toHWND(popup->frameHandle()));
     });
     loop.run([&]() {
         EXPECT_FALSE(popup) << "the popup frees itself once its window is gone";

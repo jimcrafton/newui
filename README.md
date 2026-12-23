@@ -525,7 +525,7 @@ examples/        smaller focused examples
 tools/           reflectgen and other build tools
 unittests/       framework tests (GoogleTest)
 Resources/       themes and shared resources
-3rdparty/        vendored dependencies
+3rdparty/        vendored dependencies (Blend2D, asmjit, GoogleTest; HarfBuzz, SheenBidi, libunibreak on Linux)
 ```
 
 ## Further reading

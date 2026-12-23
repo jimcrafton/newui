@@ -1,7 +1,9 @@
 #include "newui/controls.h"
+#include "controls_platform.h"
 #include "newui/application.h"
 #include "newui/bundle.h"
 #include "newui/clipboardmgr.h"
+#include "newui/mouse_constants.h"
 #include "newui/color.h"
 #include "newui/items.h"
 #include "newui/keyboard_constants.h"
@@ -24,6 +26,7 @@
 namespace newui {
 
     namespace {
+
         // The rule every control's setController() follows: a controller nobody owns becomes the control's, an owned one
         // is only used, and the one replaced is freed if the control owned it.
         template<typename T>
@@ -36,73 +39,18 @@ namespace newui {
             }
             return replacement;
         }
-    }
 
-    void Control::releaseFocus() {
-        if (RootView* root = rootView(); root != nullptr && root->focusedSubView() == this) {
-            root->setFocusedSubView(nullptr);
-        }
-    }
-
-    void Control::enabledChanged() {
-        if (!isEnabled()) {
-            tracking_ = false;   // a press in progress never clicks
-            releaseFocus();
-        }
-        onStateChanged(*this);
-    }
-
-    void Control::notifyEnabled(View& view) {
-        if (Control* control = dynamic_cast<Control*>(&view)) {
-            control->enabledChanged();
-        }
-        for (SubView* child : view.childViews()) {
-            notifyEnabled(*child);
-        }
-    }
-
-    bool Control::insideDisabledControl() const {
-        for (const View* up = parent(); up != nullptr; up = up->parent()) {
-            if (const Control* control = dynamic_cast<const Control*>(up); control != nullptr && !control->state_.isEnabled()) {
-                return true;
+        // A control's own colour or, none having been set, the system's for role - asked for now, so it follows Light/Dark.
+        Color colorOr(const BLVar& own, UIColorRole role) {
+            if (own.is_null()) {
+                return UIColorManager::colorFor(role);
             }
+            BLRgba32 rgba;
+            own.to_rgba32(&rgba);
+            return Color(rgba);
         }
-        return false;
     }
 
-    Control::Control() {
-        onMouseDown.add(this, &Control::handleTrackingMouseDown);
-        onMouseUp.add(this, &Control::handleTrackingMouseUp);
-    }
-
-    SyncReturn Control::handleTrackingMouseDown(View& /*sender*/, const Point& /*pt*/,
-            std::uint32_t /*btnMask*/, std::uint32_t /*keyMask*/) {
-        if (!isEnabled()) {
-            return SyncReturn::Ignored;
-        }
-        tracking_ = true;
-        return SyncReturn::Handled;
-    }
-
-    SyncReturn Control::handleTrackingMouseUp(View& /*sender*/, const Point& pt,
-            std::uint32_t /*btnMask*/, std::uint32_t /*keyMask*/) {
-        bool wasTracking = tracking_;
-        tracking_ = false;
-        if (!wasTracking || !isEnabled()) {
-            return SyncReturn::Ignored;
-        }
-
-        // pt arrives in this Control's own local space (see
-        // RootView::mouseUp()'s capturedSubView_ handling) - a
-        // zero-origin rect matching this Control's own size is what
-        // "still inside" means here, mirroring UIControl's isTouchInside
-        // at release time.
-        Rect localBounds(Point(0.0f, 0.0f), bounds().size());
-        if (localBounds.contains(pt)) {
-            onClick(*this);
-        }
-        return SyncReturn::Handled;
-    }
 
     // -----------------------------------------------------------------
     // Progress
@@ -196,17 +144,6 @@ namespace newui {
 
         setStyle(std::make_unique<ThemedButtonStyle>());
 
-        // UIColorManager::colorFor(), not Color::fromSystemColor() - the
-        // latter reads GetSysColor(), the legacy Windows 9x/2000-era
-        // "color scheme" concept, which does *not* track the modern
-        // Light/Dark mode setting at all (see UIColorManager's own class
-        // comment, uicolormanager.h). ThemedButtonStyle's native chrome
-        // (ThemedViewStyle::paint(), viewstyle.cpp) *does* darken itself
-        // to match UIColorManager::isDarkMode() - using a dark-mode-aware
-        // text color here is what keeps this legible against that,
-        // instead of e.g. black text landing on a now-dark-inverted
-        // button face.
-        textColor_ = UIColorManager::colorFor(UIColorRole::ControlText).toBLRgba32();
 
         // Separate subscriptions from Control's own private click-tracking
         // (already wired in Control::Control()) - these only manage the
@@ -316,7 +253,7 @@ namespace newui {
     }
 
     void Button::paint(BLContext& ctx) {
-        if (text_.empty() || textColor_.is_null()) {
+        if (text_.empty()) {
             return;
         }
 
@@ -376,8 +313,9 @@ namespace newui {
         // does visibly change for PBS_DISABLED (unlike a flat toolbar button),
         // but the text drawn on top of it still needs to dim independently.
         BLRgba32 effectiveTextColor = isEnabled()
-            ? BLRgba32(textColor_.as<BLRgba32>())
+            ? colorOr(textColor_, UIColorRole::ControlText).toBLRgba32()
             : UIColorManager::colorFor(UIColorRole::DisabledText).toBLRgba32();
+        effectiveTextColor = detail::buttonLabelColor(dynamic_cast<const ThemedButtonStyle*>(&style()), effectiveTextColor);
 
         ctx.save();
         ctx.set_comp_op( toBLCompOp( style().compositingOp()));
@@ -521,10 +459,6 @@ namespace newui {
         labelStyle_ = labelStyle.get();
         setStyle(std::move(labelStyle));
 
-        textColor_ = UIColorManager::colorFor(UIColorRole::ControlText).toBLRgba32();
-        linkColor_ = UIColorManager::colorFor(UIColorRole::LinkText).toBLRgba32();
-        hoveredLinkColor_ = UIColorManager::colorFor(UIColorRole::LinkHoverText).toBLRgba32();
-
         onMouseEntered.add(this, &Label::handleMouseEntered);
         onMouseLeft.add(this, &Label::handleMouseLeft);
         onStateChanged.add(this, &Label::handleStateChanged);
@@ -600,19 +534,6 @@ namespace newui {
         updateTextColor();   // not forced: a color the style was given by hand (a file's textColor, say) stays
     }
 
-    namespace {
-        // linkColor_/hoveredLinkColor_/textColor_ (Label's own private members, above) are still
-        // plain BLVar, each always actually holding a solid RGBA32 color (never a gradient/image -
-        // set only via Label::setTextColor()/setLinkColor()/setHoveredLinkColor(BLRgba32)) -
-        // LabelStyle::textColor itself is a plain Color now (see its own comment, viewstyle.h), so
-        // this extracts the solid color back out for the assignment.
-        Color colorFromSolidBLVar(const BLVar& var) {
-            BLRgba32 rgba;
-            var.to_rgba32(&rgba);
-            return Color(rgba);
-        }
-    }
-
     void Label::updateTextColor(bool force) {
         const Color& current = labelStyle_->textColor();
         if (!force && !current.isNull() && current != lastAppliedTextColor_) {
@@ -623,13 +544,23 @@ namespace newui {
         if (!isEnabled()) {
             wanted = UIColorManager::colorFor(UIColorRole::DisabledText);
         } else if (hotLink_) {
-            wanted = colorFromSolidBLVar(hovering_ ? hoveredLinkColor_ : linkColor_);
+            wanted = hovering_ ? colorOr(hoveredLinkColor_, UIColorRole::LinkHoverText)
+                               : colorOr(linkColor_, UIColorRole::LinkText);
         } else {
-            wanted = colorFromSolidBLVar(textColor_);
+            wanted = colorOr(textColor_, UIColorRole::ControlText);
         }
+        const bool changed = wanted != current;
         labelStyle_->setTextColor(wanted);
         lastAppliedTextColor_ = wanted;
-        style().markDirty();
+        if (changed) {
+            style().markDirty();
+        }
+    }
+
+    // The style draws the text, so a change of Light/Dark reaches it here.
+    void Label::paintStyle(BLContext& ctx) {
+        updateTextColor();
+        Control::paintStyle(ctx);
     }
 
     SyncReturn Label::handleMouseEntered(View& /*sender*/, const Point& /*pt*/,
@@ -668,13 +599,6 @@ namespace newui {
 
         // The style's font is automatic: paint() draws the caption in style().resolvedFont(), the UI font at this box's size.
         setStyle(std::make_unique<ThemedGroupBoxStyle>());
-
-        // Same UIColorManager::colorFor() reasoning as Button::Button()'s
-        // own comment above (dark-mode-aware, unlike Color::fromSystemColor()) -
-        // WindowText, not ControlText, since a GroupBox's caption sits
-        // directly on the surrounding window background, not on its own
-        // control-colored fill the way Button's label does.
-        textColor_ = UIColorManager::colorFor(UIColorRole::WindowText).toBLRgba32();
 
         onStateChanged.add(this, &GroupBox::handleStateChanged);
     }
@@ -719,7 +643,7 @@ namespace newui {
     }
 
     void GroupBox::paint(BLContext& ctx) {
-        if (text_.empty() || textColor_.is_null()) {
+        if (text_.empty()) {
             return;
         }
 
@@ -773,16 +697,18 @@ namespace newui {
         double y = topOfCaption + fontMetrics.ascent;
 
         BLRgba32 effectiveTextColor = isEnabled()
-            ? BLRgba32(textColor_.as<BLRgba32>())
+            ? colorOr(textColor_, UIColorRole::WindowText).toBLRgba32()
             : UIColorManager::colorFor(UIColorRole::DisabledText).toBLRgba32();
 
         ctx.save();
         ctx.set_comp_op(toBLCompOp(style().compositingOp()));
         ctx.set_fill_alpha(style().opacity());
 
-        ctx.set_fill_style(UIColorManager::colorFor(UIColorRole::WindowBackground).toBLRgba32());
-        ctx.fill_rect(BLRect(x - kCaptionBackdropPadding, topOfCaption,
-            textWidth + kCaptionBackdropPadding * 2.0, textHeight));
+        if (detail::groupCaptionHasBackdrop()) {
+            ctx.set_fill_style(UIColorManager::colorFor(UIColorRole::WindowBackground).toBLRgba32());
+            ctx.fill_rect(BLRect(x - kCaptionBackdropPadding, topOfCaption,
+                textWidth + kCaptionBackdropPadding * 2.0, textHeight));
+        }
 
         ctx.set_fill_style(effectiveTextColor);
         ctx.fill_utf8_text(pixelSnappedText(ctx, BLPoint(x, y)), *blFont, text_.c_str(), text_.size());
@@ -1006,6 +932,9 @@ namespace newui {
         Size thumbSize = resolvedThumbSize();
         float fraction = (max_ > min_) ? (value_ - min_) / (max_ - min_) : 0.0f;
         fraction = fraction < 0.0f ? 0.0f : (fraction > 1.0f ? 1.0f : fraction);
+        if (auto* trackStyle = dynamic_cast<ThemedTrackbarTrackStyle*>(&style())) {
+            trackStyle->fillFraction = fraction;
+        }
 
         if (horizontal_) {
             float usable = track.size().width - thumbSize.width;
@@ -1846,6 +1775,7 @@ namespace newui {
 
         onSizeChanged.add(this, &ScrollView::handleSizeChanged);
         onMouseWheel.add(this, &ScrollView::handleMouseWheel);
+        onScroll.add(this, &ScrollView::handleScroll);
         onQueryContentSize.add(this, &ScrollView::handleQueryContentSize);
 
         updateLayout();
@@ -2161,6 +2091,35 @@ namespace newui {
     }
 
 
+    SyncReturn ScrollView::handleScroll(View& /*sender*/, const Point& /*pt*/, const Point& amount, bool precise) {
+        // A vertical wheel notch is handleMouseWheel()'s.
+        if (!precise && amount.x == 0.0f) {
+            return SyncReturn::Ignored;
+        }
+        // Taken only if there is a bar for the way it mostly goes, so that a ScrollView around this one can have the rest.
+        const bool sideways = std::fabs(amount.x) > std::fabs(amount.y);
+        if (!(sideways ? hBar_ : vBar_)->isVisible()) {
+            return SyncReturn::Ignored;
+        }
+        Point move = amount;
+        if (precise) {
+            // Whole pixels only (content between pixels is blurred); the rest is kept for the next event.
+            scrollRemainder_ = scrollRemainder_ + amount;
+            move = Point(std::trunc(scrollRemainder_.x), std::trunc(scrollRemainder_.y));
+            scrollRemainder_ = scrollRemainder_ - move;
+        } else {
+            move = Point(amount.x / 120.0f * wheelLines_ * kDefaultLineStep, amount.y / 120.0f * wheelLines_ * vBar_->lineStep());
+        }
+        if (hBar_->isVisible() && move.x != 0.0f) {
+            hBar_->setValue(hBar_->value() - move.x);
+        }
+        if (vBar_->isVisible() && move.y != 0.0f) {
+            vBar_->setValue(vBar_->value() - move.y);
+        }
+        return SyncReturn::Handled;
+    }
+
+
     Image::Image()
     {
         setVisible(true);
@@ -2236,8 +2195,6 @@ namespace newui {
         setAcceptsFocus(true);
 
         setStyle(std::make_unique<ThemedToolbarButtonStyle>());
-
-        textColor_ = UIColorManager::colorFor(UIColorRole::ControlText).toBLRgba32();
 
         onMouseDown.add(this, &ToolbarButton::handlePressStart);
         onMouseUp.add(this, &ToolbarButton::handlePressEnd);
@@ -2350,7 +2307,7 @@ namespace newui {
 
     void ToolbarButton::paint(BLContext& ctx) {
         bool hasIcon = !icon_.empty();
-        bool hasText = !text_.empty() && !textColor_.is_null();
+        bool hasText = !text_.empty();
         if (!hasIcon && !hasText) {
             return;
         }
@@ -2426,7 +2383,7 @@ namespace newui {
         if (hasText) {
             double y = centerY - textHeight * 0.5 + blFont->metrics().ascent;
             BLRgba32 effectiveTextColor = enabled
-                ? BLRgba32(textColor_.as<BLRgba32>())
+                ? colorOr(textColor_, UIColorRole::ControlText).toBLRgba32()
                 : UIColorManager::colorFor(UIColorRole::DisabledText).toBLRgba32();
 
             ctx.save();
@@ -2493,8 +2450,6 @@ namespace newui {
         auto paneStyle = std::make_unique<ThemedStatusPaneStyle>();
         paneStyle->setFont(FontManager::getSystemFont(SystemUIFont::Status));
         setStyle(std::move(paneStyle));
-
-        textColor_ = UIColorManager::colorFor(UIColorRole::ControlText).toBLRgba32();
     }
 
     void StatusPane::setText(const std::string& text) {
@@ -2529,7 +2484,7 @@ namespace newui {
     }
 
     void StatusPane::paint(BLContext& ctx) {
-        if (text_.empty() || textColor_.is_null()) {
+        if (text_.empty()) {
             return;
         }
 
@@ -2553,7 +2508,7 @@ namespace newui {
         ctx.save();
         ctx.clip_to_rect(BLRect(clientBounds.left(), clientBounds.top(), clientBounds.size().width, clientBounds.size().height));
         ctx.set_comp_op(toBLCompOp(style().compositingOp()));
-        ctx.set_fill_style(BLRgba32(textColor_.as<BLRgba32>()));
+        ctx.set_fill_style(colorOr(textColor_, UIColorRole::ControlText).toBLRgba32());
         ctx.set_fill_alpha(style().opacity());
         ctx.fill_utf8_text(pixelSnappedText(ctx, BLPoint(x, y)), *blFont, text_.c_str(), text_.size());
         ctx.restore();
@@ -3167,7 +3122,7 @@ namespace newui {
         if (overwriteMode_ && caret_.position().isValid()) {
             const std::size_t offset = caret_.position().offset();
             const text::TextStorage& storage = model().storage();
-            if (offset < storage.length() && storage.at(offset) != L'\n' && storage.at(offset) != L'\r') {
+            if (offset < storage.length() && storage.at(offset) != u'\n' && storage.at(offset) != u'\r') {
                 const std::vector<Rect> rects = layoutEngine_.hitTestRange(text::TextRange(offset, 1));
                 width = rects.empty() ? 0.0f : rects.front().width();
             }
@@ -3318,7 +3273,7 @@ namespace newui {
         return runs;
     }
 
-    SyncReturn TextController::handleModelAfterChar(text::TextModel& /*sender*/, size_t offset, wchar_t /*ch*/, text::CharChangeKind kind) {
+    SyncReturn TextController::handleModelAfterChar(text::TextModel& /*sender*/, size_t offset, char16_t /*ch*/, text::CharChangeKind kind) {
         if (kind == text::CharChangeKind::Inserted) {
             adjustRunsForEdit(offset, 0, 1);
         } else {
@@ -3327,7 +3282,7 @@ namespace newui {
         return SyncReturn::Handled;
     }
 
-    SyncReturn TextController::handleModelAfterRangeChanged(text::TextModel& /*sender*/, const text::TextRange& range, const std::wstring& replacement) {
+    SyncReturn TextController::handleModelAfterRangeChanged(text::TextModel& /*sender*/, const text::TextRange& range, const std::u16string& replacement) {
         adjustRunsForEdit(range.start(), range.length(), replacement.size());
         // The whole text replaced (setText()): the cursors meant the old text.
         if (!editingAtCursors_ && range.start() == 0 && range.length() > 0 && model().length() == replacement.size()) {
@@ -3342,6 +3297,10 @@ namespace newui {
     }
 
     SyncReturn TextController::handleSelectionChanged(text::TextSelection& /*sender*/, const text::TextRange& /*range*/) {
+        if (!selection_.isEmpty() && control_.isFocused() && !traits_.isSecureTextEntry() &&
+            ClipboardManager::hasPrimarySelection()) {
+            ClipboardManager::setPrimaryText(model().storage().substring(selection_.ranges()[0]), &control_);
+        }
         onEditStateChanged(*this);
         return SyncReturn::Handled;
     }
@@ -3359,11 +3318,11 @@ namespace newui {
             // Every cursor's selection, in document order, one per line.
             std::vector<text::TextCursor> all = cursors();
             std::sort(all.begin(), all.end(), [](const text::TextCursor& a, const text::TextCursor& b) { return a.start() < b.start(); });
-            std::wstring joined;
+            std::u16string joined;
             bool any = false;
             for (const text::TextCursor& cursor : all) {
                 if (cursor.hasSelection()) {
-                    joined += any ? L"\n" : L"";
+                    joined += any ? u"\n" : u"";
                     joined += model().storage().substring(text::TextRange(cursor.start(), cursor.end() - cursor.start()));
                     any = true;
                 }
@@ -3382,7 +3341,7 @@ namespace newui {
         }
         if (!extraCursors_.empty()) {
             return editAtCursors([](const text::TextCursor& c, std::size_t) {
-                return CursorEdit{ text::TextRange(c.start(), c.end() - c.start()), std::wstring(), 0 };
+                return CursorEdit{ text::TextRange(c.start(), c.end() - c.start()), std::u16string(), 0 };
             });
         }
         const text::TextRange range = selection_.ranges()[0];
@@ -3393,29 +3352,47 @@ namespace newui {
     }
 
     bool TextController::paste() {
-        std::wstring pasted;
+        std::u16string pasted;
         if (traits_.isReadOnly() || !ClipboardManager::getText(pasted) || pasted.empty()) {
             return false;
         }
+        return insertPasted(std::move(pasted));
+    }
+
+    bool TextController::pastePrimaryAt(const Point& pt) {
+        std::u16string pasted;
+        if (traits_.isReadOnly() || !ClipboardManager::getPrimaryText(pasted) || pasted.empty()) {
+            return false;
+        }
+        ensureLayoutUpToDate();   // (a control never painted has none yet)
+        const text::TextPosition hitPos = layoutEngine_.hitTestPoint(toLayoutSpace(pt));
+        if (!hitPos.isValid()) {
+            return false;
+        }
+        moveCaret(hitPos.offset(), false);   // no selection: the text goes in at the click, replacing nothing
+        return insertPasted(std::move(pasted));
+    }
+
+    bool TextController::insertPasted(std::u16string pasted) {
         if (!multiline_) {
-            std::wstring flat;
+            std::u16string flat;
             for (std::size_t i = 0; i < pasted.size(); ++i) {
-                if (pasted[i] == L'\r' && i + 1 < pasted.size() && pasted[i + 1] == L'\n') {
+                if (pasted[i] == u'\r' && i + 1 < pasted.size() && pasted[i + 1] == u'\n') {
                     ++i;   // "\r\n" is one break
                 }
-                flat += (pasted[i] == L'\r' || pasted[i] == L'\n') ? L' ' : pasted[i];
+                flat += (pasted[i] == u'\r' || pasted[i] == u'\n') ? u' ' : pasted[i];
             }
             pasted = std::move(flat);
         }
         if (!extraCursors_.empty()) {
             // As many lines as cursors (what a multi-cursor copy puts there): one line each, in document
             // order. Otherwise the whole text at every cursor.
-            std::vector<std::wstring> lines;
+            std::vector<std::u16string> lines;
             std::size_t from = 0;
             for (std::size_t i = 0; i <= pasted.size(); ++i) {
-                if (i == pasted.size() || pasted[i] == L'\n' || pasted[i] == L'\r') {
+                if (i == pasted.size() || pasted[i] == u'\n' || pasted[i] == u'\r') {
                     lines.push_back(pasted.substr(from, i - from));
-                    if (i + 1 < pasted.size() && pasted[i] == L'\r' && pasted[i + 1] == L'\n') {
+                    if (i + 1 < pasted.size() && pasted[i] == u'\r' && pasted[i + 1] == u'\n') {
                         ++i;
                     }
                     from = i + 1;
@@ -3426,7 +3403,7 @@ namespace newui {
             }
             const bool perCursor = lines.size() == extraCursors_.size() + 1;
             return editAtCursors([&](const text::TextCursor& c, std::size_t index) {
-                const std::wstring& text = perCursor ? lines[index] : pasted;
+                const std::u16string& text = perCursor ? lines[index] : pasted;
                 return CursorEdit{ text::TextRange(c.start(), c.end() - c.start()), text, text.size() };
             });
         }
@@ -3729,8 +3706,8 @@ namespace newui {
         const bool extend = (keyMask & kmShift) != 0;
         const std::size_t length = model().length();
         auto removeOr = [](const text::TextCursor& cursor, text::TextRange otherwise) {
-            return cursor.hasSelection() ? CursorEdit{ text::TextRange(cursor.start(), cursor.end() - cursor.start()), std::wstring(), 0 }
-                                         : CursorEdit{ otherwise, std::wstring(), 0 };
+            return cursor.hasSelection() ? CursorEdit{ text::TextRange(cursor.start(), cursor.end() - cursor.start()), std::u16string(), 0 }
+                                         : CursorEdit{ otherwise, std::u16string(), 0 };
         };
         switch (VKeyCode) {
             case vkEscape:
@@ -3754,7 +3731,7 @@ namespace newui {
                     return SyncReturn::Ignored;
                 }
                 editAtCursors([](const text::TextCursor& c, std::size_t) {
-                    return CursorEdit{ text::TextRange(c.start(), c.end() - c.start()), L"\n", 1 };
+                    return CursorEdit{ text::TextRange(c.start(), c.end() - c.start()), u"\n", 1 };
                 });
                 return SyncReturn::Handled;
             case vkLeftArrow:
@@ -3815,8 +3792,93 @@ namespace newui {
     }
 
     namespace {
-        bool isTextEditingWordChar(wchar_t ch) {
-            return std::iswalnum(static_cast<wint_t>(ch)) != 0 || ch == L'_';
+        bool isTextEditingWordChar(char16_t ch) {
+            return std::iswalnum(static_cast<wint_t>(ch)) != 0 || ch == u'_';
+        }
+    }
+
+    std::size_t TextController::wordBoundary(std::size_t from, bool forward) {
+        const text::TextStorage& chars = model().storage();
+        // A password has no words to step over.
+        if (traits_.isSecureTextEntry()) {
+            return forward ? chars.length() : 0;
+        }
+        std::size_t at = from;
+        if (forward) {
+            while (at < chars.length() && !isTextEditingWordChar(chars.at(at))) ++at;
+            while (at < chars.length() && isTextEditingWordChar(chars.at(at))) ++at;
+        } else {
+            while (at > 0 && !isTextEditingWordChar(chars.at(at - 1))) --at;
+            while (at > 0 && isTextEditingWordChar(chars.at(at - 1))) --at;
+        }
+        return at;
+    }
+
+    void TextController::handleEditKey(detail::TextEditKey edit, bool extend) {
+        using detail::TextEditKey;
+        const std::u16string& chars = model().text();
+        const std::size_t length = chars.size();
+        const std::size_t at = caret_.position().isValid() ? caret_.position().offset() : 0;
+
+        const auto lineStart = [&] {
+            const text::TextRange line = layoutEngine_.lineRange(caret_.position());
+            return line.isValid() ? line.start() : 0;
+        };
+
+        std::size_t target = at;
+        switch (edit) {
+            case TextEditKey::WordLeft:
+            case TextEditKey::DeleteWordBackward: target = wordBoundary(at, false); break;
+            case TextEditKey::WordRight:
+            case TextEditKey::DeleteWordForward: target = wordBoundary(at, true); break;
+            case TextEditKey::LineStart:
+            case TextEditKey::DeleteToLineStart: target = lineStart(); break;
+            case TextEditKey::LineEnd: {
+                const text::TextRange line = layoutEngine_.lineRange(caret_.position());
+                target = line.isValid() ? line.end() : length;
+                break;
+            }
+            // Already at the paragraph's edge: on to the next one's.
+            case TextEditKey::ParagraphStart:
+                target = at > 0 ? at - 1 : 0;
+                while (target > 0 && chars[target - 1] != u'\n') --target;
+                break;
+            case TextEditKey::ParagraphEnd:
+                target = at < length ? at + 1 : length;
+                while (target < length && chars[target] != u'\n') ++target;
+                break;
+            case TextEditKey::ThisParagraphStart:
+                while (target > 0 && chars[target - 1] != u'\n') --target;
+                break;
+            case TextEditKey::ThisParagraphEnd:
+            case TextEditKey::DeleteToParagraphEnd:
+                while (target < length && chars[target] != u'\n' && chars[target] != u'\r') ++target;
+                // Nothing left to delete on this line: take the line break.
+                if (edit == TextEditKey::DeleteToParagraphEnd && target == at && at < length) {
+                    target += chars.compare(at, 2, u"\r\n") == 0 ? 2 : 1;
+                }
+                break;
+            case TextEditKey::DocumentStart: target = 0; break;
+            case TextEditKey::DocumentEnd: target = length; break;
+            case TextEditKey::None: return;
+        }
+
+        if (edit < TextEditKey::DeleteWordBackward) {
+            moveCaret(target, extend);
+            return;
+        }
+
+        // A deletion takes the selection if there is one.
+        text::TextRange range(std::min(at, target), std::max(at, target) - std::min(at, target));
+        if (!selection_.isEmpty()) {
+            range = selection_.ranges()[0];
+            clearSelection();
+        }
+        if (range.length() > 0) {
+            model().remove(range);
+            if (model().length() != length) {   // a read-only field refuses
+                caret_.setPosition(text::TextPosition(range.start()));
+            }
         }
     }
 
@@ -3897,9 +3959,9 @@ namespace newui {
             return true;
         }
 
-        const std::wstring text = model().text();
+        const std::u16string text = model().text();
         const std::size_t size = primary.end() - primary.start();
-        const std::wstring needle = text.substr(primary.start(), size);
+        const std::u16string needle = text.substr(primary.start(), size);
         const std::vector<text::TextCursor> all = cursors();
         auto usable = [&](std::size_t at) {
             if (nextMatchWholeWord_ && ((at > 0 && isTextEditingWordChar(text[at - 1]))
@@ -3914,22 +3976,22 @@ namespace newui {
             return true;
         };
         // After the primary, then from the top (wrapping).
-        std::size_t found = std::wstring::npos;
-        for (std::size_t at = text.find(needle, primary.end()); at != std::wstring::npos; at = text.find(needle, at + 1)) {
+        std::size_t found = std::u16string::npos;
+        for (std::size_t at = text.find(needle, primary.end()); at != std::u16string::npos; at = text.find(needle, at + 1)) {
             if (usable(at)) {
                 found = at;
                 break;
             }
         }
-        if (found == std::wstring::npos) {
-            for (std::size_t at = text.find(needle); at != std::wstring::npos && at < primary.start(); at = text.find(needle, at + 1)) {
+        if (found == std::u16string::npos) {
+            for (std::size_t at = text.find(needle); at != std::u16string::npos && at < primary.start(); at = text.find(needle, at + 1)) {
                 if (usable(at)) {
                     found = at;
                     break;
                 }
             }
         }
-        if (found == std::wstring::npos) {
+        if (found == std::u16string::npos) {
             return false;
         }
         const bool wholeWord = nextMatchWholeWord_;
@@ -3960,6 +4022,10 @@ namespace newui {
     }
 
     SyncReturn TextController::handleMouseDown(const Point& pt, std::uint32_t btnMask, std::uint32_t keyMask) {
+        if ((btnMask & mbmMiddleButton) != 0 && ClipboardManager::hasPrimarySelection()) {
+            pastePrimaryAt(pt);
+            return SyncReturn::Handled;
+        }
         const std::size_t annotation = annotationAt(pt);
         if (annotation != npos) {
             onAnnotationClicked(*this, annotation);
@@ -3992,9 +4058,9 @@ namespace newui {
         // (::GetDoubleClickTime()/SM_CXDOUBLECLK/SM_CYDOUBLECLK).
         auto now = std::chrono::steady_clock::now();
         bool withinMultiClickWindow = clickCount_ > 0
-            && (now - lastClickTime_) <= std::chrono::milliseconds(::GetDoubleClickTime())
-            && std::abs(pt.x - lastClickPos_.x) <= (::GetSystemMetrics(SM_CXDOUBLECLK) / 2.0f)
-            && std::abs(pt.y - lastClickPos_.y) <= (::GetSystemMetrics(SM_CYDOUBLECLK) / 2.0f);
+            && (now - lastClickTime_) <= std::chrono::milliseconds(detail::doubleClickMilliseconds())
+            && std::abs(pt.x - lastClickPos_.x) <= detail::doubleClickSlopX()
+            && std::abs(pt.y - lastClickPos_.y) <= detail::doubleClickSlopY();
 
         lastClickTime_ = now;
         lastClickPos_ = pt;
@@ -4059,19 +4125,111 @@ namespace newui {
         return SyncReturn::Handled;
     }
 
+    namespace {
+
+        bool isLowSurrogate(char16_t c) { return c >= 0xDC00 && c <= 0xDFFF; }
+
+        // How many code units the character before / after offset is: a whole grapheme cluster (an emoji sequence, a
+        // letter with its marks, "\r\n"), as the arrow keys step over it.
+        std::size_t unitsBefore(const text::TextStorage& storage, std::size_t offset) {
+            return offset - storage.previousCaretStop(offset);
+        }
+        std::size_t unitsAfter(const text::TextStorage& storage, std::size_t offset) {
+            return storage.nextCaretStop(offset) - offset;
+        }
+
+        // A right-to-left letter (Hebrew, Arabic, Syriac, Thaana, N'Ko, Samaritan, their presentation forms, the
+        // right-to-left scripts above U+FFFF) or a right-to-left mark or embedding.
+        bool isRightToLeftUnit(char16_t c) {
+            return (c >= 0x0590 && c <= 0x08FF) || (c >= 0xFB1D && c <= 0xFDFF) || (c >= 0xFE70 && c <= 0xFEFF) ||
+                   c == 0xD802 || c == 0xD803 || c == 0xD83A || c == 0xD83B ||
+                   c == 0x200F || c == 0x202B || c == 0x202E || c == 0x2067;
+        }
+
+        constexpr std::size_t kLogicalStep = static_cast<std::size_t>(-1);
+
+        // Where Left or Right moves the caret from offset in a row that has right-to-left text in it: to the caret stop
+        // nearest on screen in that direction, so the caret goes the way the arrow points whichever way the text runs.
+        // Two stops at the same place (where runs of each direction meet) are told apart by which is logically nearer.
+        // Past the row's left or right end, the logically next or previous line. kLogicalStep where the row is all
+        // left-to-right, or there is no layout: then the caret steps in text order, as it always has.
+        std::size_t visualCaretStop(const text::TextLayoutEngine& layout, const text::TextStorage& storage,
+                std::size_t offset, bool right) {
+            const text::TextRange row = layout.lineRange(text::TextPosition(offset));
+            if (!row.isValid()) {
+                return kLogicalStep;
+            }
+            const std::size_t rowEnd = std::min(row.start() + row.length(), storage.length());
+            bool mixed = false;
+            for (std::size_t i = row.start(); i < rowEnd && !mixed; ++i) {
+                mixed = isRightToLeftUnit(storage.at(i));
+            }
+            if (!mixed) {
+                return kLogicalStep;
+            }
+
+            const auto xOf = [&](std::size_t at, float* y = nullptr) {
+                Point topLeft;
+                float height = 0.0f;
+                layout.hitTestPosition(text::TextPosition(at), topLeft, height);
+                if (y) { *y = topLeft.y; }
+                return topLeft.x;
+            };
+            float rowY = 0.0f;
+            const float from = xOf(offset, &rowY);
+            constexpr float kSame = 0.01f;
+
+            std::size_t best = kLogicalStep;
+            float bestX = 0.0f;
+            for (std::size_t at = row.start();; at = storage.nextCaretStop(at)) {
+                float y = 0.0f;
+                const float x = xOf(at, &y);
+                // The end of a wrapped row is the start of the next one, drawn there.
+                const bool onRow = std::fabs(y - rowY) < kSame;
+                const bool ahead = right ? x > from + kSame : x < from - kSame;
+                if (onRow && at != offset && ahead) {
+                    const bool nearer = right ? x < bestX - kSame : x > bestX + kSame;
+                    const bool tie = std::fabs(x - bestX) <= kSame;
+                    const auto distance = [&](std::size_t a) { return a > offset ? a - offset : offset - a; };
+                    if (best == kLogicalStep || nearer || (tie && distance(at) < distance(best))) {
+                        best = at;
+                        bestX = x;
+                    }
+                }
+                if (at >= rowEnd) {
+                    break;
+                }
+            }
+            if (best != kLogicalStep) {
+                return best;
+            }
+
+            // At the row's end on screen: on to the next or previous line, in the direction the row reads.
+            const bool rowReadsRightToLeft = xOf(row.start()) > xOf(rowEnd) + kSame;
+            if (right != rowReadsRightToLeft) {
+                if (rowEnd < storage.length() && (storage.at(rowEnd) == u'\n' || storage.at(rowEnd) == u'\r')) {
+                    return storage.nextCaretStop(rowEnd);
+                }
+                return rowEnd > offset ? rowEnd : offset;
+            }
+            return row.start() > 0 ? storage.previousCaretStop(row.start()) : offset;
+        }
+
+    }
+
     SyncReturn TextController::handleKeyPress(std::uint32_t keyMask, int keyCharVal, int repeatCount, std::uint32_t VKeyCode) {
-        wchar_t ch = static_cast<wchar_t>(keyCharVal);
+        char16_t ch = static_cast<char16_t>(keyCharVal);
         // Control characters (Backspace/Tab/Enter/Escape/etc.) arrive
         // here too via WM_CHAR - handleKeyDown() (VKeyCode-driven) is
         // where those are actually handled, not this insertion path.
         // A tab is typed like any character in a multi-line control - it only arrives at all when
         // the owner wantsTabKey() (RootView moves focus on Tab otherwise).
-        if ((ch < 0x20 && !(ch == L'\t' && multiline_)) || ch == 0x7F) {
+        if ((ch < 0x20 && !(ch == u'\t' && multiline_)) || ch == 0x7F) {
             return SyncReturn::Ignored;
         }
         if (!extraCursors_.empty()) {
             editAtCursors([ch](const text::TextCursor& c, std::size_t) {
-                return CursorEdit{ text::TextRange(c.start(), c.end() - c.start()), std::wstring(1, ch), 1 };
+                return CursorEdit{ text::TextRange(c.start(), c.end() - c.start()), std::u16string(1, ch), 1 };
             });
             return SyncReturn::Handled;
         }
@@ -4080,15 +4238,16 @@ namespace newui {
         if (!selection_.isEmpty()) {
             text::TextRange range = selection_.ranges()[0];
             clearSelection();
-            model().replace(range, std::wstring(1, ch));
+            model().replace(range, std::u16string(1, ch));
             insertAt = range.start() + 1;
         } else {
             insertAt = caret_.position().isValid() ? caret_.position().offset() : model().length();
             const text::TextStorage& storage = model().storage();
-            if (overwriteMode_ && insertAt < storage.length() && storage.at(insertAt) != L'\n' && storage.at(insertAt) != L'\r') {
-                model().replace(text::TextRange(insertAt, 1), std::wstring(1, ch));
+            // The second half of a surrogate pair goes in beside the first, which did any overwriting.
+            if (overwriteMode_ && !isLowSurrogate(ch) && insertAt < storage.length() && storage.at(insertAt) != u'\n' && storage.at(insertAt) != u'\r') {
+                model().replace(text::TextRange(insertAt, unitsAfter(storage, insertAt)), std::u16string(1, ch));
             } else {
-                model().insert(insertAt, std::wstring(1, ch));
+                model().insert(insertAt, std::u16string(1, ch));
             }
             insertAt += 1;
         }
@@ -4110,6 +4269,12 @@ namespace newui {
             }
         }
 
+        const detail::TextEditKey edit = detail::textEditKey(VKeyCode, keyMask);
+        if (edit != detail::TextEditKey::None) {
+            handleEditKey(edit, extend);
+            return SyncReturn::Handled;
+        }
+
         switch (VKeyCode) {
             case vkBackSpace: {
                 if (!selection_.isEmpty()) {
@@ -4118,14 +4283,15 @@ namespace newui {
                     model().remove(range);
                     caret_.setPosition(text::TextPosition(range.start()));
                 } else if (caret_.position().isValid() && caret_.position().offset() > 0) {
-                    size_t pos = caret_.position().offset() - 1;
-                    model().remove(text::TextRange(pos, 1));
+                    const size_t units = unitsBefore(model().storage(), caret_.position().offset());
+                    size_t pos = caret_.position().offset() - units;
+                    model().remove(text::TextRange(pos, units));
                     caret_.setPosition(text::TextPosition(pos));
                 }
                 return SyncReturn::Handled;
             }
             case vkDelete: {
-                if ((keyMask & (kmShift | kmCtrl | kmAlt)) == kmShift && !selection_.isEmpty()) {
+                if ((keyMask & (kmShift | kmCtrl | kmAlt | kmMacControl)) == kmShift && !selection_.isEmpty()) {
                     return cut() ? SyncReturn::Handled : SyncReturn::Ignored;   // Shift+Delete
                 }
                 if (!selection_.isEmpty()) {
@@ -4134,18 +4300,31 @@ namespace newui {
                     model().remove(range);
                     caret_.setPosition(text::TextPosition(range.start()));
                 } else if (caret_.position().isValid() && caret_.position().offset() < model().length()) {
-                    model().remove(text::TextRange(caret_.position().offset(), 1));
+                    const size_t at = caret_.position().offset();
+                    model().remove(text::TextRange(at, unitsAfter(model().storage(), at)));
                 }
                 return SyncReturn::Handled;
             }
             case vkLeftArrow: {
                 size_t current = caret_.position().isValid() ? caret_.position().offset() : 0;
-                moveCaret(current > 0 ? current - 1 : current, extend);
+                ensureLayoutUpToDate();
+                const size_t visual = visualCaretStop(layoutEngine_, model().storage(), current, false);
+                if (visual != kLogicalStep) {
+                    moveCaret(visual, extend);
+                    return SyncReturn::Handled;
+                }
+                moveCaret(current > 0 ? current - unitsBefore(model().storage(), current) : current, extend);
                 return SyncReturn::Handled;
             }
             case vkRightArrow: {
                 size_t current = caret_.position().isValid() ? caret_.position().offset() : model().length();
-                moveCaret(current < model().length() ? current + 1 : current, extend);
+                ensureLayoutUpToDate();
+                const size_t visual = visualCaretStop(layoutEngine_, model().storage(), current, true);
+                if (visual != kLogicalStep) {
+                    moveCaret(visual, extend);
+                    return SyncReturn::Handled;
+                }
+                moveCaret(current < model().length() ? current + unitsAfter(model().storage(), current) : current, extend);
                 return SyncReturn::Handled;
             }
             case vkUpArrow: {
@@ -4192,7 +4371,7 @@ namespace newui {
             case vkLetterY: {
                 // Ctrl+Z undo, Ctrl+Shift+Z / Ctrl+Y redo. Left alone (Ignored) when there's nothing
                 // to do, so a caller above can still act on the key.
-                if ((keyMask & kmCtrl) == 0 || (keyMask & kmAlt) != 0) {
+                if ((keyMask & kmCtrl) == 0 || (keyMask & (kmAlt | kmMacControl)) != 0) {
                     return SyncReturn::Ignored;
                 }
                 const bool redoing = VKeyCode == vkLetterY || (keyMask & kmShift) != 0;
@@ -4203,7 +4382,7 @@ namespace newui {
             case vkLetterX:
             case vkLetterV: {
                 // Ctrl alone (Ctrl+Shift+letter and Ctrl+Alt+letter are someone else's).
-                if ((keyMask & (kmShift | kmCtrl | kmAlt)) != kmCtrl) {
+                if ((keyMask & (kmShift | kmCtrl | kmAlt | kmMacControl)) != kmCtrl) {
                     return SyncReturn::Ignored;
                 }
                 if (VKeyCode == vkLetterA) {
@@ -4215,7 +4394,7 @@ namespace newui {
             }
             case vkInsert: {
                 // Ctrl+Insert / Shift+Insert are copy / paste; plain Insert toggles overwrite.
-                const std::uint32_t modifiers = keyMask & (kmShift | kmCtrl | kmAlt);
+                const std::uint32_t modifiers = keyMask & (kmShift | kmCtrl | kmAlt | kmMacControl);
                 if (modifiers == kmCtrl) {
                     return copy() ? SyncReturn::Handled : SyncReturn::Ignored;
                 }
@@ -4239,11 +4418,11 @@ namespace newui {
                 if (!selection_.isEmpty()) {
                     text::TextRange range = selection_.ranges()[0];
                     clearSelection();
-                    model().replace(range, L"\n");
+                    model().replace(range, u"\n");
                     insertAt = range.start() + 1;
                 } else {
                     insertAt = caret_.position().isValid() ? caret_.position().offset() : model().length();
-                    model().insert(insertAt, L"\n");
+                    model().insert(insertAt, u"\n");
                     insertAt += 1;
                 }
                 caret_.setPosition(text::TextPosition(insertAt));
@@ -4254,7 +4433,7 @@ namespace newui {
         }
     }
 
-    SyncReturn TextController::handleModelBeforeChar(text::TextModel& sender, size_t offset, wchar_t ch, text::CharChangeKind kind, bool& canChange) {
+    SyncReturn TextController::handleModelBeforeChar(text::TextModel& sender, size_t offset, char16_t ch, text::CharChangeKind kind, bool& canChange) {
         if (traits_.isReadOnly()) {
             canChange = false;
             return SyncReturn::Handled;
@@ -4265,7 +4444,7 @@ namespace newui {
         return SyncReturn::Handled;
     }
 
-    SyncReturn TextController::handleModelBeforeRangeChanged(text::TextModel& sender, const text::TextRange& range, const std::wstring& replacement, bool& canChange) {
+    SyncReturn TextController::handleModelBeforeRangeChanged(text::TextModel& sender, const text::TextRange& range, const std::u16string& replacement, bool& canChange) {
         if (traits_.isReadOnly()) {
             canChange = false;
             return SyncReturn::Handled;
@@ -4356,7 +4535,7 @@ namespace newui {
         }
         if (controller_->model().text().empty() && !placeholder_.empty()) {
             renderer_.render(ctx, static_cast<int>(clientBounds.width()), static_cast<int>(clientBounds.height()),
-                utf8ToWide(placeholder_), controller_->resolvedFont(), UIColorManager::colorFor(UIColorRole::DisabledText),
+                utf8ToUtf16(placeholder_), controller_->resolvedFont(), UIColorManager::colorFor(UIColorRole::DisabledText),
                 0.0f, /*wordWrap=*/false);
         } else {
             renderer_.render(ctx, static_cast<int>(clientBounds.width()), static_cast<int>(clientBounds.height()),
@@ -4728,6 +4907,7 @@ namespace newui {
         setAcceptsFocus(true);
 
         auto editStyle = std::make_unique<ThemedEditStyle>();
+        detail::styleAsListEdit(*editStyle);
         editStyle_ = editStyle.get();
         setStyle(std::move(editStyle));
 
@@ -5257,6 +5437,7 @@ namespace newui {
         setAcceptsFocus(true);
 
         auto editStyle = std::make_unique<ThemedEditStyle>();
+        detail::styleAsListEdit(*editStyle);
         editStyle_ = editStyle.get();
         setStyle(std::move(editStyle));
 
@@ -5795,6 +5976,7 @@ namespace newui {
         setAcceptsFocus(true);
 
         auto editStyle = std::make_unique<ThemedEditStyle>();
+        detail::styleAsListEdit(*editStyle);
         editStyle_ = editStyle.get();
         setStyle(std::move(editStyle));
 
@@ -6607,31 +6789,7 @@ namespace newui {
             }
         }
 
-        // Small hand-drawn filled-triangle arrow glyph inside button() -
-        // same BLPath technique TreeItem's own expand/collapse glyph uses
-        // (items.cpp's paintExpandGlyph) - down when closed, up when the
-        // popup is currently showing.
-        double cx = button.left() + button.size().width * 0.5;
-        double cy = button.top() + button.size().height * 0.5;
-        double glyphSize = (button.size().width < button.size().height ? button.size().width : button.size().height) * 0.4;
-        double half = glyphSize * 0.5;
-
-        BLPath path;
-        if (isOpen()) {
-            path.move_to(cx - half, cy + half * 0.6);
-            path.line_to(cx + half, cy + half * 0.6);
-            path.line_to(cx, cy - half * 0.6);
-        } else {
-            path.move_to(cx - half, cy - half * 0.6);
-            path.line_to(cx + half, cy - half * 0.6);
-            path.line_to(cx, cy + half * 0.6);
-        }
-        path.close();
-
-        ctx.save();
-        ctx.set_fill_style(UIColorManager::colorFor(isEnabled() ? UIColorRole::ControlText : UIColorRole::DisabledText).toBLRgba32());
-        ctx.fill_path(path);
-        ctx.restore();
+        detail::paintDropDownArrow(ctx, button, isOpen(), isEnabled());
     }
 
     void DropDownList::openPopup() {
@@ -6640,20 +6798,13 @@ namespace newui {
         }
 
         RootView* root = rootView();
-        if (root == nullptr || root->windowHandle() == nullptr) {
+        if (root == nullptr) {
             return;
         }
-        // The popup's owner has to be the real top-level window, not
-        // RootView's own WS_CHILD HWND - same reasoning
-        // MenuBarButtonClicked() (menus.cpp) already documents for
-        // TrackPopupMenu's owner.
-        // A Frame-owned RootView's owner is its Frame. A standalone RootView (no Application/Frame, e.g. one hosted
-        // in another process's window - see RootView's HWND-parent constructor) has no Frame, so fall back to the
-        // top-level window its own HWND lives under; returning here instead meant the popup silently never opened.
-        HWND ownerHwnd = root->getFrame() != nullptr ? root->getFrame()->frameHandle() : nullptr;
-        if (ownerHwnd == nullptr) {
-            ownerHwnd = ::GetAncestor(root->windowHandle(), GA_ROOT);
-        }
+        // The popup's owner has to be the real top-level window, not RootView's own child window (the same reasoning
+        // MenuBarButtonClicked() (menus.cpp) documents for TrackPopupMenu's owner). detail::popupOwnerWindow() is null
+        // when the RootView has no live native window, or no top-level one to hang a popup on.
+        NativeWindowHandle ownerHwnd = detail::popupOwnerWindow(*root);
         if (ownerHwnd == nullptr) {
             return;
         }
@@ -6763,18 +6914,17 @@ namespace newui {
         // doesn't actually fit in *either* direction, falls back to the
         // plain below placement rather than adding further clamping logic
         // nothing has asked for.
-        HMONITOR monitor = ::MonitorFromWindow(ownerHwnd, MONITOR_DEFAULTTONEAREST);
-        MONITORINFO monitorInfo = {};
-        monitorInfo.cbSize = sizeof(monitorInfo);
-        if (monitor != nullptr && ::GetMonitorInfo(monitor, &monitorInfo)) {
-            float spaceBelow = float(monitorInfo.rcWork.bottom) - screenPt.y;
-            float spaceAbove = controlTopLeftScreen.y - float(monitorInfo.rcWork.top);
+        float workTop = 0.0f, workBottom = 0.0f;
+        if (detail::workAreaAround(ownerHwnd, workTop, workBottom)) {
+            float spaceBelow = workBottom - screenPt.y;
+            float spaceAbove = controlTopLeftScreen.y - workTop;
             if (popupHeight > spaceBelow && popupHeight <= spaceAbove) {
                 screenPt.y = controlTopLeftScreen.y - popupHeight;
             }
         }
 
         Rect popupBounds(screenPt.x, screenPt.y, bounds().size().width, popupHeight);
+        popup_->setAnchor(Rect(controlTopLeftScreen, bounds().size()));
 
         if (firstOpen) {
             popup_->setBounds(popupBounds);
@@ -6820,9 +6970,7 @@ namespace newui {
         RootView* root = rootView();
         if (root != nullptr) {
             root->setFocusedSubView(this);
-            if (root->windowHandle() != nullptr) {
-                ::SetFocus(root->windowHandle());
-            }
+            detail::focusNativeWindow(*root);
         }
 
         style().markDirty();

@@ -80,6 +80,7 @@ namespace newui {
         {"darkcyan", 0xFF008B8Bu},
         {"darkgoldenrod", 0xFFB8860Bu},
         {"darkgray", 0xFFA9A9A9u},
+        {"darkgreen", 0xFF006400u},
         {"darkgrey", 0xFFA9A9A9u},
         {"darkkhaki", 0xFFBDB76Bu},
         {"darkmagenta", 0xFF8B008Bu},

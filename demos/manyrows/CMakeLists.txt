@@ -49,21 +49,41 @@ add_library(manyrows_files STATIC
 target_link_libraries(manyrows_files PUBLIC manyrows_core zlib_static)
 
 # The full app. Resources/ (manyrows.newui) is copied next to manyrows.exe, where Bundle looks for it.
-add_executable(manyrows
+add_executable(manyrows MACOSX_BUNDLE
     main.cpp
     manyrowswindow.h manyrowswindow.cpp
     filterstrip.h filterstrip.cpp
     manyrowstoolbar.h manyrowstoolbar.cpp
 )
 target_link_libraries(manyrows PRIVATE manyrows_files)
+# GUI automation (see automation.md): `manyrows --automation <name>` lets a test driver ask about the window.
+# Turn it OFF for a build that is shipped - nothing of it is then compiled in.
+option(MANYROWS_GUI_AUTOMATION "Build manyrows with newui's automation server" ON)
+if(MANYROWS_GUI_AUTOMATION)
+    target_link_libraries(manyrows PRIVATE newui_automation)
+    target_compile_definitions(manyrows PRIVATE MANYROWS_GUI_AUTOMATION)
+endif()
 newui_add_resources(manyrows "${CMAKE_CURRENT_SOURCE_DIR}/Resources")
 
 # The lite app: Resources/manyrows_lite.newui is copied beside it (both apps share one Resources folder).
-add_executable(manyrows_lite
+add_executable(manyrows_lite MACOSX_BUNDLE
     lite/main.cpp
 )
 target_link_libraries(manyrows_lite PRIVATE manyrows_core)
 newui_add_resources(manyrows_lite "${CMAKE_CURRENT_SOURCE_DIR}/Resources")
+
+if(APPLE)
+    # MACOSX_BUNDLE (ignored elsewhere) makes real .app bundles; the identifier may not contain "_".
+    foreach(app manyrows manyrows_lite)
+        string(REPLACE "_" "-" identifier org.newui.demos.${app})
+        set_target_properties(${app} PROPERTIES
+            MACOSX_BUNDLE_BUNDLE_NAME ${app}
+            MACOSX_BUNDLE_GUI_IDENTIFIER ${identifier}
+            MACOSX_BUNDLE_BUNDLE_VERSION 1
+            MACOSX_BUNDLE_SHORT_VERSION_STRING 1.0
+            XCODE_ATTRIBUTE_PRODUCT_BUNDLE_IDENTIFIER ${identifier})
+    endforeach()
+endif()
 
 # Headless tests. Run: manyrows_tests.exe
 add_executable(manyrows_tests

@@ -1,20 +1,23 @@
 
 #pragma once
 
-#include "newui/newui.h"
+#include <newui/platform.h>
 
 #include <cstdint>
 #include <string>
 #include <typeinfo>
 
 namespace newui {
-	// Strips MSVC's typeid(...).name() decoration down to a bare class
-	// name: "class newui::ButtonStyle" -> "ButtonStyle" ("class "/"struct "/
-	// "enum "/"union " prefix stripped, then everything up to the last "::"
-	// dropped). MSVC only (this project's sole toolchain) - unlike
-	// Itanium-ABI compilers (GCC/Clang), MSVC's name() is already
-	// human-readable, not mangled, so this needs no abi::__cxa_demangle
-	// equivalent.
+	// typeid(...).name() as readable C++ text with the namespace kept:
+	// "newui::Size". MSVC's name() is already readable but carries a
+	// "class "/"struct "/"enum "/"union " prefix, which is stripped; on
+	// Itanium-ABI compilers (Clang/GCC) name() is mangled ("N5newui4SizeE"), so it
+	// goes through abi::__cxa_demangle first. All the helpers below build on this,
+	// so they return the same strings on every platform.
+	std::string readableTypeName(const std::type_info& info);
+
+	// "class newui::ButtonStyle" -> "ButtonStyle": readableTypeName() with
+	// everything up to the last "::" dropped.
 	std::string demangleTypeName(const std::type_info& info);
 	std::string extractNamespace(const std::type_info& info);
 
@@ -25,9 +28,33 @@ namespace newui {
 	std::wstring utf8ToWide(const std::string& text);
 	std::string wideToUtf8(const std::wstring& text);
 
+	// Portable UTF-8 <-> UTF-16 (no platform API, same results everywhere). These are what
+	// the text code moves to (Step 2 of docs/phase0-portability-plan.md): std::wstring is
+	// 16-bit on Windows but 32-bit on Apple, std::u16string is 16-bit everywhere.
+	// Malformed input never fails: each maximal invalid subsequence (UTF-8) or unpaired
+	// surrogate (UTF-16) becomes U+FFFD, as the Unicode standard recommends.
+	std::u16string utf8ToUtf16(const std::string& text);
+	std::string utf16ToUtf8(const std::u16string& text);
+
+	// The Win32 boundary: wchar_t is 16-bit here, so UTF-16 text (char16_t) and the wide strings
+	// Windows APIs take are the same bytes. These casts are the only place that relies on it; the
+	// rest of the text code uses char16_t / std::u16string.
+#ifdef _WIN32
+	static_assert(sizeof(wchar_t) == sizeof(char16_t), "Win32 wchar_t is UTF-16");
+	inline const wchar_t* toWide(const char16_t* text) { return reinterpret_cast<const wchar_t*>(text); }
+	inline const wchar_t* toWide(const std::u16string& text) { return reinterpret_cast<const wchar_t*>(text.c_str()); }
+	inline std::wstring toWideString(const std::u16string& text) { return std::wstring(toWide(text), text.size()); }
+	inline std::u16string fromWide(const std::wstring& text) {
+		return std::u16string(reinterpret_cast<const char16_t*>(text.c_str()), text.size());
+	}
+#endif
+
 	// A path with '\' turned into '/' and any trailing '/' dropped (a lone "/" stays), so paths
 	// from different sources compare and join the same way.
 	std::string normalizePath(std::string path);
+
+	// The value of an environment variable, or an empty string if it isn't set. (Per-platform: src/win32, src/apple.)
+	std::string environmentVariable(const std::string& name);
 
 	// text lower-cased with Windows' own case rules (full Unicode, not just ASCII), for comparing
 	// paths and names case-insensitively.
@@ -64,15 +91,18 @@ namespace newui {
 		int repeatCount = 0;
 		int isExtendedKey = 0;
 		int keyMask = 0;
-		WORD character = 0;
+		std::uint16_t character = 0;
 	};
 
 
 	std::uint32_t translateVirtualKey(int vkCode, int charCode);
-	std::uint32_t translateButtonMask(UINT win32ButtonMask);
-	std::uint32_t translateKeyMask(UINT win32KeyMask);
+	std::uint32_t translateButtonMask(std::uint32_t win32ButtonMask);
+	std::uint32_t translateKeyMask(std::uint32_t win32KeyMask);
 
 	std::uint32_t translateCharToVKCode(int charCode);
 
-	bool translateKeyEventInfo(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam, KeyboardEventInfo& outInfo);
+	// The KeyboardMasks of the modifier keys held now, for code whose event carries no keyMask (TextField::onReturnPressed).
+	std::uint32_t currentKeyModifiers();
+
+	bool translateKeyEventInfo(NativeWindowHandle hwnd, NativeMessage message, NativeWParam wParam, NativeLParam lParam, KeyboardEventInfo& outInfo);
 }

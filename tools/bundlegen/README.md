@@ -56,7 +56,7 @@ itself as having.
 ## Usage
 
 ```
-python bundlegen.py <target_dir> --name "My App" [--version 1.0.0] [--force]
+python bundlegen.py <target_dir> --name "My App" [--version 1.0.0] [--identifier org.example.MyApp] [--force]
 ```
 
 - `target_dir` - where to create the layout. Point it at a source-tree
@@ -67,6 +67,10 @@ python bundlegen.py <target_dir> --name "My App" [--version 1.0.0] [--force]
 - `--version` - optional; written to `Info.json`'s `"version"` field if
   given. Omitted entirely (not written as `""`) if you don't pass it -
   `Bundle::appVersion()` already falls back to `""` for a missing field.
+- `--identifier` - optional; written to `Info.json`'s `"identifier"` field
+  (`Bundle::appIdentifier()`). On Linux it is the windows' app id, which
+  the desktop matches to the app's `.desktop` file, so give
+  `newui_add_desktop_entry()` the same `ID`. Omitted if not given.
 - `--force` - overwrite an existing `Info.json`. Without it, an existing
   `Info.json` is left alone so a re-run never clobbers hand edits.
 

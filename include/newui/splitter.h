@@ -80,6 +80,7 @@ public:
     void addChild(SubView* child) override;
     void removeChild(SubView* child) override;
 
+    void paintStyle(BLContext& ctx) override;
     void paint(BLContext& ctx) override;
 
 private:
@@ -103,6 +104,7 @@ private:
     SplitterFixedPane fixedPane_ = SplitterFixedPane::First;
     bool dragging_ = false;
     bool resizable_ = true;
+    Color systemBackground_;  // as last applied: a background still equal to it follows Light/Dark
 };
 
 }

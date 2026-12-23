@@ -3,8 +3,7 @@
 #include <atomic>
 #include <cctype>
 
-#include "newui/dxgipresentsurface.h"
-#include "newui/gdipresentsurface.h"
+#include "newui/utils.h"
 
 namespace {
 
@@ -12,11 +11,10 @@ namespace {
 	std::atomic<int> g_defaultOverride{ -1 };
 
 	newui::PresentBackend readEnvironmentBackend() {
-		char buffer[32] = {};
-		const DWORD length = ::GetEnvironmentVariableA("NEWUI_PRESENT", buffer, DWORD(sizeof(buffer)));
+		const std::string value = newui::environmentVariable("NEWUI_PRESENT");
 		newui::PresentBackend backend = newui::PresentBackend::Gdi;
-		if (length > 0 && length < sizeof(buffer)) {
-			newui::parsePresentBackend(buffer, backend);
+		if (!value.empty() && value.size() < 32) {
+			newui::parsePresentBackend(value, backend);
 		}
 		return backend;
 	}
@@ -38,6 +36,10 @@ namespace newui {
 			out = PresentBackend::Dxgi;
 			return true;
 		}
+		if (lower == "memory") {
+			out = PresentBackend::Memory;
+			return true;
+		}
 		return false;
 	}
 
@@ -52,13 +54,6 @@ namespace newui {
 
 	void setDefaultPresentBackend(PresentBackend backend) {
 		g_defaultOverride.store(static_cast<int>(backend));
-	}
-
-	std::unique_ptr<PresentSurface> createPresentSurface(PresentBackend backend) {
-		if (backend == PresentBackend::Dxgi) {
-			return std::make_unique<DxgiPresentSurface>();
-		}
-		return std::make_unique<GdiPresentSurface>();
 	}
 
 }

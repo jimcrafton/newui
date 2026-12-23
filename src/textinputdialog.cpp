@@ -54,7 +54,7 @@ namespace newui {
     }
 
     void TextInputDialog::setMultiLine(bool multiLine) {
-        const std::wstring current = text();
+        const std::u16string current = text();
         multiLine_ = multiLine;
         if (line_ != nullptr) {
             line_->setVisible(!multiLine);
@@ -71,7 +71,7 @@ namespace newui {
         rootView().setFocusedSubView(multiLine ? static_cast<SubView*>(box_) : static_cast<SubView*>(line_));
     }
 
-    void TextInputDialog::setText(const std::wstring& text) {
+    void TextInputDialog::setText(const std::u16string& text) {
         if (multiLine_ && box_ != nullptr) {
             box_->setText(text);
         } else if (line_ != nullptr) {
@@ -79,11 +79,11 @@ namespace newui {
         }
     }
 
-    std::wstring TextInputDialog::text() const {
+    std::u16string TextInputDialog::text() const {
         if (multiLine_ && box_ != nullptr) {
             return box_->text();
         }
-        return line_ != nullptr ? line_->text() : std::wstring();
+        return line_ != nullptr ? line_->text() : std::u16string();
     }
 
     void TextInputDialog::setOkText(const std::string& text) {
@@ -96,7 +96,7 @@ namespace newui {
         close(DialogResult::Ok);
     }
 
-    bool TextInputDialog::ask(Frame* owner, const std::string& title, const std::string& message, std::wstring& text,
+    bool TextInputDialog::ask(Frame* owner, const std::string& title, const std::string& message, std::u16string& text,
                               bool multiLine) {
         TextInputDialog dialog;
         dialog.setTitle(title);

@@ -10,6 +10,7 @@ import time
 
 import clang.cindex as cindex
 
+from reflectgen_lib import parser
 from reflectgen_lib.parser import configure_libclang, find_declarations
 
 
@@ -82,6 +83,12 @@ def prepare_clang_args(clang_args):
         # fallback) then fails to parse <xmemory>/<xcall_once.h>. We only
         # parse, never compile, so route it through abort() instead.
         clang_args = clang_args + ["-D_MSVC_STL_USE_ABORT_AS_DOOM_FUNCTION"]
+    if not any(a.startswith("-resource-dir") for a in clang_args):
+        # Fedora's libclang can't find its own builtin headers ("'stddef.h' file not found"): see
+        # parser.linux_resource_dir().
+        resource_dir = parser.linux_resource_dir(parser.loaded_libclang_path)
+        if resource_dir:
+            clang_args = clang_args + ["-resource-dir", resource_dir]
     if "-fparse-all-comments" not in clang_args:
         # Without this, libclang only attaches a "doxygen-style" comment
         # (///, /** */, //!) to a cursor's raw_comment - a plain "//"

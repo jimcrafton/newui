@@ -1,6 +1,9 @@
 ﻿#include "canvasview.h"
 
 #include <newui/bundle.h>
+#include "newui/win32/winheaders.h"
+#include "newui/keyboard_constants.h"
+#include "newui/utils.h"
 
 #include <newui/newui.h>
 #include <newui/color.h>
@@ -11,6 +14,7 @@
 #include <newui/keyboard_constants.h>
 #include <newui/rootview.h>
 #include <newui/clipboardmgr.h>
+#include <newui/utils.h>
 
 #include <algorithm>
 #include <cmath>
@@ -951,30 +955,12 @@ namespace sketch {
         return SyncReturn::Ignored;
     }
 
-    namespace {
-        std::wstring widenUtf8(const std::string& text) {
-            if (text.empty()) { return std::wstring(); }
-            int n = ::MultiByteToWideChar(CP_UTF8, 0, text.data(), int(text.size()), nullptr, 0);
-            std::wstring out(std::size_t(n), L'\0');
-            ::MultiByteToWideChar(CP_UTF8, 0, text.data(), int(text.size()), out.data(), n);
-            return out;
-        }
-
-        std::string narrowUtf8(const std::wstring& text) {
-            if (text.empty()) { return std::string(); }
-            int n = ::WideCharToMultiByte(CP_UTF8, 0, text.data(), int(text.size()), nullptr, 0, nullptr, nullptr);
-            std::string out(std::size_t(n), '\0');
-            ::WideCharToMultiByte(CP_UTF8, 0, text.data(), int(text.size()), out.data(), n, nullptr, nullptr);
-            return out;
-        }
-    }
-
     bool CanvasView::copySelection() {
         if (document_ == nullptr) {
             return false;
         }
         std::string svg = document_->selectionToSvg();
-        if (svg.empty() || !ClipboardManager::setText(widenUtf8(svg), this)) {
+        if (svg.empty() || !ClipboardManager::setText(utf8ToUtf16(svg), this)) {
             return false;
         }
         pasteCount_ = 0;
@@ -990,12 +976,12 @@ namespace sketch {
     }
 
     bool CanvasView::paste(bool inPlace) {
-        std::wstring text;
+        std::u16string text;
         if (document_ == nullptr || !ClipboardManager::getText(text)) {
             return false;
         }
         double offset = inPlace ? 0.0 : 12.0 * double(++pasteCount_);
-        return document_->pasteSvg(narrowUtf8(text), offset, offset);
+        return document_->pasteSvg(utf16ToUtf8(text), offset, offset);
     }
 
     SyncReturn CanvasView::handleKeyDown(View& /*sender*/, std::uint32_t keyMask, int /*keyChar*/, int /*repeatCount*/, std::uint32_t vkCode) {
@@ -1850,9 +1836,11 @@ namespace sketch {
     // delta follows WM_MOUSEWHEEL (120 per notch, positive = away from the user).
     SyncReturn CanvasView::handleMouseWheel(View& /*sender*/, const Point& pt, float delta) {
         float notches = delta / 120.0f;
-        if ((::GetKeyState(VK_CONTROL) & 0x8000) != 0) {
+        // The modifiers held now (the wheel event carries none): Ctrl (Command on the Mac) zooms, Shift pans sideways.
+        const std::uint32_t keys = newui::currentKeyModifiers();
+        if ((keys & newui::kmCtrl) != 0) {
             zoomAt(pt, zoom_ * std::pow(1.15f, notches));
-        } else if ((::GetKeyState(VK_SHIFT) & 0x8000) != 0) {
+        } else if ((keys & newui::kmShift) != 0) {
             setPan(panX_ + notches * 40.0f, panY_);
         } else {
             setPan(panX_, panY_ + notches * 40.0f);

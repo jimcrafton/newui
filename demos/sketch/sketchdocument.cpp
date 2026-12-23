@@ -954,14 +954,14 @@ namespace sketch {
                     for (std::size_t i = m; i-- > 1;) {
                         if (unitFlags[i - 1] && !unitFlags[i]) {
                             std::swap(units[i - 1], units[i]);
-                            std::swap(unitFlags[i - 1], unitFlags[i]);
+                            std::vector<bool>::swap(unitFlags[i - 1], unitFlags[i]);   // a vector<bool> element is a proxy
                         }
                     }
                 } else {
                     for (std::size_t i = 1; i < m; ++i) {
                         if (unitFlags[i] && !unitFlags[i - 1]) {
                             std::swap(units[i - 1], units[i]);
-                            std::swap(unitFlags[i - 1], unitFlags[i]);
+                            std::vector<bool>::swap(unitFlags[i - 1], unitFlags[i]);   // a vector<bool> element is a proxy
                         }
                     }
                 }

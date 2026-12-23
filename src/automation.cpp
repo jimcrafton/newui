@@ -1,8 +1,7 @@
 #include "newui/automation.h"
-#include "newui/popupframe.h"
-
 #include "newui/controls.h"
-#include "newui/dialogs.h"
+#include "automation_platform.h"
+#include "newui/keyboard_constants.h"
 #include "newui/menus.h"
 #include "newui/reflection.h"
 #include "newui/reflectionio.h"
@@ -18,10 +17,9 @@
 #include <json5/json5_input.hpp>
 #include <json5/json5_output.hpp>
 
-#include <sddl.h>
-
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cstdio>
 #include <future>
 #include <mutex>
@@ -31,10 +29,15 @@
 #include <typeindex>
 #include <typeinfo>
 
+// The transport and the other OS-specific parts are in src/win32, src/macos, src/linux/wayland and
+// src/common/automation_unixsocket.cpp (automation_platform.h).
+//
 // Protocol v1: one JSON object per line in, one per line out.
 //   {"id":1,"cmd":"hello"}                        -> {"id":1,"ok":true,"protocol":1}
 //   {"cmd":"findView","name":"filterEdit"}        -> {"ok":true,"x":..,"y":..,"w":..,"h":..,"visible":true,"enabled":true}
 //       enabled is false for a disabled Control. x/y/w/h are screen pixels of the view's whole bounds, ready for SendInput.
+//       Replies with rectangles also carry
+//       "scale": screen pixels per input-event unit (1 on Windows; the backing scale on macOS).
 //   {"cmd":"focused"}                             -> {"ok":true,"name":"..","type":".."}
 //   {"cmd":"getText","name":"editor"}             -> {"ok":true,"text":".."}   (TextControl, TextField, or a DropDownList's selected item)
 //   {"cmd":"scrollInfo","name":"tree scroll"}     -> v/h + Value,Min,Max,Page,x,y,w,h,Visible (bar state and thumb screen rect)
@@ -50,13 +53,46 @@
 //   {"cmd":"screenshot","name":"root","path":"C:\\x.bmp"}  -> {"ok":true,"path":".."}  (name = a RootView)
 //   {"cmd":"idle"}                                -> replies once the loop has nothing pending
 //   {"cmd":"pointer"}                             -> hidden (UIInputManager::hidePointer is in force), x, y (screen pixels)
+//   {"cmd":"input","events":[...]}               -> the app delivers the events to itself, in order (Linux/Wayland, where
+//       a driver cannot send input to another program; elsewhere fails, as real input is used). Events:
+//       {"type":"move","x":..,"y":..} (screen pixels), {"type":"down"|"up","button":"left"|"right"|"middle"},
+//       {"type":"wheel","notches":n} (positive up), {"type":"keyDown"|"keyUp","vk":<Windows virtual-key code>},
+//       {"type":"text","text":".."} (characters, layout-independent).
 // Failure: {"id":..,"ok":false,"error":".."}. "id" is echoed when given.
 
 namespace newui {
 
+namespace detail {
+
+std::string jsonQuote(const std::string& text) {
+    std::string out = "\"";
+    for (unsigned char c : text) {
+        switch (c) {
+        case '"': out += "\\\""; break;
+        case '\\': out += "\\\\"; break;
+        case '\n': out += "\\n"; break;
+        case '\r': out += "\\r"; break;
+        case '\t': out += "\\t"; break;
+        default:
+            if (c < 0x20) {
+                char buffer[8];
+                std::snprintf(buffer, sizeof(buffer), "\\u%04x", c);
+                out += buffer;
+            } else {
+                out += static_cast<char>(c);
+            }
+        }
+    }
+    return out + "\"";
+}
+
+}
+
 namespace {
 
-constexpr const char* kPipePrefix = "\\\\.\\pipe\\";
+std::string quote(const std::string& text) {
+    return detail::jsonQuote(text);
+}
 
 struct Request {
     json5::document doc;
@@ -95,28 +131,6 @@ private:
     mutable json5::value lastValue_;
 };
 
-std::string quote(const std::string& text) {
-    std::string out = "\"";
-    for (unsigned char c : text) {
-        switch (c) {
-        case '"': out += "\\\""; break;
-        case '\\': out += "\\\\"; break;
-        case '\n': out += "\\n"; break;
-        case '\r': out += "\\r"; break;
-        case '\t': out += "\\t"; break;
-        default:
-            if (c < 0x20) {
-                char buffer[8];
-                std::snprintf(buffer, sizeof(buffer), "\\u%04x", c);
-                out += buffer;
-            } else {
-                out += static_cast<char>(c);
-            }
-        }
-    }
-    return out + "\"";
-}
-
 std::string number(double value) {
     char buffer[40];
     std::snprintf(buffer, sizeof(buffer), "%.2f", value);
@@ -147,9 +161,6 @@ struct ExposedRoot {
 std::mutex exposedMutex;
 std::vector<ExposedRoot> exposed;
 
-// The UI loop's thread (set by start()); 0 when no server runs, then the calling thread is the one asked about.
-std::atomic<DWORD> uiThreadId{0};
-
 // The exposed windows, then every open Dialog and showing PopupFrame of the UI thread: a modal dialog blocks the exposed
 // window, so a driver must be able to answer it, and a popup (a completion list) is part of the window it belongs to.
 std::vector<RootView*> exposedRoots() {
@@ -160,20 +171,7 @@ std::vector<RootView*> exposedRoots() {
             roots.push_back(entry.root);
         }
     }
-    const DWORD thread = uiThreadId != 0 ? uiThreadId.load() : ::GetCurrentThreadId();
-    ::EnumThreadWindows(thread, [](HWND window, LPARAM param) -> BOOL {
-        Frame* frame = Frame::fromHandle(window);
-        auto* dialog = dynamic_cast<Dialog*>(frame);
-        auto* popup = dynamic_cast<PopupFrame*>(frame);
-        const bool open = (dialog != nullptr && !dialog->isClosed()) || (popup != nullptr && popup->isVisible());
-        if (open && ::IsWindowVisible(window)) {
-            auto* found = reinterpret_cast<std::vector<RootView*>*>(param);
-            if (std::find(found->begin(), found->end(), &frame->rootView()) == found->end()) {
-                found->push_back(&frame->rootView());
-            }
-        }
-        return TRUE;
-    }, reinterpret_cast<LPARAM>(&roots));
+    detail::addOpenDialogsAndPopups(roots);
     return roots;
 }
 
@@ -199,7 +197,7 @@ View* findNamed(const std::string& name) {
         if (view == nullptr) {
             continue;
         }
-        if (root->windowHandle() != nullptr && ::IsWindowVisible(root->windowHandle())) {
+        if (detail::isShowing(*root)) {
             return view;
         }
         hidden = hidden != nullptr ? hidden : view;
@@ -208,11 +206,13 @@ View* findNamed(const std::string& name) {
 }
 
 std::string typeName(const View& view) {
-    std::string name = typeid(view).name();   // "class newui::TextControl"
-    size_t colons = name.rfind("::");
-    size_t space = name.rfind(' ');
-    size_t start = colons != std::string::npos ? colons + 2 : (space != std::string::npos ? space + 1 : 0);
-    return name.substr(start);
+    return demangleTypeName(typeid(view));   // "TextControl"
+}
+
+// For replies that carry screen rectangles (see inputScale()).
+std::string scaleField(const View& view) {
+    const RootView* root = view.rootView();
+    return ",\"scale\":" + number(root != nullptr ? detail::inputScale(*root) : 1.0);
 }
 
 std::string findViewReply(const Request& request) {
@@ -226,24 +226,22 @@ std::string findViewReply(const Request& request) {
         "\"x\":" + number(bounds.left()) + ",\"y\":" + number(bounds.top()) +
         ",\"w\":" + number(bounds.width()) + ",\"h\":" + number(bounds.height()) +
         ",\"visible\":" + (view->isVisible() ? "true" : "false") +
-        ",\"enabled\":" + (control == nullptr || control->isEnabled() ? "true" : "false"));
+        ",\"enabled\":" + (control == nullptr || control->isEnabled() ? "true" : "false") + scaleField(*view));
 }
 
 std::string focusedReply(const Request& request) {
     // The window the user is in wins; otherwise any window with a focused view.
     SubView* found = nullptr;
-    HWND foreground = ::GetForegroundWindow();
     for (RootView* root : exposedRoots()) {
         SubView* focused = root->focusedSubView();
         if (focused == nullptr) {
             continue;
         }
-        HWND window = root->windowHandle();
-        bool inForeground = window != nullptr && (window == foreground || ::GetAncestor(window, GA_ROOT) == foreground);
-        if (found == nullptr || inForeground) {
+        const bool inFront = detail::isInFront(*root);
+        if (found == nullptr || inFront) {
             found = focused;
         }
-        if (inForeground) {
+        if (inFront) {
             break;
         }
     }
@@ -259,10 +257,10 @@ std::string getTextReply(const Request& request) {
         return failure(request, "no view named '" + request.text("name") + "'");
     }
     if (auto* edit = dynamic_cast<TextControl*>(view)) {
-        return reply(request, true, "\"text\":" + quote(wideToUtf8(edit->text())));
+        return reply(request, true, "\"text\":" + quote(utf16ToUtf8(edit->text())));
     }
     if (auto* field = dynamic_cast<TextField*>(view)) {
-        return reply(request, true, "\"text\":" + quote(wideToUtf8(field->text())));
+        return reply(request, true, "\"text\":" + quote(utf16ToUtf8(field->text())));
     }
     if (auto* list = dynamic_cast<DropDownList*>(view)) {
         // What it shows: the selected item's text ("" with nothing selected).
@@ -302,7 +300,7 @@ std::string scrollInfoReply(const Request& request) {
     if (scroll->hBar() != nullptr) {
         fields += (fields.empty() ? "" : ",") + barFields("h", *scroll->hBar());
     }
-    return reply(request, true, fields);
+    return reply(request, true, fields + scaleField(*view).substr(fields.empty() ? 1 : 0));
 }
 
 // A reflected property value as a JSON literal; empty when its type has no plain form (collections,
@@ -317,7 +315,7 @@ std::string valueToJson(const std::any& value) {
     if (const float* v = std::any_cast<float>(&value)) return number(*v);
     if (const double* v = std::any_cast<double>(&value)) return number(*v);
     if (const std::string* v = std::any_cast<std::string>(&value)) return quote(*v);
-    if (const std::wstring* v = std::any_cast<std::wstring>(&value)) return quote(wideToUtf8(*v));
+    if (const std::u16string* v = std::any_cast<std::u16string>(&value)) return quote(utf16ToUtf8(*v));
     return std::string();
 }
 
@@ -443,7 +441,7 @@ std::string treeReply(const Request& request) {
             ",\"x\":" + number(rowBox.left()) + ",\"y\":" + number(rowBox.top()) +
             ",\"w\":" + number(rowBox.width()) + ",\"h\":" + number(rowBox.height()) + "}";
     }
-    return reply(request, true, "\"count\":" + std::to_string(count) + ",\"rows\":[" + rows + "]");
+    return reply(request, true, "\"count\":" + std::to_string(count) + ",\"rows\":[" + rows + "]" + scaleField(*view));
 }
 
 // What a custom-painted view draws (View::automationItems), with screen rects.
@@ -519,61 +517,13 @@ std::string menuBarReply(const Request& request) {
             ",\"x\":" + number(box.left()) + ",\"y\":" + number(box.top()) +
             ",\"w\":" + number(box.width()) + ",\"h\":" + number(box.height()) + "}";
     }
-    return reply(request, true, "\"menus\":[" + out + "]");
+    return reply(request, true, "\"menus\":[" + out + "]" + scaleField(*view));
 }
 
-HWND openPopupMenuWindow() {
-    struct Search { HWND found = nullptr; } search;
-    const DWORD thread = uiThreadId != 0 ? uiThreadId.load() : ::GetCurrentThreadId();
-    ::EnumThreadWindows(thread, [](HWND window, LPARAM param) -> BOOL {
-        char className[16] = {};
-        ::GetClassNameA(window, className, sizeof(className));
-        if (std::string(className) == "#32768" && ::IsWindowVisible(window)) {
-            reinterpret_cast<Search*>(param)->found = window;
-            return FALSE;
-        }
-        return TRUE;
-    }, reinterpret_cast<LPARAM>(&search));
-    return search.found;
-}
-
-// The native popup menu that is open right now (a menu bar button's dropdown or a context menu): each item's
-// label (mnemonic marker and shortcut text removed), state and screen rect. Native menus run their own modal
-// loop, so this is how a driver finds what to click.
 std::string popupMenuReply(const Request& request) {
-    HWND window = openPopupMenuWindow();
-    if (window == nullptr) {
-        return failure(request, "no menu is open");
-    }
-    constexpr UINT kGetMenuHandle = 0x01E1;   // MN_GETHMENU
-    HMENU menu = reinterpret_cast<HMENU>(::SendMessageW(window, kGetMenuHandle, 0, 0));
-    if (menu == nullptr) {
-        return failure(request, "the open menu has no handle");
-    }
-    std::string items;
-    const int count = ::GetMenuItemCount(menu);
-    for (int i = 0; i < count; ++i) {
-        wchar_t text[256] = {};
-        MENUITEMINFOW info = { sizeof(info) };
-        info.fMask = MIIM_STRING | MIIM_FTYPE | MIIM_STATE | MIIM_SUBMENU;
-        info.dwTypeData = text;
-        info.cch = 255;
-        ::GetMenuItemInfoW(menu, static_cast<UINT>(i), TRUE, &info);
-        RECT box = {};
-        ::GetMenuItemRect(nullptr, menu, static_cast<UINT>(i), &box);
-        std::string label = stripMnemonics(wideToUtf8(text));
-        size_t tab = label.find('\t');
-        if (tab != std::string::npos) {
-            label.resize(tab);
-        }
-        const bool separator = (info.fType & MFT_SEPARATOR) != 0;
-        const bool enabled = (info.fState & (MFS_DISABLED | MFS_GRAYED)) == 0;
-        items += (items.empty() ? "" : ",") + std::string("{\"text\":") + quote(label) +
-            ",\"separator\":" + (separator ? "true" : "false") + ",\"enabled\":" + (enabled ? "true" : "false") +
-            ",\"checked\":" + ((info.fState & MFS_CHECKED) != 0 ? "true" : "false") +
-            ",\"hasSubmenu\":" + (info.hSubMenu != nullptr ? "true" : "false") +
-            ",\"x\":" + std::to_string(box.left) + ",\"y\":" + std::to_string(box.top) +
-            ",\"w\":" + std::to_string(box.right - box.left) + ",\"h\":" + std::to_string(box.bottom - box.top) + "}";
+    std::string items, error;
+    if (!detail::openPopupMenuItems(items, error)) {
+        return failure(request, error);
     }
     return reply(request, true, "\"items\":[" + items + "]");
 }
@@ -652,7 +602,7 @@ std::string segmentReply(const Request& request) {
         ",\"selected\":" + std::to_string(control->selectedIndex()) +
         ",\"label\":" + quote(control->segments()[index]) +
         ",\"x\":" + number(bounds.left()) + ",\"y\":" + number(bounds.top()) +
-        ",\"w\":" + number(bounds.width()) + ",\"h\":" + number(bounds.height()));
+        ",\"w\":" + number(bounds.width()) + ",\"h\":" + number(bounds.height()) + scaleField(*view));
 }
 
 std::string screenshotReply(const Request& request) {
@@ -672,67 +622,95 @@ std::string screenshotReply(const Request& request) {
     return reply(request, true, "\"path\":" + quote(path));
 }
 
-// A protected DACL granting full access to the current user's SID alone.
-struct SecurityDescriptor {
-    PSECURITY_DESCRIPTOR descriptor = nullptr;
-
-    SecurityDescriptor() = default;
-    SecurityDescriptor(const SecurityDescriptor&) = delete;
-    SecurityDescriptor& operator=(const SecurityDescriptor&) = delete;
-    ~SecurityDescriptor() {
-        if (descriptor != nullptr) {
-            ::LocalFree(descriptor);
-        }
+// The driver speaks Windows virtual-key codes (tools/guitest/newui_guitest/keys.py); newui's own differ.
+std::uint32_t keyForWindowsVk(int vk) {
+    if (vk >= 'A' && vk <= 'Z') return vkLetterA + std::uint32_t(vk - 'A');
+    if (vk >= '0' && vk <= '9') return vkNumber0 + std::uint32_t(vk - '0');
+    if (vk >= 0x70 && vk <= 0x7B) return vkF1 + std::uint32_t(vk - 0x70);
+    switch (vk) {
+    case 0x08: return vkBackSpace;
+    case 0x09: return vkTab;
+    case 0x0D: return vkReturn;
+    case 0x10: return vkShift;
+    case 0x11: return vkCtrl;
+    case 0x12: return vkAlt;
+    case 0x13: return vkPause;
+    case 0x14: return vkCapsLock;
+    case 0x1B: return vkEscape;
+    case 0x20: return vkSpaceBar;
+    case 0x21: return vkPgUp;
+    case 0x22: return vkPgDown;
+    case 0x23: return vkEnd;
+    case 0x24: return vkHome;
+    case 0x25: return vkLeftArrow;
+    case 0x26: return vkUpArrow;
+    case 0x27: return vkRightArrow;
+    case 0x28: return vkDownArrow;
+    case 0x2D: return vkInsert;
+    case 0x2E: return vkDelete;
+    default: return vkUndefined;
     }
-
-    bool forCurrentUser() {
-        HANDLE token = nullptr;
-        if (!::OpenProcessToken(::GetCurrentProcess(), TOKEN_QUERY, &token)) {
-            return false;
-        }
-        DWORD size = 0;
-        ::GetTokenInformation(token, TokenUser, nullptr, 0, &size);
-        std::vector<char> buffer(size);
-        bool ok = size != 0 && ::GetTokenInformation(token, TokenUser, buffer.data(), size, &size);
-        ::CloseHandle(token);
-        if (!ok) {
-            return false;
-        }
-        LPWSTR sid = nullptr;
-        if (!::ConvertSidToStringSidW(reinterpret_cast<TOKEN_USER*>(buffer.data())->User.Sid, &sid)) {
-            return false;
-        }
-        std::wstring sddl = std::wstring(L"D:P(A;;GA;;;") + sid + L")";
-        ::LocalFree(sid);
-        return ::ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl.c_str(), SDDL_REVISION_1, &descriptor, nullptr) != FALSE;
-    }
-};
-
-// Server state: one pipe instance, one client at a time (a test run).
-std::atomic<bool> running{false};
-std::atomic<HANDLE> pipeHandle{INVALID_HANDLE_VALUE};
-std::thread serverThread;
-
-bool readLine(HANDLE pipe, std::string& line) {
-    line.clear();
-    char c;
-    DWORD got = 0;
-    while (::ReadFile(pipe, &c, 1, &got, nullptr) && got == 1) {
-        if (c == '\n') {
-            return true;
-        }
-        if (c != '\r') {
-            line += c;
-        }
-    }
-    return false;
 }
 
-void writeLine(HANDLE pipe, const std::string& text) {
-    std::string out = text + "\n";
-    DWORD written = 0;
-    ::WriteFile(pipe, out.data(), static_cast<DWORD>(out.size()), &written, nullptr);
+std::string inputReply(const Request& request) {
+    const json5::value* events = request.find("events");
+    if (events == nullptr || !events->is_array()) {
+        return failure(request, "input needs an events array");
+    }
+    std::vector<detail::AutomationInput> inputs;
+    for (const json5::value& event : json5::array_view(*events)) {
+        if (!event.is_object()) {
+            return failure(request, "an input event is not an object");
+        }
+        std::string type, button, text;
+        double x = 0, y = 0, notches = 0, vk = -1;
+        for (const auto& [key, value] : json5::object_view(event)) {
+            const std::string k = key;
+            if (k == "type") type = value.get_c_str();
+            else if (k == "button") button = value.get_c_str();
+            else if (k == "text") text = value.get_c_str();
+            else if (k == "x") x = value.get<double>();
+            else if (k == "y") y = value.get<double>();
+            else if (k == "notches") notches = value.get<double>();
+            else if (k == "vk") vk = value.get<double>();
+        }
+        detail::AutomationInput input;
+        using Kind = detail::AutomationInput::Kind;
+        if (type == "move") {
+            input.kind = Kind::Move;
+            input.x = x;
+            input.y = y;
+        } else if (type == "down" || type == "up") {
+            input.kind = type == "down" ? Kind::ButtonDown : Kind::ButtonUp;
+            input.button = button == "right" ? 1 : button == "middle" ? 2 : 0;
+            if (!button.empty() && button != "left" && input.button == 0) {
+                return failure(request, "unknown mouse button '" + button + "'");
+            }
+        } else if (type == "wheel") {
+            input.kind = Kind::Wheel;
+            input.notches = int(notches);
+        } else if (type == "keyDown" || type == "keyUp") {
+            input.kind = type == "keyDown" ? Kind::KeyDown : Kind::KeyUp;
+            input.vk = keyForWindowsVk(int(vk));
+            if (input.vk == vkUndefined) {
+                return failure(request, "no key for virtual-key code " + std::to_string(int(vk)));
+            }
+        } else if (type == "text") {
+            input.kind = Kind::Text;
+            input.text = text;
+        } else {
+            return failure(request, "unknown input event type '" + type + "'");
+        }
+        inputs.push_back(std::move(input));
+    }
+    std::string error;
+    if (!detail::injectInput(inputs, error)) {
+        return failure(request, error);
+    }
+    return reply(request, true, "");
 }
+
+std::atomic<bool> stopping{false};
 
 std::string runOnLoop(RunLoop& loop, const std::string& line) {
     auto promise = std::make_shared<std::promise<std::string>>();
@@ -751,6 +729,11 @@ std::string runOnLoop(RunLoop& loop, const std::string& line) {
         promise->set_value(Automation::handle(line));
         return true;
     });
+    while (future.wait_for(std::chrono::milliseconds(50)) != std::future_status::ready) {
+        if (stopping) {
+            return "{\"ok\":false,\"error\":\"the app is stopping\"}";
+        }
+    }
     return future.get();
 }
 
@@ -813,6 +796,9 @@ std::string Automation::handle(const std::string& requestJson) {
     if (cmd == "screenshot") {
         return screenshotReply(request);
     }
+    if (cmd == "input") {
+        return inputReply(request);
+    }
     if (cmd == "idle") {
         return reply(request, true, "");
     }
@@ -845,56 +831,13 @@ void Automation::unexpose(RootView& root) {
 }
 
 bool Automation::start(const std::string& pipeName, RunLoop& loop) {
-    if (running.exchange(true)) {
-        return false;
-    }
-    uiThreadId = static_cast<DWORD>(loop.threadId());
-    std::wstring path = utf8ToWide(kPipePrefix + pipeName);
-    // Only the account that runs the app may connect, and never over the network.
-    SecurityDescriptor access;
-    if (!access.forCurrentUser()) {
-        running = false;
-        return false;
-    }
-    SECURITY_ATTRIBUTES attributes = { sizeof(attributes), access.descriptor, FALSE };
-    HANDLE pipe = ::CreateNamedPipeW(path.c_str(), PIPE_ACCESS_DUPLEX | FILE_FLAG_FIRST_PIPE_INSTANCE,
-        PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS, 1, 65536, 65536, 0, &attributes);
-    if (pipe == INVALID_HANDLE_VALUE) {
-        running = false;
-        return false;
-    }
-    pipeHandle = pipe;
-    serverThread = std::thread([pipe, &loop]() {
-        while (running) {
-            bool connected = ::ConnectNamedPipe(pipe, nullptr) || ::GetLastError() == ERROR_PIPE_CONNECTED;
-            if (!connected) {
-                break;
-            }
-            std::string line;
-            while (running && readLine(pipe, line)) {
-                writeLine(pipe, runOnLoop(loop, line));
-            }
-            ::DisconnectNamedPipe(pipe);
-        }
-    });
-    return true;
+    stopping = false;
+    return detail::startAutomationServer(pipeName, loop.threadId(), [&loop](const std::string& line) { return runOnLoop(loop, line); });
 }
 
 void Automation::stop() {
-    if (!running.exchange(false)) {
-        return;
-    }
-    HANDLE pipe = pipeHandle.exchange(INVALID_HANDLE_VALUE);
-    if (pipe != INVALID_HANDLE_VALUE) {
-        ::CancelIoEx(pipe, nullptr);
-        ::DisconnectNamedPipe(pipe);
-    }
-    if (serverThread.joinable()) {
-        serverThread.join();
-    }
-    if (pipe != INVALID_HANDLE_VALUE) {
-        ::CloseHandle(pipe);
-    }
+    stopping = true;
+    detail::stopAutomationServer();
 }
 
 }

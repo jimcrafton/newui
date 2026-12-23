@@ -1,4 +1,4 @@
-// Demonstrates newui's OLE drag-and-drop support (dragndrop.h) through its
+// Demonstrates newui's drag-and-drop support (dragndrop.h) through its
 // per-View association layer: View::setDragSource()/dragSource() for
 // originating a drag, View::setDropTarget()/dropTarget() for accepting
 // one - both plain, Delegate-based objects (newui::DropSource/
@@ -19,6 +19,12 @@
 // A status Label reports what happened; dropping onto the Drop Target box
 // fills in the "Dropped text"/"Dropped files"/"Dropped image" rows below
 // it.
+//
+// On the Mac the same boxes use NSDraggingSession: Finder stands in for Explorer (the virtual file is a file promise),
+// TextEdit for Notepad.
+//
+// On Linux (Wayland) GNOME Files stands in for Explorer and GNOME Text Editor for Notepad. Wayland has no file promises:
+// the virtual file is written to a temporary folder when the drag starts and dragged as a file.
 //
 // Things worth trying:
 // - Drag the Drag Source box's text into Notepad (or the Windows search
@@ -74,6 +80,10 @@
 #include "newui/uicolormanager.h"
 #include "newui/view.h"
 #include "newui/viewstyle.h"
+#include "newui/utils.h"
+#ifdef NEWUI_EXAMPLE_AUTOMATION
+#include "newui/automation.h"
+#endif
 
 #include <cstdio>
 #include <iostream>
@@ -81,23 +91,28 @@
 #include <string>
 #include <vector>
 
+#ifdef NEWUI_EXAMPLE_AUTOMATION
+// The library's generated reflection (cmake/ReflectGen.cmake): a test driver reads views' properties through it.
+extern void registerReflectionData();
+#endif
+
 namespace {
 
 newui::Frame* g_demoFrame = nullptr;
 
 newui::SyncReturn FrameClosed(newui::Frame& frame) {
-    printf("Frame (%p, hwnd: %p) closed, exiting application.\n", &frame, frame.frameHandle());
+    printf("Frame (%p) closed, exiting application.\n", &frame);
     fflush(stdout);
     return newui::SyncReturn::Handled;
 }
 
-std::wstring joinPaths(const std::vector<std::wstring>& paths) {
-    std::wstring joined;
+std::u16string joinPaths(const std::vector<std::wstring>& paths) {
+    std::u16string joined;
     for (std::size_t i = 0; i < paths.size(); ++i) {
         if (i != 0) {
-            joined += L"; ";
+            joined += u"; ";
         }
-        joined += paths[i];
+        joined += newui::utf8ToUtf16(newui::wideToUtf8(paths[i]));
     }
     return joined;
 }
@@ -114,19 +129,14 @@ const char* dropEffectName(newui::DropEffect effect) {
 // UTF-8 encodes text - the virtual file's real, on-disk contents once
 // Explorer materializes it, same conversion clipboard1.cpp's own
 // toUtf8Bytes() uses for its custom-format demo.
-std::vector<std::uint8_t> toUtf8Bytes(const std::wstring& text) {
-    if (text.empty()) {
-        return {};
-    }
-    int required = ::WideCharToMultiByte(CP_UTF8, 0, text.c_str(), static_cast<int>(text.size()), nullptr, 0, nullptr, nullptr);
-    std::vector<std::uint8_t> bytes(static_cast<std::size_t>(required));
-    ::WideCharToMultiByte(CP_UTF8, 0, text.c_str(), static_cast<int>(text.size()), reinterpret_cast<char*>(bytes.data()), required, nullptr, nullptr);
-    return bytes;
+std::vector<std::uint8_t> toUtf8Bytes(const std::u16string& text) {
+    const std::string utf8 = newui::utf16ToUtf8(text);
+    return std::vector<std::uint8_t>(utf8.begin(), utf8.end());
 }
 
 }  // namespace
 
-int main() {
+int main(int argc, char** argv) {
     std::cout << "newui " << newui::version() << " - drag-and-drop example\n";
     std::cout << "Press and drag from inside the \"Drag Source\" box - see the comment at\n";
     std::cout << "the top of dragdrop1.cpp for things worth trying, including dragging\n";
@@ -152,6 +162,7 @@ int main() {
     root.setLayout(std::move(rootLayout));
 
     auto* statusLabel = new newui::Label();
+    statusLabel->setName("status");
     statusLabel->setDesiredSize(newui::Size(0.0f, 40.0f));
     statusLabel->setText("Ready.");
     root.addChild(statusLabel);
@@ -170,8 +181,9 @@ int main() {
     fieldRow->addChild(fieldLabel);
 
     auto* textField = new newui::TextField();
+    textField->setName("dragText");
     textField->setLayoutParams(std::make_unique<newui::FlexLayoutParams>(1.0f));
-    textField->setText(L"Hello from newui drag!");
+    textField->setText(u"Hello from newui drag!");
     fieldRow->addChild(textField);
 
     auto* dragSourceHint = new newui::Label();
@@ -185,6 +197,7 @@ int main() {
     // events over its own bounds and this box's own DragSource gesture
     // would never be detected there.
     auto* dragSource = new newui::SubView();
+    dragSource->setName("dragSource");
     dragSource->setVisible(true);
     dragSource->setLayoutParams(std::make_unique<newui::FlexLayoutParams>(1.0f));
     dragSource->style().setBackgroundColor(newui::UIColorManager::colorFor(newui::UIColorRole::ControlBackground));
@@ -199,6 +212,7 @@ int main() {
 
     // Same "no nested Label" reasoning as dragSource above.
     auto* dragFileSource = new newui::SubView();
+    dragFileSource->setName("dragFileSource");
     dragFileSource->setVisible(true);
     dragFileSource->setLayoutParams(std::make_unique<newui::FlexLayoutParams>(1.0f));
     dragFileSource->style().setBackgroundColor(newui::UIColorManager::colorFor(newui::UIColorRole::ControlBackground));
@@ -216,6 +230,7 @@ int main() {
     // shell's accept cursor should only ever show over a View that
     // actually registered a DropTarget, not the whole window.
     auto* dropTargetBox = new newui::SubView();
+    dropTargetBox->setName("dropTarget");
     dropTargetBox->setVisible(true);
     dropTargetBox->setLayoutParams(std::make_unique<newui::FlexLayoutParams>(1.0f));
     dropTargetBox->style().setBackgroundColor(newui::UIColorManager::colorFor(newui::UIColorRole::ControlBackground));
@@ -240,6 +255,7 @@ int main() {
     droppedTextLabel->setDesiredSize(newui::Size(90.0f, 24.0f));
     droppedTextRow->addChild(droppedTextLabel);
     auto* droppedTextField = new newui::TextField();
+    droppedTextField->setName("droppedText");
     droppedTextField->setLayoutParams(std::make_unique<newui::FlexLayoutParams>(1.0f));
     droppedTextRow->addChild(droppedTextField);
 
@@ -249,6 +265,7 @@ int main() {
     droppedFilesLabel->setDesiredSize(newui::Size(90.0f, 24.0f));
     droppedFilesRow->addChild(droppedFilesLabel);
     auto* droppedFilesField = new newui::TextField();
+    droppedFilesField->setName("droppedFiles");
     droppedFilesField->setLayoutParams(std::make_unique<newui::FlexLayoutParams>(1.0f));
     droppedFilesRow->addChild(droppedFilesField);
 
@@ -272,9 +289,9 @@ int main() {
     // onProvideText is actually handled.
     dragSource->setDragSource(std::make_unique<newui::DropSource>());
     dragSource->dragSource()->onProvideText.add(
-        [textField](newui::DropSource&, std::wstring& outText) {
+        [textField](newui::DropSource&, std::u16string& outText) {
             outText = textField->text();
-            printf("Starting outgoing drag: \"%ls\"\n", outText.c_str());
+            printf("Starting outgoing drag: \"%s\"\n", newui::utf16ToUtf8(outText).c_str());
             fflush(stdout);
             return newui::SyncReturn::Handled;
         });
@@ -331,11 +348,11 @@ int main() {
     dropTargetBox->dropTarget()->onImageDropped.add(
         [statusLabel, droppedImageSwatch](newui::DropTarget&, const BLImage& image) {
             droppedImageSwatch->style().setBackgroundImage(image);
-            statusLabel->setText("Dropped an image (CF_DIB).");
+            statusLabel->setText("Dropped an image.");
             return newui::SyncReturn::Handled;
         });
     dropTargetBox->dropTarget()->onTextDropped.add(
-        [statusLabel, droppedTextField](newui::DropTarget&, const std::wstring& text) {
+        [statusLabel, droppedTextField](newui::DropTarget&, const std::u16string& text) {
             droppedTextField->setText(text);
             statusLabel->setText("Dropped text.");
             return newui::SyncReturn::Handled;
@@ -349,7 +366,23 @@ int main() {
         return newui::SyncReturn::Handled;
     });
 
+#ifdef NEWUI_EXAMPLE_AUTOMATION
+    // `dragdrop1 --automation <name>` serves the window to a GUI test driver (automation.md; examples/tests/gui).
+    registerReflectionData();
+    for (int i = 1; i + 1 < argc; ++i) {
+        if (std::string(argv[i]) == "--automation") {
+            newui::Automation::expose(root);
+            newui::Automation::start(argv[i + 1], app.runLoop());
+        }
+    }
+#else
+    (void)argc;
+    (void)argv;
+#endif
     app.run();
+#ifdef NEWUI_EXAMPLE_AUTOMATION
+    newui::Automation::stop();
+#endif
 
     return 0;
 }

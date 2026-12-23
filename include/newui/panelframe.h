@@ -15,7 +15,7 @@ namespace newui {
         Delegate<PanelFrame, const Point&> onMoveEnded;
 
     protected:
-        bool handleMessage(UINT message, WPARAM wParam, LPARAM lParam, LRESULT& outLRESULT) override;
+        bool handleMessage(NativeMessage message, NativeWParam wParam, NativeLParam lParam, NativeLResult& outLRESULT) override;
 
     private:
         bool moved_ = false;

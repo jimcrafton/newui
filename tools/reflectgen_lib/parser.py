@@ -42,18 +42,53 @@ _CPP_IDENTIFIER_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 # bindings' C API is stable across libclang versions, so a newer bindings
 # release against an older installed libclang.dll (as here: bindings 21.x,
 # system LLVM 19.1.0) works fine.
-DEFAULT_LIBCLANG_PATH = r"C:\Program Files\LLVM\bin\libclang.dll"
+def default_linux_libclang_path():
+    """The distribution's libclang: the newest /usr/lib/llvm-N (Debian, Ubuntu), else the unversioned one in
+    /usr/lib64 (Fedora) or /usr/lib (Arch)."""
+    versioned = []
+    for path in glob.glob("/usr/lib/llvm-*/lib/libclang.so*"):
+        match = re.match(r"/usr/lib/llvm-(\d+)/", path)
+        if match and os.path.isfile(path):
+            # Newest LLVM first; within it the plain libclang.so (a dev-package symlink) before libclang.so.N.
+            versioned.append((-int(match.group(1)), len(os.path.basename(path)), path))
+    if versioned:
+        return min(versioned)[2]
+    candidates = ("/usr/lib64/libclang.so", "/usr/lib/libclang.so", "/usr/lib/x86_64-linux-gnu/libclang.so")
+    return next((c for c in candidates if os.path.isfile(c)), "")
+
+
+def default_libclang_path():
+    """The system libclang to use when LIBCLANG_PATH isn't set: the LLVM install on Windows, Xcode's own
+    libclang.dylib on macOS (asked of xcode-select, so it follows whichever Xcode is selected), the distribution's
+    on Linux."""
+    if sys.platform.startswith("linux"):
+        return default_linux_libclang_path()
+    if sys.platform != "darwin":
+        return r"C:\Program Files\LLVM\bin\libclang.dll"
+    try:
+        developer_dir = subprocess.run(
+            ["xcode-select", "-p"], check=True, capture_output=True, text=True
+        ).stdout.strip()
+    except (OSError, subprocess.CalledProcessError):
+        return ""
+    candidates = (
+        os.path.join(developer_dir, "Toolchains", "XcodeDefault.xctoolchain", "usr", "lib", "libclang.dylib"),
+        os.path.join(developer_dir, "usr", "lib", "libclang.dylib"),  # Command Line Tools layout
+    )
+    return next((c for c in candidates if os.path.isfile(c)), "")
 
 # Where a downloaded fallback native library (see fetch_fallback_libclang()
-# below) is cached, so it's only ever downloaded once per venv. Lives next
-# inside tools/reflectgen/.venv, not in site-packages - installing the
+# below) is cached, so it's only ever downloaded once per venv. Lives
+# inside the venv folder running reflectgen (tools/reflectgen/.venv, or
+# .venv-linux on Linux), not in site-packages - installing the
 # `libclang` PyPI package properly would collide with the `clang` bindings
 # package already installed (both occupy the same clang/ import path), so
 # instead this pulls just the native library out of libclang's wheel by hand.
 FALLBACK_CACHE_DIR = os.path.join(
-    os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "reflectgen", ".venv", "libclang-fallback"
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "reflectgen",
+    ".venv-linux" if sys.platform.startswith("linux") else ".venv", "libclang-fallback"
 )
-FALLBACK_LIB_NAME = "libclang.dll" if os.name == "nt" else "libclang.so"
+FALLBACK_LIB_NAME = "libclang.dll" if os.name == "nt" else ("libclang.dylib" if sys.platform == "darwin" else "libclang.so")
 
 
 def fetch_fallback_libclang():
@@ -63,7 +98,7 @@ def fetch_fallback_libclang():
 
     sys.stderr.write(
         "reflectgen: no system LLVM/libclang found - downloading a prebuilt "
-        "libclang via pip (one-time, cached under tools/reflectgen/.venv/libclang-fallback)...\n"
+        "libclang via pip (one-time, cached under %s)...\n" % FALLBACK_CACHE_DIR
     )
     with tempfile.TemporaryDirectory() as tmp:
         try:
@@ -129,14 +164,48 @@ def find_visual_studio_libclang():
     return found[0] if result.returncode == 0 and found else None
 
 
+def linux_resource_dir(libclang_path):
+    """The clang resource directory (builtin headers such as stddef.h) to hand libclang on Linux, or None to leave it
+    to libclang. libclang looks for it beside itself, which works for Debian's /usr/lib/llvm-N but not for Fedora's,
+    whose /usr/lib64/libclang.so has its headers under /usr/lib/clang/N. The directory picked is the one of the
+    library's own major version when there is one, else the newest installed."""
+    if not libclang_path or not sys.platform.startswith("linux"):
+        return None
+    real = os.path.realpath(libclang_path)
+    if re.match(r"/usr/lib/llvm-\d+/", libclang_path) or re.match(r"/usr/lib/llvm-\d+/", real):
+        return None
+    def has_headers(directory):
+        return os.path.isfile(os.path.join(directory, "include", "stddef.h"))
+    match = re.search(r"libclang(?:-|\.so\.)(\d+)", os.path.basename(real))
+    if match:
+        major = match.group(1)
+        prefix = os.path.dirname(os.path.dirname(real))
+        for base in (os.path.dirname(real), os.path.join(prefix, "lib"), "/usr/lib", "/usr/lib64", "/usr/local/lib"):
+            directory = os.path.join(base, "clang", major)
+            if has_headers(directory):
+                return directory
+    found = []
+    for directory in glob.glob("/usr/lib*/clang/*") + glob.glob("/usr/local/lib*/clang/*"):
+        version = re.match(r"\d+", os.path.basename(directory))
+        if version and has_headers(directory):
+            found.append((int(version.group(0)), directory))
+    return max(found)[1] if found else None
+
+
+# The library configure_libclang() loaded, for linux_resource_dir().
+loaded_libclang_path = None
+
+
 def configure_libclang():
-    path = os.environ.get("LIBCLANG_PATH", DEFAULT_LIBCLANG_PATH)
+    global loaded_libclang_path
+    path = os.environ.get("LIBCLANG_PATH") or default_libclang_path()
     if not os.path.isfile(path):
         # Visual Studio's own copy comes first: its STL rejects the older release pip publishes (STL1000).
         path = find_visual_studio_libclang() or fetch_fallback_libclang()
 
     if path and os.path.isfile(path):
         cindex.Config.set_library_file(path)
+        loaded_libclang_path = path
         # Bindings (21.x) may well be newer than whatever libclang.dll
         # ends up loaded (system install, or the downloaded fallback) - a
         # handful of C API functions the bindings know about (e.g.
@@ -165,7 +234,10 @@ def qualified_name(cursor):
     node = cursor
     while node is not None and node.kind != CursorKind.TRANSLATION_UNIT:
         if node.kind in (CursorKind.NAMESPACE, CursorKind.CLASS_DECL, CursorKind.STRUCT_DECL, CursorKind.ENUM_DECL):
-            parts.append(node.spelling)
+            # libc++ puts everything in an inline namespace (std::__1::vector). It is never written in source and
+            # would break both the "std::..." comparisons below and re-qualified spellings, so leave it out.
+            if not (node.kind == CursorKind.NAMESPACE and node.spelling.startswith("__")):
+                parts.append(node.spelling)
         node = node.semantic_parent
     return "::".join(reversed(parts))
 

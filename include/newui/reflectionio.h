@@ -45,14 +45,18 @@ namespace newui::reflection {
     };
 
     // "YYYY-MM-DD", the local date ObjectWriter::write() is running at -
-    // localtime_s (not localtime()) since MSVC deprecates/warns on the
-    // latter as not thread-safe (it writes through a single static
-    // buffer); std::strftime still needs a real broken-down std::tm to
-    // format from either way.
+    // The thread-safe reentrant form (not localtime(), which writes
+    // through a single static buffer): localtime_s on Windows (its
+    // argument order is reversed from POSIX), localtime_r elsewhere.
+    // std::strftime still needs a real broken-down std::tm either way.
     inline std::string currentDateString() {
         std::time_t now = std::time(nullptr);
         std::tm local{};
+#ifdef _WIN32
         localtime_s(&local, &now);
+#else
+        localtime_r(&now, &local);
+#endif
 
         char buf[11];  // "YYYY-MM-DD\0"
         std::strftime(buf, sizeof(buf), "%Y-%m-%d", &local);
@@ -225,16 +229,20 @@ namespace newui::reflection {
 
         // A signed value is written as signed: -1, not 4294967295.
         void writeInt8(const std::string& propertyName, std::uint8_t value, bool signedVal) override {
-            attach(propertyName, json5::value(signedVal ? static_cast<double>(static_cast<std::int8_t>(value)) : static_cast<double>(value)));
+            attach(propertyName, json5::value(signedVal ? static_cast<double>(static_cast<std::int8_t>(value))
+                                                         : static_cast<double>(value)));
         }
         void writeInt16(const std::string& propertyName, std::uint16_t value, bool signedVal) override {
-            attach(propertyName, json5::value(signedVal ? static_cast<double>(static_cast<std::int16_t>(value)) : static_cast<double>(value)));
+            attach(propertyName, json5::value(signedVal ? static_cast<double>(static_cast<std::int16_t>(value))
+                                                         : static_cast<double>(value)));
         }
         void writeInt32(const std::string& propertyName, std::uint32_t value, bool signedVal) override {
-            attach(propertyName, json5::value(signedVal ? static_cast<double>(static_cast<std::int32_t>(value)) : static_cast<double>(value)));
+            attach(propertyName, json5::value(signedVal ? static_cast<double>(static_cast<std::int32_t>(value))
+                                                         : static_cast<double>(value)));
         }
         void writeInt64(const std::string& propertyName, std::uint64_t value, bool signedVal) override {
-            attach(propertyName, json5::value(signedVal ? static_cast<double>(static_cast<std::int64_t>(value)) : static_cast<double>(value)));
+            attach(propertyName, json5::value(signedVal ? static_cast<double>(static_cast<std::int64_t>(value))
+                                                         : static_cast<double>(value)));
         }
         void writeString(const std::string& propertyName, const std::string& value) override {
             // An unnamed component the document refers to by name gets the one plan() made for it.

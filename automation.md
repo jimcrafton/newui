@@ -114,6 +114,14 @@ without.
   it on the command line) and never ship a build with it on.
 - One client at a time.
 
+On macOS the endpoint is a Unix domain socket, `$TMPDIR/<pipe-name>.sock` (or `<pipe-name>` itself when it starts with `/`;
+the whole path must fit in 103 bytes), mode 0600, and only the same user's connections are served. `start()` fails while
+another process is serving that path. `popupMenu` is not supported there yet.
+
+On Linux (Wayland) the endpoint is the same kind of socket, in `$XDG_RUNTIME_DIR` (a private per-user folder) instead:
+`$XDG_RUNTIME_DIR/<pipe-name>.sock`, or `<pipe-name>` itself when it starts with `/` (108 bytes). The server is shared
+with macOS (`src/common/automation_unixsocket.cpp`); it checks the peer's user with `SO_PEERCRED`.
+
 ## Protocol (version 1)
 
 One JSON object per line in each direction (UTF-8, `\n` terminated). Every reply has `"ok"`; a
@@ -133,17 +141,38 @@ request's `"id"` (a number) is echoed back when given. A failure is
 | `{"cmd":"tree","name":"explorerTree","limit":50}` | For a `TreeView`: `count` (visible rows) and `rows`, the first `limit` (default 50) as `{"depth":n,"text":"...","expanded":b,"hasChildren":b,"selected":b,"x":..,"y":..,"w":..,"h":..}` (the row's screen rect; the text is the model's `value()` for the row's path when it is a string, else empty) |
 | `{"cmd":"table","name":"problemsTable","limit":50}` | For a `TableView`: `rowCount`, `columnCount`, `activeRow` (-1 when none) and `rows`, the first `limit` (default 50) as `{"text":"...","cells":["..."],"x":..,"y":..,"w":..,"h":..}`: each cell is the model's value when it is a string, else empty; `text` joins them with tabs; the rect is the row's screen rect across the visible columns (it may lie outside the view when the row is scrolled away) |
 | `{"cmd":"segment","name":"explorerModes","index":1}` | For a `SegmentedControl`: `count`, `selected` (index), and that segment's `label` and screen rect `x`, `y`, `w`, `h` |
-| `{"cmd":"findView","name":"filterEdit"}` | `x`, `y`, `w`, `h` (screen pixels of the view's whole bounds, ready for `SendInput`), `visible` |
+| `{"cmd":"findView","name":"filterEdit"}` | `x`, `y`, `w`, `h` (screen pixels of the view's whole bounds, ready for `SendInput`), `visible`, `scale` (see below) |
 | `{"cmd":"focused"}` | `name`, `type` of the focused view (the foreground window wins; empty if none) |
 | `{"cmd":"getText","name":"editor"}` | `text` of a `TextControl` or `TextField`, or a `DropDownList`'s selected item (`""` with none); other views report an error |
 | `{"cmd":"screenshot","name":"mainRoot","path":"C:\\\\shot.bmp"}` | `path`. `name` must be a RootView. Written with Blend2D; use `.bmp` (PNG not verified) |
 | `{"cmd":"idle"}` | replies once the run loop has nothing pending: use it instead of sleeping after sending input |
 | `{"cmd":"pointer"}` | `hidden` (the app keeps the pointer hidden through `UIInputManager::hidePointer`), `x`, `y` (where it is, screen pixels). Ask this rather than Windows' `GetCursorInfo`, which also reports the pointer hidden while a person types |
+| `{"cmd":"input","events":[...]}` | Linux (Wayland) only; elsewhere an error, as drivers send real input. The app delivers the events to itself, in order, through its own Wayland input code. Events: `{"type":"move","x":..,"y":..}` (screen pixels), `{"type":"down"\|"up","button":"left"\|"right"\|"middle"}`, `{"type":"wheel","notches":n}` (positive up), `{"type":"keyDown"\|"keyUp","vk":n}` (a Windows virtual-key code, as the Python driver's `keys.py` makes), `{"type":"text","text":".."}` (characters, whatever the keyboard layout). With no events it only checks that the app has a window shown |
 
 Every request runs on the app's UI thread, so it never races the views.
 
 The protocol version is `Automation::kProtocolVersion`; the driver should send `hello` first and
 refuse a version it doesn't know.
+
+`findView`, `scrollInfo`, `menuBar`, `tree` and `segment` replies also carry `scale`: screen pixels per unit of the OS's
+input events. It is 1 on Windows; on macOS it is the window's backing scale, and a driver divides by it before posting a
+`CGEvent`. On macOS `<name>` is a Unix socket, `$TMPDIR/<name>.sock`, or `<name>` itself when it starts with `/`.
+
+### Linux (Wayland)
+
+A Wayland client can't send input to another program, and windows have no position on the screen. So on Linux:
+
+- "Screen" coordinates are the window's own: device pixels from the top left of the toplevel window (its title bar
+  included), the same for every view in it and for its popups. `scale` is 1.
+- The driver sends input with `input`, and the app feeds it to itself just below the Wayland layer: pointer events go to
+  the newest toplevel the app shows (or the popup of it under the point), keys to the window with the keyboard, else to
+  that one. Nothing touches the real mouse and keyboard, so tests need no permission, need no input guard, and run with
+  the window covered or while the person keeps working.
+- What needs a real input serial from the compositor is not exercised: a popup's grab (a popup opened by injected input
+  has none, and the app closes it itself on an injected click elsewhere, swallowing that click as Windows does),
+  copying to the clipboard, starting a drag. Those are hand tests (or, later, real input through a headless compositor:
+  docs/linux-wayland-port-plan.md 7.16).
+- `popupMenu`: there are no native menus on Linux.
 
 ## Trying it by hand
 
@@ -693,9 +722,15 @@ project's `CLAUDE.md` or its permission settings; do not rely on the skill text 
 ## Tests
 
 `unittests/test_automation.cpp` covers each command headlessly and a real pipe round trip:
-`build\unittests\Debug\newui_tests.exe --gtest_filter="Automation*"`.
+`build\unittests\Debug\newui_tests.exe --gtest_filter="Automation*"`. The socket round trip: `test_automation_macos.mm`,
+`test_automation_linux.cpp` (with the `input` command's checks); `newui_tests --gtest_filter="*Automation*"`.
+
+GUI suites that run on Linux: `examples/tests/gui/test_mvc1_gui.py --exe <build>/mvc1` (the ListView and the
+DropDownList's popup) and `test_popuptool1_gui.py --exe <build>/popuptool1` (PopupTool and CalloutTool). Those examples
+have the server built in on Linux.
 
 ## Code
 
 `include/newui/automation.h` (API), `src/automation.cpp` (server; the protocol is also documented
-at the top of the file).
+at the top of the file). Per platform: `src/win32/automation_win32.cpp`, `src/macos/automation_macos.mm`,
+`src/linux/wayland/automation_wayland.cpp`; the Unix socket of the last two, `src/common/automation_unixsocket.cpp`.

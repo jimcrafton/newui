@@ -1,5 +1,6 @@
 #pragma once
 
+#include <newui/platform.h>
 #include <memory>
 #include <string>
 
@@ -57,7 +58,7 @@ namespace newui {
         // requires for its own `parent` argument. Caller must still call
         // initialize() explicitly afterward, same as any other
         // standalone RootView - see RootView's own constructor comment.
-        PopupTool(HWND ownerHwnd, HINSTANCE instanceHandle, const newui::Rect& bounds, const std::string& name);
+        PopupTool(NativeWindowHandle ownerHwnd, NativeInstanceHandle instanceHandle, const newui::Rect& bounds, const std::string& name);
 
         ~PopupTool() override;
 
@@ -202,7 +203,7 @@ namespace newui {
         // The window passed to the constructor. dismissNow() hands keyboard focus back to it
         // after an in-app dismissal (row click, Escape, dismiss() from code) - destroying the
         // focused popup HWND otherwise leaves no window holding OS keyboard focus.
-        HWND ownerHwnd_ = nullptr;
+        NativeWindowHandle ownerHwnd_ = nullptr;
 
         // Set by onRootLostFocus() - the user moved focus elsewhere on purpose (outside click,
         // another window), so dismissNow() must not steal it back.
@@ -227,7 +228,7 @@ namespace newui {
     class CalloutTool : public PopupTool {
     public:
         // Same constructor shape as PopupTool's own (above).
-        CalloutTool(HWND ownerHwnd, HINSTANCE instanceHandle, const newui::Rect& bounds, const std::string& name);
+        CalloutTool(NativeWindowHandle ownerHwnd, NativeInstanceHandle instanceHandle, const newui::Rect& bounds, const std::string& name);
 
         ~CalloutTool() override;
 

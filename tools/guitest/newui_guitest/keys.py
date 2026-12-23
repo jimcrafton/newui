@@ -6,6 +6,8 @@ VK = {
     "pageup": 0x21, "pagedown": 0x22, "end": 0x23, "home": 0x24, "left": 0x25, "up": 0x26, "right": 0x27, "down": 0x28,
     "insert": 0x2D, "delete": 0x2E, "del": 0x2E,
     "[": 0xDB, "]": 0xDD,   # VK_OEM_4 / VK_OEM_6: the bracket keys on a US layout
+    # "ctrl" is the shortcut key (kmCtrl): Command on macOS. "cmd" says the same; "maccontrol" is the Mac's Control key.
+    "cmd": 0x11, "command": 0x11, "maccontrol": 0x100,
 }
 for _i in range(26):
     VK[chr(ord("a") + _i)] = ord("A") + _i

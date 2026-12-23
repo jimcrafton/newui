@@ -25,8 +25,8 @@ namespace newui {
         static constexpr const char* kQuoteStyle = "md-quote";
         static constexpr const char* kMarkerStyle = "md-marker";          // list bullets and numbers, the rule line
 
-        static constexpr wchar_t kBullet = 0x2022;
-        static constexpr wchar_t kRule = 0x2500;
+        static constexpr char16_t kBullet = 0x2022;
+        static constexpr char16_t kRule = 0x2500;
         static constexpr std::size_t kRuleLength = 24;
         static constexpr std::size_t kIndentPerLevel = 2;   // spaces per list nesting level
 
@@ -44,13 +44,13 @@ namespace newui {
         };
 
         struct Rendered {
-            std::wstring text;
+            std::u16string text;
             std::vector<text::TextStyleRange> ranges;
             std::vector<CodeBlock> codeBlocks;
             std::vector<Link> links;
         };
 
-        static Rendered render(std::wstring_view source);
+        static Rendered render(std::u16string_view source);
     };
 
 }

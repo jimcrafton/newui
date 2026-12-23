@@ -1,5 +1,94 @@
 find_package(Threads REQUIRED)
 
+# Off Windows only the tests whose code is already in the shared core are built (TODO(macport, linuxport): add files
+# here as their sources move out of the Windows-only list in the top-level CMakeLists.txt). The list below is shared by
+# the Mac, iOS and Linux; each adds its own platform tests after it.
+if(NOT WIN32)
+    add_executable(newui_tests
+        test_version.cpp
+        test_delegate.cpp
+        test_curveinterpolation.cpp
+        test_namemanager.cpp
+        test_command.cpp
+        test_undostack.cpp
+        test_piecetree.cpp
+        test_enumserialization.cpp
+        test_delegateserialization.cpp
+        test_displayunit.cpp
+        test_font.cpp
+        test_layout.cpp
+        test_segmentedcontrol.cpp
+        test_splitter.cpp
+        test_runloop_common.cpp
+        reflection_environment_common.cpp
+        test_property.cpp
+        test_shapes.cpp
+        test_reflectionio.cpp
+        test_textlayout.cpp
+        test_texthistory.cpp
+        test_items.cpp
+        test_controllers.cpp
+        test_documents.cpp
+        test_controls.cpp
+        test_table.cpp
+        test_textfolding.cpp
+        test_stylegallery.cpp
+    )
+    if(APPLE)
+        target_sources(newui_tests PRIVATE test_bundle_apple.cpp)
+    endif()
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        target_sources(newui_tests PRIVATE test_bundle_linux.cpp test_filewatcher.cpp test_themedstyles_linux.cpp
+            test_hotkeys.cpp test_appearance_linux.cpp test_textshaping_linux.cpp)
+        if(SDBUS_FOUND)
+            # The portal file chooser and settings against a fake portal on a private dbus-daemon.
+            target_sources(newui_tests PRIVATE test_portal_linux.cpp)
+            target_link_libraries(newui_tests PRIVATE PkgConfig::SDBUS)
+        endif()
+        if(NEWUI_WAYLAND)
+            # Wayland backend pieces that need no compositor: xkbcommon keys (xkbkeyboard.h), custom cursor images.
+            target_sources(newui_tests PRIVATE test_xkbkeyboard_linux.cpp test_cursor_linux.cpp
+                test_uiinputmanager_linux.cpp test_textinput_linux.cpp)
+            target_sources(newui_tests PRIVATE test_automation.cpp test_automation_linux.cpp)
+            target_sources(newui_tests PRIVATE test_menus_linux.cpp test_messagebox_linux.cpp test_clipboard_linux.cpp
+                test_dragndrop_linux.cpp test_filedialog_linux.cpp)
+            target_link_libraries(newui_tests PRIVATE newui_automation)
+            target_include_directories(newui_tests PRIVATE "${CMAKE_SOURCE_DIR}/src/linux/wayland")
+        endif()
+    endif()
+    if(CMAKE_SYSTEM_NAME STREQUAL "Darwin")
+        target_sources(newui_tests PRIVATE test_clipboard_macos.mm test_menus_macos.mm test_popup_macos.mm test_toolwindows_macos.mm test_dialogs_macos.mm test_cursor_macos.mm test_textinput_macos.mm test_dragdrop_macos.mm test_hotkeys_macos.mm test_appearance_macos.mm test_scroll_macos.mm)
+        target_sources(newui_tests PRIVATE test_automation.cpp test_automation_macos.mm)
+        set_source_files_properties(test_automation_macos.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
+        target_link_libraries(newui_tests PRIVATE newui_automation)
+        set_source_files_properties(test_clipboard_macos.mm test_menus_macos.mm test_popup_macos.mm test_toolwindows_macos.mm test_dialogs_macos.mm test_cursor_macos.mm test_textinput_macos.mm test_dragdrop_macos.mm test_hotkeys_macos.mm test_appearance_macos.mm test_scroll_macos.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
+    endif()
+    target_link_libraries(newui_tests PRIVATE newui GTest::gtest_main Threads::Threads)
+    include(GoogleTest)
+    # A pen against a fake compositor in the test itself (tablet_wayland_test.cpp, fake_compositor_wayland.h): its own program, as it opens a
+    # window. Needs libwayland-server (libwayland-dev on Ubuntu, wayland-devel on Fedora).
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NEWUI_WAYLAND)
+        pkg_check_modules(WAYLAND_SERVER IMPORTED_TARGET wayland-server)
+        if(WAYLAND_SERVER_FOUND)
+            add_executable(newui_tablet_test tablet_wayland_test.cpp)
+            target_link_libraries(newui_tablet_test PRIVATE newui PkgConfig::WAYLAND_SERVER GTest::gtest_main Threads::Threads)
+            gtest_discover_tests(newui_tablet_test DISCOVERY_MODE PRE_TEST)
+            # A touchpad pinch, as the wheel with Ctrl held, against the same fake compositor with a pointer.
+            add_executable(newui_gestures_test gestures_wayland_test.cpp)
+            target_link_libraries(newui_gestures_test PRIVATE newui PkgConfig::WAYLAND_SERVER GTest::gtest_main Threads::Threads)
+            gtest_discover_tests(newui_gestures_test DISCOVERY_MODE PRE_TEST)
+            # SurfaceView's subsurface, placed with the window's frames.
+            add_executable(newui_surfaceview_test surfaceview_wayland_test.cpp)
+            target_link_libraries(newui_surfaceview_test PRIVATE newui PkgConfig::WAYLAND_SERVER GTest::gtest_main Threads::Threads)
+            gtest_discover_tests(newui_surfaceview_test DISCOVERY_MODE PRE_TEST)
+        endif()
+    endif()
+    # PRE_TEST: Xcode code-signs after post-build rules, and Apple Silicon kills an unsigned binary, so discovery
+    # can't run as part of the build.
+    gtest_discover_tests(newui_tests DISCOVERY_MODE PRE_TEST)
+    return()
+endif()
+
 add_executable(newui_tests
     test_version.cpp
     test_automation.cpp
@@ -58,6 +147,7 @@ add_executable(newui_tests
     test_shapes.cpp
     test_text.cpp
     test_markdown.cpp
+    test_textlayout.cpp
     test_piecetree.cpp
     test_texthistory.cpp
     test_textfolding.cpp

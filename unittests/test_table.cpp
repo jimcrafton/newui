@@ -1,4 +1,5 @@
 #include "newui/controllers.h"
+#include "newui/win32/winheaders.h"
 #include "newui/controls.h"
 #include "newui/items.h"
 #include "newui/keyboard_constants.h"
@@ -375,8 +376,9 @@ TEST(TableView, DraggingAColumnBorderResizesTheColumn) {
     });
 
     const TableController& c = view->controller();
+    const Rect client = view->getClientBounds();   // the table sits inside its style's border
     float border = c.rowHeaderWidth() + c.columnWidth(0);
-    Point down(border - 1.0f, c.resolvedHeaderHeight() * 0.5f);
+    Point down(client.left() + border - 1.0f, client.top() + c.resolvedHeaderHeight() * 0.5f);
     view->onMouseDown(*view, down, 1, 0);
     view->onMouseMove(*view, Point(down.x + 40.0f, down.y), 1, 0);
     view->onMouseUp(*view, Point(down.x + 40.0f, down.y), 1, 0);

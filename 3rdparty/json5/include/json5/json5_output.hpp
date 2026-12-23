@@ -3,6 +3,7 @@
 #include "json5.hpp"
 
 #include <iomanip>
+#include <cmath>     // newui patch: modf (libstdc++ does not pull it in through <iomanip>)
 #include <fstream>
 #include <sstream>
 

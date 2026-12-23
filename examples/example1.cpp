@@ -1,8 +1,12 @@
 
 
-#define _CRTDBG_MAP_ALLOC
+#ifdef _WIN32
+// Leak report at exit (_CrtSetDbgFlag in main). No _CRTDBG_MAP_ALLOC: it turns free into a function-like macro, which
+// breaks every free() member declared after it (Component::free()), and this file makes no malloc/free calls to tag.
 #include <stdlib.h>
+#include "newui/win32/winheaders.h"
 #include <crtdbg.h>
+#endif
 
 
 
@@ -18,7 +22,7 @@
 
 
 newui::SyncReturn FrameClosed(newui::Frame& frame) {
-	printf("Frame (%p, hwnd: %p) closed, exiting application.\n", &frame, frame.frameHandle());
+	printf("Frame (%p, hwnd: %p) closed, exiting application.\n", &frame, static_cast<void*>(frame.frameHandle()));
 	return newui::SyncReturn::Handled;
 }
 
@@ -56,7 +60,9 @@ newui::SyncReturn BackgroundColorChanged(newui::ObservableProperty<AnimatedLabel
 
 
 int main() {
+#ifdef _WIN32
     _CrtSetDbgFlag(_CRTDBG_ALLOC_MEM_DF | _CRTDBG_LEAK_CHECK_DF);
+#endif
 
 
     std::cout << "newui " << newui::version() << "\n";

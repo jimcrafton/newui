@@ -1,5 +1,6 @@
 #pragma once
 
+#include <newui/platform.h>
 #include <memory>
 #include <optional>
 #include <string>
@@ -73,6 +74,7 @@ namespace newui {
 
         typedef Delegate<View, const Point&, std::uint32_t, std::uint32_t> MouseEventDelegate;        
         typedef Delegate<View, const Point&, float> MouseWheelDelegate;
+        typedef Delegate<View, const Point&, const Point&, bool> ScrollDelegate;
 
         typedef Delegate<View, std::uint32_t, int, int, std::uint32_t> KeyEventDelegate;
 
@@ -559,7 +561,7 @@ namespace newui {
         }
 
         // Convenience for cursor().handle().
-        HCURSOR resolvedCursor() const {
+        NativeCursorHandle resolvedCursor() const {
             return cursor_.handle();
         }
 
@@ -626,6 +628,15 @@ namespace newui {
         MouseEventDelegate onMouseUp;
         MouseEventDelegate onMouseMove;
         MouseWheelDelegate onMouseWheel;
+        // Both directions of a scroll: (sender, pointer, amount, precise). amount is positive toward the top/left; it is
+        // in pixels when precise (a trackpad), else in wheel units (120 a notch). A view that only listens to
+        // onMouseWheel still gets the vertical part, converted to wheel units; handle this one to scroll sideways or to
+        // follow a trackpad pixel for pixel. Returning Ignored passes on to onMouseWheel, then to the parent.
+        ScrollDelegate onScroll;
+        // A mouse's back or forward side button pressed: (sender, pointer, mbmBackButton or mbmForwardButton, keys).
+        // Like the wheel it goes to the view under the pointer, then to its parent, and on up until one returns
+        // Handled; the RootView's own fires first. Never part of onMouseDown/onMouseUp.
+        MouseEventDelegate onNavigateButton;
         MouseEventDelegate onMouseEntered;
         MouseEventDelegate onMouseLeft;
         MouseEventDelegate onMouseDblClick;
@@ -766,6 +777,11 @@ namespace newui {
         bool internal_init() override;
 
     public:
+
+        // This View as a RootView, or nullptr. Used instead of dynamic_cast so the shared View code doesn't need
+        // RootView's type info (and with it the platform window code) to link.
+        //@reflect ignore=true
+        virtual RootView* asRootView() { return nullptr; }
 
         // Non-owning upward back-reference (RootView::addChild()/
         // propagateRootView() set it, never this View) - reachable downward

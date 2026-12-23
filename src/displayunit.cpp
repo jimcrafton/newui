@@ -31,6 +31,7 @@ namespace newui {
         constexpr float kFallbackDuBaseX96 = 6.0f;
         constexpr float kFallbackDuBaseY96 = 13.0f;
 
+
         bool equalsIgnoreCase(const std::string& a, const char* b) {
             size_t i = 0;
             for (; i < a.size() && b[i] != '\0'; ++i) {
@@ -42,17 +43,6 @@ namespace newui {
             return i == a.size() && b[i] == '\0';
         }
 
-    }
-
-    DisplayMetrics DisplayMetrics::forWindow(HWND hwnd) {
-        unsigned dpi = kBaselineDpi;
-        if (hwnd != nullptr) {
-            UINT hwndDpi = ::GetDpiForWindow(hwnd);
-            if (hwndDpi != 0) {
-                dpi = hwndDpi;
-            }
-        }
-        return forDpi(dpi);
     }
 
     DisplayMetrics DisplayMetrics::forDpi(unsigned dpi) {

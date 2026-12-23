@@ -42,6 +42,10 @@
 
 
 #include "newui/newui.h"
+#ifdef _WIN32
+#include "newui/win32/winheaders.h"
+#include "newui/win32/nativehandles.h"
+#endif
 #include "newui/application.h"
 #include "newui/controls.h"
 #include "newui/frame.h"
@@ -55,6 +59,7 @@
 #include "newui/keyboard_constants.h"
 #include "newui/font.h"
 #include "newui/fontmanager.h"
+#include <filesystem>
 #include <blend2d/blend2d.h>
 
 #include <iostream>
@@ -62,7 +67,7 @@
 #include <string>
 
 newui::SyncReturn FrameClosed(newui::Frame& frame) {
-    printf("Frame (%p, hwnd: %p) closed, exiting application.\n", &frame, frame.frameHandle());
+    printf("Frame (%p, hwnd: %p) closed, exiting application.\n", &frame, static_cast<void*>(frame.frameHandle()));
 
     return newui::SyncReturn::Handled;
 }
@@ -154,14 +159,21 @@ newui::SyncReturn MenuItemClicked(newui::MenuItem& item) {
     return newui::SyncReturn::Handled;
 }
 
+#ifndef __APPLE__
+// macOS has no File > Exit: Quit is in the application menu.
 newui::SyncReturn ExitClicked(newui::MenuItem& item) {
     printf("Menu item clicked: \"%s\" - closing the window\n", item.text().c_str());
     fflush(stdout);
-    if (g_demoFrame != nullptr && g_demoFrame->frameHandle() != nullptr) {
-        ::SendMessage(g_demoFrame->frameHandle(), WM_CLOSE, 0, 0);
+#ifdef _WIN32
+    if (g_demoFrame != nullptr && newui::win32::toHWND(g_demoFrame->frameHandle()) != nullptr) {
+        ::SendMessage(newui::win32::toHWND(g_demoFrame->frameHandle()), WM_CLOSE, 0, 0);
     }
+#else
+    newui::Application::instance().runLoop().quit();
+#endif
     return newui::SyncReturn::Handled;
 }
+#endif
 
 // Ctrl+Shift+F12 hotkey -> Frame::renderAllViewsToFile() (frame.h) - wired
 // on root's own onKeyDown (View::onKeyDown, keyboard_constants.h's
@@ -222,6 +234,7 @@ newui::SyncReturn WordWrapToggled(newui::MenuItem& item) {
 // for the process's lifetime - a menu's own HBITMAP is borrowed, not
 // owned (see MenuItem::bitmap's doc comment), so this has to outlive
 // every ContextMenu::show() that might display it.
+#ifdef _WIN32
 HBITMAP CreateSwatchBitmap(int size, COLORREF color) {
     HDC screenDC = ::GetDC(nullptr);
     HDC memDC = ::CreateCompatibleDC(screenDC);
@@ -238,13 +251,14 @@ HBITMAP CreateSwatchBitmap(int size, COLORREF color) {
     ::ReleaseDC(nullptr, screenDC);
     return bitmap;
 }
+#endif
 
 // Builds the demo File/Edit/View/Help menu tree and attaches a MenuBar to
 // root - ordinary SubView tree from here on, so this needs no live HWND
 // or Frame::initialize()/app.run() sequencing at all (unlike the old
 // native-HMENU version) - it can run any time before or after other
 // addChild() calls, exactly like every other panel in this demo.
-void AddDemoMenuBar(newui::RootView& root, HBITMAP fancyItemBitmap) {
+void AddDemoMenuBar(newui::RootView& root, newui::NativeBitmapHandle fancyItemBitmap) {
     std::vector<newui::MenuItem*> menuItems;
 
     auto* fileMenu = new newui::MenuItem("File");
@@ -253,8 +267,10 @@ void AddDemoMenuBar(newui::RootView& root, HBITMAP fancyItemBitmap) {
     newui::MenuItem* saveItem = fileMenu->addChild(new newui::MenuItem("Save"));
     saveItem->setShortcutText("Ctrl+S");
     saveItem->onClick.add(&MenuItemClicked);
+#ifndef __APPLE__
     fileMenu->addChild(newui::MenuItem::Separator());
     fileMenu->addChild(new newui::MenuItem("Exit"))->onClick.add(&ExitClicked);
+#endif
     menuItems.push_back(fileMenu);
 
     auto* editMenu = new newui::MenuItem("Edit");
@@ -400,6 +416,16 @@ newui::SubView* MakePanel(const std::string& name, const std::string& background
 // would just ship a hand-authored cursor PNG under Resources/Cursors/
 // instead and reference it by name alone (see Bundle, bundle.h -
 // loadCursorFromFile() already falls back to that location).
+std::string DotCursorPath() {
+#if defined(__APPLE__) || defined(__linux__)
+    // An app opened from the Finder runs in "/", which it can't write to; one started from a Linux desktop runs in the
+    // home folder, which it shouldn't litter.
+    return (std::filesystem::temp_directory_path() / "themes1_dot_cursor.png").string();
+#else
+    return "themes1_dot_cursor.png";
+#endif
+}
+
 void WriteDotCursorPNG(const std::string& path) {
     const int size = 32;
     BLImage image(size, size, BL_FORMAT_PRGB32);
@@ -518,7 +544,11 @@ int main() {
     // Outlives every ContextMenu::show() that might display the Help
     // menu's Fancy item - see MenuItem::bitmap's own doc comment
     // (menus.h) on why this can't be a transient, per-show() resource.
+#ifdef _WIN32
     HBITMAP fancyItemBitmap = CreateSwatchBitmap(16, RGB(220, 80, 40));
+#else
+    newui::NativeBitmapHandle fancyItemBitmap = nullptr;  // TODO(macport): menu item icons
+#endif
 
     AddDemoMenuBar(root, fancyItemBitmap);
     AddToolbarDemo(root);
@@ -676,8 +706,8 @@ int main() {
     content1->setLayoutParams(std::make_unique<newui::FlexLayoutParams>(1.0f));
     // View::cursor().loadPath() demo - a real 32x32 PNG with alpha,
     // generated at runtime by WriteDotCursorPNG() above (see its comment).
-    WriteDotCursorPNG("themes1_dot_cursor.png");
-    if (!content1->cursor().loadPath("themes1_dot_cursor.png")) {
+    WriteDotCursorPNG(DotCursorPath());
+    if (!content1->cursor().loadPath(DotCursorPath())) {
         std::cerr << "cursor().loadPath() failed for content1's cursor\n";
     }
     mainRow->addChild(content1);
@@ -913,7 +943,7 @@ int main() {
     // PNG (WriteDotCursorPNG(), already generated above) as a repeating
     // pattern fill (BLPattern's own default extend mode) in place of
     // content3's plain "mediumseagreen" solid color from MakePanel().
-    if (!content3->style().setBackgroundImage("themes1_dot_cursor.png")) {
+    if (!content3->style().setBackgroundImage(DotCursorPath())) {
         std::cerr << "setBackgroundImage() failed for content3's background\n";
     }
     mainRow->addChild(content3);
@@ -973,7 +1003,9 @@ int main() {
 
     app.run();
 
+#ifdef _WIN32
     ::DeleteObject(fancyItemBitmap);
+#endif
 
     return 0;
 }

@@ -4,6 +4,8 @@
 #include "newui/layout.h"
 #include "newui/rootview.h"
 #include "newui/splitter.h"
+#include "newui/win32/winheaders.h"
+#include "newui/win32/nativehandles.h"
 
 #include <gtest/gtest.h>
 
@@ -50,7 +52,7 @@ namespace {
         // A frame whose window is up is torn down through its window; drain what that posts (WM_QUIT included).
         void TearDown() override {
             if (frame_.frameHandle() != nullptr) {
-                ::DestroyWindow(frame_.frameHandle());
+                ::DestroyWindow(newui::win32::toHWND(frame_.frameHandle()));
             }
             MSG message;
             while (::PeekMessage(&message, nullptr, 0, 0, PM_REMOVE)) {
@@ -254,7 +256,7 @@ TEST_F(DockingTest, ATabbedPanelsMenuHasNoCollapse) {
 
 TEST_F(DockingTest, AFloatedPanelGoesBackToItsTabbedDockAsATab) {
     ASSERT_TRUE(frame_.initialize());
-    ::ShowWindow(frame_.frameHandle(), SW_HIDE);
+    ::ShowWindow(newui::win32::toHWND(frame_.frameHandle()), SW_HIDE);
     buildIde();
     Panel& output = *docks_->panel("output");
     docks_->layout().tearOff("output", 100.0f, 100.0f);

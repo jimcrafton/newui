@@ -16,6 +16,7 @@
 
 namespace newui {
 
+
 class Frame;
 class RunLoop;
 
@@ -52,6 +53,10 @@ private:
 // frame then frees itself on the next run-loop turn, so it does not outlive its window (a Dialog does not: its views stay readable until it is
 // freed). A Frame that nothing owns behaves as any other object, on the stack or deleted.
 //
+
+namespace detail { struct MacAccess; struct WaylandAccess; }
+
+
 // @reflect proxy=FrameProxy
 class Frame : public Component {
 public:
@@ -143,18 +148,23 @@ public:
 	//@reflect ignore=true
 	bool resolveBindings();
 
+	// Before the window exists, the outer window rectangle it is made with. Afterwards the same: the window is moved
+	// and sized to it (on Wayland only sized, and only while it is floating). A resize by the user or the system comes
+	// back through here too, with the size the platform reports.
 	void setBounds(const Rect& bounds);
 
 	const Rect& getBounds() const {
 		return bounds_;
 	}
 
+
 	// The outer window rectangle (title bar and borders included) in screen coordinates, read from the native window; an empty
 	// rect while there is no window. getBounds() holds the client size and is not updated when the window moves.
 	//@reflect ignore=true
 	Rect windowRect() const;
 
-	std::tuple<Frame*, RootView*> getTarget(HWND hwnd) ;
+	std::tuple<Frame*, RootView*> getTarget(NativeWindowHandle hwnd) ;
+
 
 	TitleChangedDelegate onTitleChanged;
 	
@@ -168,16 +178,21 @@ public:
 	typedef Delegate<Frame, bool&> ClosingDelegate;
 	ClosingDelegate onClosing;
 
+	// Asks the window to close, as the title-bar X does: posted, so it is safe from the frame's own handlers (a
+	// button's click), and onClosing can veto it. Does nothing before the window exists.
+	//@reflect ignore=true
+	void requestClose();
+
 	SizeChangedDelegate onSizeChanged;
 	PosChangedDelegate onPosChanged;
 
 	//@reflect ignore=true
-	HWND frameHandle() const {
+	NativeWindowHandle frameHandle() const {
 		return frameHandle_;
 	}
 
 	// The Frame (or Dialog, PopupFrame, ...) behind window; null for any window that is not a newui frame's.
-	static Frame* fromHandle(HWND window);
+	static Frame* fromHandle(NativeWindowHandle window);   // Windows; null elsewhere
 
 	// Reflectgen-registered as an addressable-only "rootView" property
 	// (.property<false>(...), reflection.h's TypedProperty AssumeCopyable
@@ -213,14 +228,14 @@ public:
 	// Dispatches through the vtable from the static WndProc below, so a
 	// derived class (PopupFrame) overriding this gets called automatically
 	// with no need for its own WndProc - see WndProc's own comment.
-	virtual bool handleMessage(UINT message, WPARAM wParam, LPARAM lParam, LRESULT& outLRESULT);
+	virtual bool handleMessage(NativeMessage message, NativeWParam wParam, NativeLParam lParam, NativeLResult& outLRESULT);
 
 	// Reused as-is by PopupFrame::initialize() as its own wcex.lpfnWndProc -
 	// this already does nothing Frame-specific beyond the GWLP_USERDATA/
 	// CREATESTRUCT dance and dispatching to thisPtr->handleMessage(...),
 	// which resolves virtually, so a PopupFrame registered with this same
 	// function still gets PopupFrame::handleMessage() called.
-	static LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam);
+	static NativeLResult WndProc(NativeWindowHandle hWnd, NativeMessage message, NativeWParam wParam, NativeLParam lParam);
 
 	// Both just wrap rootView_->initialize()/destroy() - nothing about
 	// either is specific to Frame's own WS_OVERLAPPEDWINDOW styling, so
@@ -254,12 +269,18 @@ public:
 	std::vector<Converter*> converters_;
 	std::map<std::string, BindingSource> bindingSources_;
 
-	HWND frameHandle_ = nullptr;
-	WNDPROC defaultWndProc_ = nullptr;
-	WNDPROC wndProc_ = nullptr;
+	NativeWindowHandle frameHandle_ = nullptr;
+	NativeWindowProc defaultWndProc_ = nullptr;
+	NativeWindowProc wndProc_ = nullptr;
 
 	void sizeChange(const Size& newSize);
 	void updateViewBounds();
+
+	// True for a frame whose class moves its own window after setBounds() (PopupFrame::moveTo(), ToolFrame): then
+	// setBounds() only keeps the record.
+	//@reflect ignore=true
+	virtual bool placesOwnWindow() const { return false; }
+
 
     private:
 	// Its window is gone while the window procedure (and often one of this frame's own handlers) is still on the stack:
@@ -268,7 +289,14 @@ public:
 
 	// From WM_DESTROY on.
 	bool windowGoing_ = false;
+	// sizeChange() in progress: the bounds come from the window, not for it.
+	bool sizeFromWindow_ = false;
 	RunLoop* freeLoop_ = nullptr;
+
+	// The macOS window delegate (src/macos) and the Wayland toplevel (src/linux/wayland) play the part of WndProc.
+	friend struct detail::MacAccess;
+	friend struct detail::WaylandAccess;
+
 };
 
 }

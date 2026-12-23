@@ -62,7 +62,10 @@ add_executable(sketch
     tracedialog.h tracedialog.cpp
 )
 
-target_link_libraries(sketch PRIVATE newui zlib_static windowscodecs ole32)
+target_link_libraries(sketch PRIVATE newui zlib_static)
+if(WIN32)
+    target_link_libraries(sketch PRIVATE windowscodecs ole32)   # WIC decodes images (imagedata.cpp)
+endif()
 
 # GUI automation (see automation.md at the repository root): `sketch.exe --automation <pipe>` lets the Python GUI tests in demos/sketch/tests/gui (driver: tools/guitest) drive the
 # window. Turn it OFF for a build that is shipped - nothing of it is then compiled in.
@@ -123,6 +126,9 @@ add_executable(sketch_tests
     cursorset.cpp
     newdocumentmodel.cpp
 )
-target_link_libraries(sketch_tests PRIVATE newui zlib_static windowscodecs ole32 GTest::gtest_main)
+target_link_libraries(sketch_tests PRIVATE newui zlib_static GTest::gtest_main)
+if(WIN32)
+    target_link_libraries(sketch_tests PRIVATE windowscodecs ole32)
+endif()
 target_include_directories(sketch_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 

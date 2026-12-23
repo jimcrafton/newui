@@ -9,6 +9,7 @@
 // SV blend / checkerboard alpha this format has no equivalent for.
 
 #include "newui/newui.h"
+#include "newui/win32/winheaders.h"
 #include "newui/application.h"
 #include "newui/bundle.h"
 #include "newui/controls.h"
@@ -72,16 +73,16 @@ int main() {
     }
 
     // Prove the load actually reconstructed real content from the file,
-    // not just an empty window. TextField::text() is std::wstring (unlike
+    // not just an empty window. TextField::text() is std::u16string (unlike
     // Label::text()/Frame::getTitle()'s std::string) - narrow it for
-    // printf via the same newui::wideToUtf8() the reflection read path
+    // printf via the same newui::utf16ToUtf8() the reflection read path
     // itself uses for this property.
     printf("Loaded from file - title=\"%s\" hexInput=\"%s\" compareHex=\"%s\"\n",
-           frame.getTitle().c_str(), newui::wideToUtf8(hexInput->text()).c_str(), compareHex->text().c_str());
+           frame.getTitle().c_str(), newui::utf16ToUtf8(hexInput->text()).c_str(), compareHex->text().c_str());
 
     auto closeDialog = [&frame](const char* which) {
         printf("%s pressed.\n", which);
-        ::PostMessage(frame.frameHandle(), WM_CLOSE, 0, 0);
+        frame.requestClose();
         return newui::SyncReturn::Handled;
     };
     closeBtn->onClick.add(std::function<newui::SyncReturn(newui::Control&)>(

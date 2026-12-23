@@ -1,4 +1,7 @@
 #include "newui/clipboardmgr.h"
+#include "newui/win32/winheaders.h"
+#include "newui/win32/nativehandles.h"
+#include "newui/win32/clipboard_win32.h"
 #include "newui/frame.h"
 #include "newui/rootview.h"
 
@@ -11,35 +14,47 @@
 #include <thread>
 
 namespace {
-// Other processes (clipboard history, sync, watchers) briefly hold the clipboard open, so a bare
-// OpenClipboard() fails at random; retry like ClipboardScope does, but for longer.
-bool openClipboardWithRetry(HWND owner) {
-    for (int attempt = 0; attempt < 50; ++attempt) {
-        if (::OpenClipboard(owner)) {
-            return true;
-        }
-        std::this_thread::sleep_for(std::chrono::milliseconds(10));
-    }
-    return false;
-}
-}
 
+    // OpenClipboard() for the test's own use. Only one process can have the clipboard open, and clipboard history and
+    // other watchers open it each time it changes, so a single attempt right after a write fails now and then.
+    bool openClipboardWithRetry(HWND owner) {
+        for (int attempt = 0; attempt < 50; ++attempt) {
+            if (::OpenClipboard(owner)) {
+                return true;
+            }
+            ::Sleep(10);
+        }
+        return false;
+    }
+
+    // Destroys a test's Frame window however the test ends: a failed ASSERT returns early, and Frame's destructor
+    // throws (ending the whole run) while its window is still live.
+    struct FrameWindowGuard {
+        newui::Frame& frame;
+        ~FrameWindowGuard() {
+            if (frame.frameHandle() != nullptr) {
+                ::DestroyWindow(newui::win32::toHWND(frame.frameHandle()));
+            }
+        }
+    };
+
+}
 
 TEST(ClipboardManager, SetTextThenGetTextRoundTripsUnicodeContent) {
-    std::wstring written = L"Hello, 世界! éèê";
+    std::u16string written = u"Hello, 世界! éèê";
     ASSERT_TRUE(newui::ClipboardManager::setText(written));
 
-    std::wstring read;
+    std::u16string read;
     ASSERT_TRUE(newui::ClipboardManager::getText(read));
     EXPECT_EQ(read, written);
 }
 
 TEST(ClipboardManager, SetTextWithEmptyStringRoundTrips) {
-    ASSERT_TRUE(newui::ClipboardManager::setText(L""));
+    ASSERT_TRUE(newui::ClipboardManager::setText(u""));
 
-    std::wstring read;
+    std::u16string read;
     ASSERT_TRUE(newui::ClipboardManager::getText(read));
-    EXPECT_EQ(read, L"");
+    EXPECT_EQ(read, u"");
 }
 
 TEST(ClipboardManager, GetTextReturnsFalseWhenClipboardHoldsNoText) {
@@ -47,9 +62,9 @@ TEST(ClipboardManager, GetTextReturnsFalseWhenClipboardHoldsNoText) {
     ::EmptyClipboard();
     ::CloseClipboard();
 
-    std::wstring read = L"unchanged";
+    std::u16string read = u"unchanged";
     EXPECT_FALSE(newui::ClipboardManager::getText(read));
-    EXPECT_EQ(read, L"unchanged");
+    EXPECT_EQ(read, u"unchanged");
 }
 
 TEST(ClipboardManager, RegisterCustomFormatIsStableAcrossCalls) {
@@ -127,6 +142,7 @@ TEST(ClipboardManager, DelayedRendererProducesDataOnlyWhenAskedFor) {
     TestOwner owner;
     auto& frame = *owner.make<newui::Frame>();
     ASSERT_TRUE(frame.initialize());
+    FrameWindowGuard guard{ frame };
 
     UINT format = newui::ClipboardManager::registerCustomFormat(L"application/x-newui-test-delayed-render-format");
     std::vector<std::uint8_t> payload = {9, 8, 7, 6};
@@ -143,7 +159,7 @@ TEST(ClipboardManager, DelayedRendererProducesDataOnlyWhenAskedFor) {
     // does - a unit test has no second real process available to
     // actually trigger the message, but WM_RENDERFORMAT's own contract
     // (clipboard already open) is easy to reproduce directly.
-    ASSERT_TRUE(openClipboardWithRetry(frame.rootView().windowHandle()));
+    ASSERT_TRUE(openClipboardWithRetry(newui::win32::toHWND(frame.rootView().windowHandle())));
     newui::ClipboardManager::handleRenderFormat(format);
     ::CloseClipboard();
 
@@ -154,17 +170,13 @@ TEST(ClipboardManager, DelayedRendererProducesDataOnlyWhenAskedFor) {
     EXPECT_EQ(read, payload);
 
     newui::ClipboardManager::clearDelayedRenderer(format);
-    // destroy() is protected (Frame::handleMessage()'s own WM_DESTROY
-    // case is the real caller) - DestroyWindow() is the normal Win32
-    // teardown path, and Frame's destructor throws if frameHandle_ is
-    // still live when it runs.
-    ::DestroyWindow(frame.frameHandle());
 }
 
 TEST(ClipboardManager, HandleRenderAllFormatsRendersEveryRegisteredFormat) {
     TestOwner owner;
     auto& frame = *owner.make<newui::Frame>();
     ASSERT_TRUE(frame.initialize());
+    FrameWindowGuard guard{ frame };
 
     UINT format = newui::ClipboardManager::registerCustomFormat(L"application/x-newui-test-render-all-formats");
     std::vector<std::uint8_t> payload = {42};
@@ -177,24 +189,20 @@ TEST(ClipboardManager, HandleRenderAllFormatsRendersEveryRegisteredFormat) {
     // Unlike handleRenderFormat() above, WM_RENDERALLFORMATS' own
     // contract is that the *handler* opens the clipboard itself -
     // handleRenderAllFormats() does that internally.
-    newui::ClipboardManager::handleRenderAllFormats(frame.rootView().windowHandle());
+    newui::ClipboardManager::handleRenderAllFormats(newui::win32::toHWND(frame.rootView().windowHandle()));
 
     std::vector<std::uint8_t> read;
     ASSERT_TRUE(newui::ClipboardManager::getCustomData(format, read));
     EXPECT_EQ(read, payload);
 
     newui::ClipboardManager::clearDelayedRenderer(format);
-    // destroy() is protected (Frame::handleMessage()'s own WM_DESTROY
-    // case is the real caller) - DestroyWindow() is the normal Win32
-    // teardown path, and Frame's destructor throws if frameHandle_ is
-    // still live when it runs.
-    ::DestroyWindow(frame.frameHandle());
 }
 
 TEST(ClipboardManager, ClearDelayedRendererStopsItFromBeingInvoked) {
     TestOwner owner;
     auto& frame = *owner.make<newui::Frame>();
     ASSERT_TRUE(frame.initialize());
+    FrameWindowGuard guard{ frame };
 
     UINT format = newui::ClipboardManager::registerCustomFormat(L"application/x-newui-test-clear-delayed");
     bool rendererCalled = false;
@@ -206,12 +214,11 @@ TEST(ClipboardManager, ClearDelayedRendererStopsItFromBeingInvoked) {
 
     newui::ClipboardManager::clearDelayedRenderer(format);
 
-    ASSERT_TRUE(openClipboardWithRetry(frame.rootView().windowHandle()));
+    ASSERT_TRUE(openClipboardWithRetry(newui::win32::toHWND(frame.rootView().windowHandle())));
     newui::ClipboardManager::handleRenderFormat(format);
     ::CloseClipboard();
 
     EXPECT_FALSE(rendererCalled);
-    ::DestroyWindow(frame.frameHandle());
 }
 
 // --- Phase 4: MIME type mapping layer ---
@@ -286,7 +293,7 @@ TEST(ClipboardManager, SetMimeDataWrapsTextHtmlAndGetMimeDataUnwrapsIt) {
 }
 
 TEST(ClipboardManager, GetAvailableMimeTypesIncludesAKnownWrittenFormat) {
-    ASSERT_TRUE(newui::ClipboardManager::setText(L"some text"));
+    ASSERT_TRUE(newui::ClipboardManager::setText(u"some text"));
 
     std::vector<std::wstring> mimeTypes = newui::ClipboardManager::getAvailableMimeTypes();
     EXPECT_NE(std::find(mimeTypes.begin(), mimeTypes.end(), L"text/plain"), mimeTypes.end());
@@ -373,15 +380,15 @@ TEST(ClipboardManager, SetMimeDataSetPutsEveryFormatOnTheClipboardAtOnce) {
     const std::vector<std::uint8_t> privateData = { 'a', 'b', 'c' };
     ASSERT_TRUE(newui::ClipboardManager::setMimeDataSet({
         { L"application/x-newui-test-multi", privateData },
-        { L"text/plain", newui::ClipboardManager::textMimeData(L"plain version") },
+        { L"text/plain", newui::ClipboardManager::textMimeData(u"plain version") },
     }));
 
     std::vector<std::uint8_t> read;
     ASSERT_TRUE(newui::ClipboardManager::getMimeData(L"application/x-newui-test-multi", read));
     EXPECT_EQ(read, privateData);
-    std::wstring text;
+    std::u16string text;
     ASSERT_TRUE(newui::ClipboardManager::getText(text));
-    EXPECT_EQ(text, L"plain version");
+    EXPECT_EQ(text, u"plain version");
 }
 
 TEST(ClipboardManager, SetMimeDataSetWithNothingToWriteFails) {

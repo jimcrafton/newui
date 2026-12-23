@@ -32,12 +32,16 @@ namespace newui {
         PopupFrame();
         ~PopupFrame() override;
 
+        // moveTo() places the window.
+        //@reflect ignore=true
+        bool placesOwnWindow() const override { return true; }
+
         // owner is required, unlike Frame::initialize() (which defaults to
         // Application::instance().dummyWindowHandle()) - a WS_POPUP's
         // owner relationship is what keeps this correctly stacked above/
         // tied to the real window that spawned it (e.g. so it doesn't
         // outlive or float independently of that window).
-        bool initialize(HWND owner);
+        bool initialize(NativeWindowHandle owner);
 
         // Frame::setBounds() (inherited) only ever updates this object's
         // own bounds_/rootView_ sizing model - it never actually moves the
@@ -49,6 +53,11 @@ namespace newui {
         // window - screenBounds is in screen coordinates (e.g. from
         // RootView::localToScreen()).
         void moveTo(const Rect& screenBounds);
+
+        // What the popup opens from, in screen coordinates (a drop-down's control), or an empty rect for nothing. Set it
+        // before initialize() or moveTo(). Where an application can't place windows (Wayland), the compositor puts the
+        // popup next to it, and on its other side if there is no room; elsewhere it is unused.
+        void setAnchor(const Rect& screenAnchor) { anchor_ = screenAnchor; }
 
         void show();
         void hide();
@@ -68,11 +77,12 @@ namespace newui {
         void setSwallowsOutsideClick(bool value) { swallowsOutsideClick_ = value; }
 
     protected:
-        bool handleMessage(UINT message, WPARAM wParam, LPARAM lParam, LRESULT& outLRESULT) override;
+        bool handleMessage(NativeMessage message, NativeWParam wParam, NativeLParam lParam, NativeLResult& outLRESULT) override;
 
     private:
-        HWND owner_ = nullptr;
         bool swallowsOutsideClick_ = true;
+        NativeWindowHandle owner_ = nullptr;
+        Rect anchor_;
 
         // A WH_MOUSE_LL (low-level, system-wide) hook, installed only
         // while shown, is used to detect an outside click - not
@@ -96,17 +106,17 @@ namespace newui {
         // GetWindowRect() and never calls SetCapture/eats the message, so
         // normal child-HWND click routing inside the popup - and every
         // other application's own input - is unaffected.
-        HHOOK mouseHook_ = nullptr;
+        void* mouseHook_ = nullptr;   // HHOOK on Windows
         void installOutsideClickHook();
         void removeOutsideClickHook();
-        static LRESULT CALLBACK MouseHookProc(int code, WPARAM wParam, LPARAM lParam);
+        static NativeLResult MouseHookProc(int code, NativeWParam wParam, NativeLParam lParam);
 
         // dismiss() posts this to itself from MouseHookProc rather than
         // acting directly inside the hook - a hook procedure should stay
         // minimal and not reenter window/message state from within
         // another thread's (or even this same thread's, mid-dispatch)
         // hook chain.
-        static constexpr UINT kDismissMessage = WM_APP + 0x317;
+        static constexpr NativeMessage kDismissMessage = 0x8000 + 0x317;   // WM_APP + 0x317
     };
 
 }
