@@ -1,6 +1,6 @@
 # sketch - vector editor demo (see ../PLAN.md).
 
-add_executable(sketch
+add_executable(sketch MACOSX_BUNDLE
     main.cpp
     canvasview.h canvasview.cpp
     canvastools.cpp
@@ -64,15 +64,28 @@ add_executable(sketch
 
 target_link_libraries(sketch PRIVATE newui zlib_static)
 if(WIN32)
-    target_link_libraries(sketch PRIVATE windowscodecs ole32)   # WIC decodes images (imagedata.cpp)
+    target_link_libraries(sketch PRIVATE windowscodecs ole32)
+elseif(APPLE)
+    # imagedata.cpp decodes pictures with ImageIO (the counterpart of Windows Imaging Component).
+    target_link_libraries(sketch PRIVATE "-framework ImageIO")
+    # MACOSX_BUNDLE (ignored elsewhere) makes a real .app bundle.
+    set_target_properties(sketch PROPERTIES
+        MACOSX_BUNDLE_BUNDLE_NAME sketch
+        MACOSX_BUNDLE_GUI_IDENTIFIER org.newui.demos.sketch
+        MACOSX_BUNDLE_BUNDLE_VERSION 1
+        MACOSX_BUNDLE_SHORT_VERSION_STRING 1.0
+        XCODE_ATTRIBUTE_PRODUCT_BUNDLE_IDENTIFIER org.newui.demos.sketch)
 endif()
 
 # GUI automation (see automation.md at the repository root): `sketch.exe --automation <pipe>` lets the Python GUI tests in demos/sketch/tests/gui (driver: tools/guitest) drive the
-# window. Turn it OFF for a build that is shipped - nothing of it is then compiled in.
+# window. Never in a release build: Release, MinSizeRel and RelWithDebInfo neither link the server nor define SKETCH_GUI_AUTOMATION,
+# whatever the option says (the test is per configuration, so it also holds for Xcode and Visual Studio). Turn the option
+# OFF to drop it from Debug builds too.
 option(SKETCH_GUI_AUTOMATION "Build sketch with newui's automation server" ON)
 if(SKETCH_GUI_AUTOMATION)
-    target_link_libraries(sketch PRIVATE newui_automation)
-    target_compile_definitions(sketch PRIVATE SKETCH_GUI_AUTOMATION)
+    set(_sketch_automation_config "$<NOT:$<CONFIG:Release,MinSizeRel,RelWithDebInfo>>")
+    target_link_libraries(sketch PRIVATE "$<${_sketch_automation_config}:newui_automation>")
+    target_compile_definitions(sketch PRIVATE "$<${_sketch_automation_config}:SKETCH_GUI_AUTOMATION>")
 endif()
 target_include_directories(sketch PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 
@@ -129,6 +142,8 @@ add_executable(sketch_tests
 target_link_libraries(sketch_tests PRIVATE newui zlib_static GTest::gtest_main)
 if(WIN32)
     target_link_libraries(sketch_tests PRIVATE windowscodecs ole32)
+elseif(APPLE)
+    target_link_libraries(sketch_tests PRIVATE "-framework ImageIO")
 endif()
 target_include_directories(sketch_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 

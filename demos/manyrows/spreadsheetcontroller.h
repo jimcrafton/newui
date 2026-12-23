@@ -63,6 +63,9 @@ namespace manyrows {
         void setDataMenu(newui::MenuBar* menuBar);
         // Binds View > Show Headers (a check item) and View > Reset Render Stats.
         void setViewMenu(newui::MenuBar* menuBar);
+        // Right-click in the grid shows Cut / Copy / Paste / Clear Cells for the selection (a right-click outside it
+        // selects the cell under the pointer first). Needs no menu bar: the items call the same commands.
+        void setContextMenu();
 
         // Asked before anything changes the cells: return "" to allow, or the reason edits are refused right
         // now (shown in the status bar). The full app refuses while a file is loading or saving.
@@ -161,6 +164,7 @@ namespace manyrows {
         newui::TextField* nameBox_ = nullptr;
         newui::TextField* formulaField_ = nullptr;
         newui::MenuBar* menuBar_ = nullptr;
+        newui::MenuItem* cellMenu_ = nullptr;   // the right-click menu; owned by this controller
         bool replacing_ = false;   // clearing the history is not an edit
     };
 

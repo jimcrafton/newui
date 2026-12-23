@@ -243,6 +243,14 @@ namespace newui {
         //@reflect ignore=true
         PresentBackend presentBackend() const;
 
+        // The PresentSurface this RootView draws into and presents through (never null). For the backend-specific parts: an app that
+        // asked for PresentBackend::Metal gets at the GPU through dynamic_cast<MetalPresentSurface*>(rootView.presentSurface())
+        // (metalpresentsurface.h). Replaced by setPresentBackend(), so do not keep the pointer.
+        //@reflect ignore=true
+        PresentSurface* presentSurface() const {
+            return surface_.get();
+        }
+
         // How much repaint() re-renders - see RepaintMode.
         //@reflect ignore=true
         RepaintMode repaintMode() const {

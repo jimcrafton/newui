@@ -291,8 +291,8 @@ TEST_F(FileWatcherTest, OneWatcherFollowsFilesInSeveralFolders)
     EXPECT_TRUE(waitFor(FileWatcher::Action::Modified, "/b/three.txt"));
 }
 
-#if NEWUI_PLATFORM_WIN32
-// Windows file names are case-insensitive, so watchFile() is too.
+#if NEWUI_PLATFORM_WIN32 || defined(__APPLE__)
+// Windows and macOS file names are case-insensitive, so watchFile() is too.
 TEST_F(FileWatcherTest, WatchFileMatchesPathsCaseInsensitively)
 {
     write(dir_ / "Mixed.TXT", "one");

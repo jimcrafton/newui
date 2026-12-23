@@ -675,7 +675,7 @@ eye or by hand. Known cosmetic gap: the Keyboard Shortcuts help text says "Ctrl"
 * Mac endpoint: a Unix domain socket, `$TMPDIR/<name>.sock` (or `<name>` itself when it starts with `/`), mode 0600 and
   same-user only. A killed app leaves the file; the next start on that name removes it.
 * Shared change (Windows too): a request the loop never runs no longer blocks `stop()`.
-* `manyrows --automation <name>` (CMake option `MANYROWS_GUI_AUTOMATION`, ON).
+* `manyrows --automation <name>` (CMake option `MANYROWS_GUI_AUTOMATION`, ON; since 2026-12-18 only in non-release configurations).
 * `screenshot` needs no Screen Recording permission (the app writes its own frame; `.png` works). This is how to look at
   a Mac build: run it with `--automation` and ask for a screenshot.
 
@@ -703,6 +703,100 @@ display is 1x).
 
 Next: live check of the input, then step 3 (menus, `menuBar`, native dialogs).
 
+## GUI automation on the Mac, step 2 live check and step 3 (2026-12-18), driver only, nothing committed
+
+* Live check of step 2 done through Terminal.app (SSH sessions have no Accessibility identity; run
+  `osascript -e 'tell application "Terminal" to do script "python3 script.py > log 2>&1; exit"'` and read the log):
+  click, double click, typing (screen changed), chords, wheel, drag all ran against `manyrows.app`. Wheel direction, Retina
+  (scale 2), and the user-busy guard are still unverified.
+* Step 3 as a driver-only change (no server change): the Mac menus are the global menu bar, so `_mac_app.py` reads them through
+  Accessibility (`_mac.py` got `application/children/text/flag/frame/perform` helpers). `open_menu`, `_popup_entries` (menu bar
+  menu, submenu, or an `AXMenu` child of the app), `close_menu` (+0.3 s fade-out), `wait_for_dialog` (`AXSheet`, +1 s),
+  `press_dialog_button`; `_require_ours_at` retries 0.6 s. Live-tested on `manyrows`: View > Show Headers toggles, File >
+  Open... sheet appears and closes with Esc or Cancel, manyrows > Services submenu lists.
+* Context menu (2026-12-18, live-tested): `manyrows` got a right-click menu in the grid (Cut / Copy / Paste / Clear Cells).
+  The framework needed a new `TableView::onCellContextMenu(row, column, point)` delegate: `TableView`'s own mouse-down
+  handler returns `Handled`, which stops the delegate chain, so an app could not see a right click. It fires for the
+  right button on a cell (selecting the cell first unless it is already inside the selection) and the right button
+  no longer starts a drag selection. `SpreadsheetController::setContextMenu()` shows a `ContextMenu` from it. Driver:
+  `MacApp.open_context_menu` / `choose_context_item`. Windows (user, 2026-12-18): builds, `manyrows` works and shows the context menu. This changes right-click in every
+  `TableView` there too; `sketch` and the examples were not mentioned, so a right-click there is unchecked. `bring_to_front` falls back to System Events when
+  Accessibility's `AXFrontmost` is refused (AnyDesk in front).
+* Server `popupMenu` on the Mac still answers "not supported", and `menuBar` has no Mac meaning (the in-window bar is hidden):
+  the driver does not need either. Save panel (live-tested): File > Save As..., Go to Folder, name, Save wrote a 1M-row CSV that reloads as 1,000,001 lines;
+  `dialog_go_to_folder`, `set_dialog_text`, `dialog_text_fields`. Untried: `key_raw` with a Command chord (Go to Folder uses one and works).
+
+
+## Security notes for GUI automation on the Mac (2026-12-18)
+
+Read these before changing the automation server or the driver, or before turning either on outside a dev machine.
+
+**1. The Accessibility permission is a large grant.**
+*Why it exists:* `CGEvent` input and the Accessibility (AX) tree are how the driver clicks, types and reads menus. macOS
+only lets a process do that if it is listed under System Settings > Privacy & Security > Accessibility.
+*Why it matters:* the permission belongs to the whole program (Terminal, an IDE), not to the test. Anything run from it can
+then drive any app on the desktop: read its windows and menus, type into password fields, press "Delete" buttons.
+*How to work with it:* grant it only to the one terminal/IDE you run tests from, on a machine you control. Do not grant it
+to a shared or CI account, and revoke it (remove the entry) when you stop doing GUI tests. The driver checks
+`AXIsProcessTrusted` and stops with an error if it is missing; `check`, screenshots and questions need no permission.
+
+**2. An SSH session cannot be trusted for input, and should not be.**
+*Why:* a process started over SSH is a child of `sshd`, with no GUI identity, so macOS ignores the terminal's grant
+(`AXIsProcessTrusted()` is `False`).
+*How to work with it:* do not add `/usr/libexec/sshd-keygen-wrapper` to Accessibility: that lets every remote login drive
+the desktop. Instead start the driver inside the logged-in GUI session, which already has the grant, and read its log:
+`osascript -e 'tell application "Terminal" to do script "python3 script.py > log 2>&1; exit"'`. This needs someone
+logged in at the console with the screen unlocked, and the real mouse and keyboard move while it runs. Anyone who can run
+`osascript` over SSH can use this too, so it is only as private as your SSH access: keep SSH keys-only and limited.
+
+**3. The automation server is a back door into the app, so it is compiled out of release builds.**
+*Why it exists:* the driver asks the app questions (view positions, text, reflected properties, a screenshot) that the
+screen alone cannot answer. That is also a way to read everything the app shows.
+*How it is switched:* two guards. (a) Build time: each app has a CMake option (`MANYROWS_GUI_AUTOMATION`,
+`SKETCH_GUI_AUTOMATION`, default ON) that, in a Debug build, links the `newui_automation` library and defines the same
+name as a preprocessor symbol; `main.cpp` wraps the start/stop calls in `#ifdef` on it. The
+link and the define are per configuration (`$<NOT:$<CONFIG:Release,MinSizeRel,RelWithDebInfo>>`), so a Release,
+MinSizeRel or RelWithDebInfo build has no server, whatever the option says (the app still recognizes `--automation`, but
+prints "ignored: this build has no automation server" and starts nothing), and this also holds
+for Xcode and Visual Studio, which choose the configuration at build time. The framework itself has no define: a build
+has the server only if an app links `newui_automation`. (b) Run time: even a Debug build serves nothing until it is
+started with `--automation <name>`.
+*How to work with it:* a new app that adds automation must copy the per-configuration guard, not only the option. Do not
+pass `--automation` in a launcher, login item or script that is not a test. To check a release build, run
+`strings` on it for `popupMenu` or `findView` (protocol words): it should find nothing. (`--automation` itself is still in
+the binary, for the "ignored" message, and the `Automation` class's reflection metadata is in the core library.) Turn the option OFF to drop the server from Debug builds too.
+
+**4. The Unix socket is same-user only; keep it that way.**
+`$TMPDIR/<name>.sock` is `chmod 0600`, `$TMPDIR` is per-user, and each connection is checked with `getpeereid` against
+the app's own uid, so another account cannot connect. The file is removed on exit; a killed app leaves it and the next start
+on that name removes it, but only if nothing is answering on it (so a live server is never hijacked). If you pass an
+absolute path as the name, put it in a private folder: a world-writable place like `/tmp` lets others pre-create or
+watch the path. `sun_path` is only 104 bytes, so long names fail rather than get truncated.
+`screenshot` writes to a path the caller names, as the app's user: only same-user callers can reach it, but do not widen
+the socket's access without limiting that.
+
+**5. Screen Recording is deliberately not needed.** The app renders its own frame to a file, so the driver never needs
+Screen Recording permission and cannot see other apps' windows through it. Do not "fix" a screenshot problem by adding
+that permission to the terminal.
+
+**6. Not done yet that affects security.** Every Mac build is now signed with the hardened runtime and the JIT entitlement (see "Hardened
+runtime" at the end), but with an ad hoc identity: nothing is notarized for distribution; the automation build is for development only. The driver kills the app it started
+when it ends normally, but not if it is killed outright, so a stray automation-enabled `manyrows` may be left listening
+(same-user only): `pkill manyrows` and delete leftover `ng_*.sock` files in `$TMPDIR`.
+
+## FileWatcher on the Mac (2026-12-18), Windows build pending
+
+`FileWatcher` (include/newui/filewatcher.h) was entirely Win32. Now split: `src/filewatcher.cpp` is portable (delivery to the
+loop, watch/watchFile bookkeeping), `src/filewatcher_internal.h` has the shared pieces (`State`, `Watch`, `Pending`),
+`src/win32/filewatcher_win32.cpp` is the old worker moved verbatim (plus `Watch::Native`), and
+`src/macos/filewatcher_macos.cpp` is new: one FSEvents stream per watch on a private serial queue, debounce by a timer on that
+queue. `Watch` and `State` are now public (declared) in the header, as implementation details the per-platform files name.
+FSEvents flags are cumulative and include events from just before the stream started, so a startup scan of the tree
+(`Worker::scan`) decides added / modified / removed, with `lstat` at event time. The cost is one directory scan per watch.
+Also new: `src/apple/stringutils_apple.cpp` (`toLowerCase` via CoreFoundation; it was Windows-only). Not built on iOS (no
+FSEvents) or Linux (inotify later). `test_filewatcher.cpp` now builds on the Mac (it used `GetCurrentProcessId`).
+Mac: 23 FileWatcher tests pass, repeated 6 times; whole suite 882 pass. **Windows: please build and run
+`newui_tests` (the code moved but should be identical).**
 
 ## Upstream merge brought onto the Mac (2026-12-13), Windows build pending
 
@@ -719,3 +813,88 @@ Fast-forwarded `macport` to `6f1a02d` (the user merged `main`'s ownership / cont
 Mac: all targets build, `newui_tests` 859 pass, 5 skipped (3 runs), `manyrows_tests` 131 pass. iOS not built.
 To check on a Retina display: UI text comes from `getSystemFont(Message)` (13 on Apple) and is not multiplied by the
 backing scale, while the rest of the UI is in device pixels.
+
+## sketch on the Mac (2026-12-19), Windows build pending
+
+`demos/sketch` builds as `sketch.app` (and `sketch_tests`) under `out/macos/demos/sketch/Debug/`.
+
+* `demos/sketch/CMakeLists.txt`: `windowscodecs ole32` only on Windows; `-framework ImageIO` on Apple; `MACOSX_BUNDLE`. The top-level
+  `CMakeLists.txt` adds `demos/sketch` to the Apple block.
+* `imagedata.cpp`: new `decodeWithImageIO()` (Apple), the counterpart of the WIC decoder: PNG/JPEG/BMP/GIF/TIFF/HEIC, EXIF turn applied by the
+  thumbnail request, into premultiplied BGRA. Not exercised by a test here: the photo tests skip without their sample files.
+* `GetKeyState` in `CanvasView::handleMouseWheel` became `currentKeyModifiers()` (`kmCtrl` = Command on the Mac, `kmShift`).
+  The mouse wheel's delta scale (120 per notch) on the Mac is unchecked: zoom and pan by wheel need a hand test.
+* `toHWND(frame.frameHandle())` is now just `frameHandle()` (`sketchcontroller.cpp`); `newui/win32/nativehandles.h` is no longer included.
+* `StylePanel::showEffectMenu()` used `GetCursorPos`; the menu now opens under the "new effect" button (both platforms).
+* `SpecialFolders::temp()` and `createTempFile()` on Apple (`src/apple/specialfolders_apple.cpp`; `$TMPDIR`, `mkstemp`).
+* Framework fix (shared, affects Windows): `ViewStyle::resolvedFont()` falls back to the system UI font (keeping size and style) when the
+  named face does not resolve. `sketch.newui` names "Segoe UI" in a dozen labels, and without this the first paint threw
+  "LabelStyle::paint: font not resolved". `FontManager::getFont()` still returns null for an unknown name (tests rely on it).
+
+Mac: `sketch_tests` 253 pass, 4 skipped (sample files absent); `--check`, `--check-tools`, `--check-newdoc` all OK (395 `ok`, no failures);
+`newui_tests` 882 pass; `manyrows_tests` 131 pass. A framework screenshot of the window looks right (toolbars, rulers, canvas, panels).
+Real input was NOT sent (no drawing, no menus, no GUI tests run). Visible gaps: the Zoom, Spread and Apply drop-downs show no text
+(not compared with Windows). **Windows: build all targets and run `newui_tests`, `sketch_tests`, and `sketch`.**
+
+## IOSurface present (2026-12-19), Windows build pending (Mac-only code, but `CMakeLists.txt` changed)
+
+`src/macos/presentsurface_macos.mm`: `PresentSurface` now draws straight into IOSurface memory and `present()` sets the surface as
+`layer.contents`; no copy per frame. (The old `detail::setLayerImage()` / `createCGImage()` stay for popup windows and cursors.)
+
+* Three BGRA IOSurfaces (sRGB tagged) take turns. The drawing target is never the surface just shown, and prefers one that is not
+  `IOSurfaceIsInUse()`, the longest idle first. The back surface is locked read-write while `image()` (a `BLImage` over its memory, made with
+  `create_from_data`) is drawn into; `present()` resets `image_`, unlocks, shows it, then picks and locks the next one.
+* `RepaintMode::Dirty` stays valid: each surface keeps a `stale` box (union of the dirty rectangles shown since it was last drawn into) and only
+  that box is copied from the newest frame when the surface becomes the target again (`catchUp()`).
+* `layer.opaque` is set per present: YES for `BL_FORMAT_XRGB32` (its X byte is not alpha), NO for `PRGB32`.
+* `-framework IOSurface` added to `newui`'s Apple link line. iOS still uses `src/common/presentsurface_memory.cpp`.
+* New `unittests/test_presentsurface_macos.mm` (7 tests): zeroed resize, release, layer gets an IOSurface with the frame, opaque flag, no window,
+  24 scattered small repaints each compared with a model of the whole frame (checked to fail with `catchUp()` disabled), resize clears.
+
+Mac: `newui_tests` 889 pass (882 + 7), `sketch` and `manyrows` build. **Not seen on screen**: the framework screenshot reads `image()`, not what the
+compositor shows, and Screen Recording is deliberately not granted (see the security notes). Hand-test a drag, a window resize and a fast
+repaint (animation1) for tearing, a flash on resize, or a wrong color. Untried: a surface still `IsInUse` when every candidate is busy (it draws
+into the longest idle one anyway), a Retina display (scale 2), and a very large window (3 surfaces of width x height x 4 bytes).
+
+## Hardened runtime and the JIT entitlement (2026-12-19), Windows unaffected
+
+Top-level `CMakeLists.txt` (macOS only, not iOS): `ENABLE_HARDENED_RUNTIME=YES` and `CODE_SIGN_ENTITLEMENTS=cmake/macos.entitlements`
+for every target, through `CMAKE_XCODE_ATTRIBUTE_*`. The entitlements file holds `com.apple.security.cs.allow-jit`, which Blend2D's asmjit needs
+(`MAP_JIT`). Debug builds also get `get-task-allow` from Xcode. The identity is still Xcode's default, ad hoc; to sign for distribution pass
+`-DCMAKE_XCODE_ATTRIBUTE_CODE_SIGN_IDENTITY="Developer ID Application: ..."` and `-DCMAKE_XCODE_ATTRIBUTE_DEVELOPMENT_TEAM=...` (this Mac has
+no signing identities, so that path is untried, and so are notarization and Release builds).
+
+Finding: with the hardened runtime and NO entitlement the app does not crash. It paints (a framework screenshot works), because Blend2D falls
+back to its fixed pipelines when the JIT memory cannot be mapped; it is only slower. So a missing entitlement is invisible except as speed.
+Not measured: how much slower, and whether the entitlement really switches the JIT back on (no timing was taken).
+
+Mac: all targets build (`ALL_BUILD`); `newui_tests` 889, `manyrows_tests` 131, `sketch_tests` 253 pass signed with `flags=0x10002(adhoc,runtime)`;
+`codesign -d --entitlements` on `sketch.app` shows `allow-jit` and `get-task-allow`; `sketch` still starts and answers a screenshot.
+
+## Metal present backend (2026-12-19), Windows build pending
+
+`PresentBackend::Metal`, the macOS counterpart of `Dxgi`: `include/newui/metalpresentsurface.h` (`MetalPresentSurface`), `src/macos/metalpresentsurface_macos.mm`.
+Ask for it with `NEWUI_PRESENT=metal`, `setDefaultPresentBackend()` or `RootView::setPresentBackend()`; the default is unchanged (the plain layer surface).
+
+* Blend2D still renders on the CPU. The IOSurface pool is now a base class, `src/macos/iosurfacepresentsurface.h/_macos.mm` (three surfaces, the
+  dirty-rectangle catch-up), shared by `LayerPresentSurface` (layer contents, `presentsurface_macos.mm`) and the Metal surface, which differ only in
+  `show(IOSurfaceRef)`. Each IOSurface is also a `MTLTexture` (`newTextureWithDescriptor:iosurface:plane:`, no copy); `present()` has the GPU blit
+  the newest frame into the `CAMetalLayer`'s next drawable and presents it. A surface is not drawn into again until the command buffer that reads
+  it has completed (`waitUntilUnused`).
+* The `CAMetalLayer` (BGRA8, sRGB, `framebufferOnly = NO`) is a sublayer of the view's layer, autoresizing with it, `drawableSize` = the buffer size;
+  it stays across `resize()` and goes when the surface is destroyed or the view changes.
+* GPU plumbing for apps that draw on the GPU: `setGpuPass(fn)` is called once per frame with a `GpuFrame` (device, command buffer, the drawable's
+  texture with the UI already in it) before the commit, so an app's own Metal rendering goes on top; `presentAgain()` shows the newest frame again
+  (runs the pass, no CPU repaint); `device()`, `commandQueue()`, `metalLayer()`. Reach the surface with the new `RootView::presentSurface()` and
+  `dynamic_cast`.
+* Falls back by itself to the layer-contents path (backend() then says `Memory`, `fallbackReason()` says why): no Metal device, a GPU without unified
+  memory (Intel Macs with a discrete GPU are not supported yet: that would be a Managed texture needing synchronisation), a view with no layer,
+  or a texture that cannot be made.
+* `PresentBackend::Metal` and "metal" in `parsePresentBackend()` are in shared code; Windows treats anything that is not Dxgi as Gdi.
+* Linked: `-framework Metal`. New tests `unittests/test_metalpresentsurface_macos.mm` (9): the drawable is read back from the GPU inside the pass
+  and compared with a model of the frame, for a full frame, 24 scattered small repaints, a pass that clears (draws on top), `presentAgain()`, resize,
+  teardown and the fallback.
+
+Mac: all targets build; `newui_tests` 898, `manyrows_tests` 131, `sketch_tests` 253 pass; `sketch` starts and paints under `NEWUI_PRESENT=metal` with no
+fallback. **Not seen on screen** and not timed: no comparison of the Metal and layer paths for latency or CPU use, nothing on a Retina display, and
+`presentsWithTransaction` is off so live resizing may show stretched frames. **Windows: build all targets and run `newui_tests` (enum value added).**

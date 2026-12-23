@@ -36,6 +36,10 @@ namespace newui {
 			out = PresentBackend::Dxgi;
 			return true;
 		}
+		if (lower == "metal") {
+			out = PresentBackend::Metal;
+			return true;
+		}
 		if (lower == "memory") {
 			out = PresentBackend::Memory;
 			return true;

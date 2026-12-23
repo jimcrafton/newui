@@ -1,5 +1,6 @@
 #pragma once
-// What each platform supplies to FileWatcher (src/filewatcher.cpp): a folder's raw change notifications. Implemented in
+// What Windows and Linux supply to FileWatcher's worker thread (src/filewatcher_thread.cpp): a folder's raw change
+// notifications. macOS has a worker of its own (src/macos/filewatcher_macos.cpp) and supplies only fileKey(). Implemented in
 // src/win32/filewatcher_win32.cpp (ReadDirectoryChangesW) and src/linux/filewatcher_linux.cpp (inotify). Coalescing,
 // debouncing and delivery are shared. Internal: not installed with the public headers.
 #include <chrono>
@@ -49,7 +50,7 @@ namespace detail {
     // The worker thread, after its last wait: ends what startFileWatch() began.
     void finishFileWatch(FileWatchSource& source);
 
-    // What watchFile() compares paths by: lower-cased where the file system ignores case (Windows), as is elsewhere.
+    // What watchFile() compares paths by: lower-cased where the file system ignores case (Windows, macOS), as is elsewhere.
     std::string fileKey(const std::string& path);
 
 }  // namespace detail

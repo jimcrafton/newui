@@ -23,10 +23,29 @@ The same driver and the same tests, with `CGEvent` for input and the Accessibili
 * `--exe` takes the `.app` bundle or the program inside it.
 * To send input, the program running the tests (Terminal, an IDE) needs **System Settings > Privacy & Security >
   Accessibility**. `check` and questions need no permission.
+* **Security:** the Accessibility permission lets whatever runs in that terminal drive every app on the desktop, so grant it
+  to one terminal on a machine you control and revoke it afterwards. Over SSH it does not apply (and do not grant it to
+  `sshd-keygen-wrapper`): start the driver in the GUI session instead, e.g. with `osascript` and Terminal.app. The app's
+  automation socket is same-user only (mode 0600, uid checked) and exists only with `--automation`, and the apps' CMake files leave the server out of Release,
+  MinSizeRel and RelWithDebInfo builds. Details: `docs/macport-handoff.md`, "Security notes for GUI automation on the Mac".
 * Coordinates stay in device pixels, as on Windows.
 * In `key()`, `"ctrl"` (or `"cmd"`) is Command, the framework's shortcut key; the Control key is `"maccontrol"`; `"alt"`
   is Option. Letter shortcuts assume an ANSI (US) keyboard layout.
-* Menus and native dialogs are not supported yet.
+* Menus are the global menu bar, read through the Accessibility API: `open_menu(bar, menu)` (`bar` is ignored),
+  `choose_menu("menuBar", "View", "Show Headers")` (nested submenus work), `close_menu()`. Items report `checked` and
+  `enabled`.
+* Context menus: `open_context_menu(target)` (a view name or a point) right-clicks, returns the items and leaves the
+  menu open; `choose_context_item(target, "Copy")` also clicks the item (more labels walk submenus). A context menu is
+  not in the app's Accessibility children, so it is found by hit-testing near the pointer: it has to be where the pointer
+  is. The menu is up while the button is down, so the driver holds the button until it is visible.
+* Native dialogs: `wait_for_dialog()` returns `"AXSheet"` or the dialog's subrole once an open/save panel is up (and waits a
+  second for the panel to load); then `key_raw("esc")`, `type_raw(...)` or `press_dialog_button("Cancel")`.
+* Save and open panels: `dialog_go_to_folder(path)` (Command-Shift-G), `set_dialog_text("out.csv")` for the name field,
+  `dialog_text_fields()` to read the fields, then `press_dialog_button("Save")`. The name field takes a file name only:
+  a path typed there becomes part of the name (slashes turn into colons). The app may keep writing after the panel
+  closes (manyrows writes `name.saving.csv`, then renames), so wait for the final file before closing the app.
+* After choosing a menu item, wait a moment before reading state that the item changes (`wait_idle` is not enough for
+  the menu's own check mark).
 * The app is killed when the test or the driver ends normally, but not if the driver is killed outright.
 
 ## Linux (Wayland)

@@ -15,6 +15,15 @@ endif()
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
+# macOS: every executable and app is signed with the hardened runtime (what notarization requires), plus cmake/macos.entitlements, which
+# carries the JIT entitlement Blend2D needs under it. The signing identity stays the Xcode default (ad hoc, "-") until a developer
+# identity is chosen: pass -DCMAKE_XCODE_ATTRIBUTE_CODE_SIGN_IDENTITY="Developer ID Application: ..." and -DCMAKE_XCODE_ATTRIBUTE_DEVELOPMENT_TEAM=...
+# to sign for distribution. Debug builds still get get-task-allow from Xcode, so they can be debugged.
+if(APPLE AND NOT CMAKE_SYSTEM_NAME STREQUAL "iOS")
+    set(CMAKE_XCODE_ATTRIBUTE_ENABLE_HARDENED_RUNTIME YES)
+    set(CMAKE_XCODE_ATTRIBUTE_CODE_SIGN_ENTITLEMENTS "${CMAKE_CURRENT_SOURCE_DIR}/cmake/macos.entitlements")
+endif()
+
 # Version header (Major.Minor.Release.Build)
 # ============================================
 # Build advances by 1 every time the project is *built*, not just
@@ -217,7 +226,7 @@ if(WIN32)
         "src/win32/themedstyles.cpp"
         "src/bundle_frames.cpp"
         "src/win32/bundle_win32.cpp"
-        "src/filewatcher_platform.h" "src/filewatcher.cpp" "src/win32/filewatcher_win32.cpp"
+        "src/filewatcher_platform.h" "src/filewatcher_internal.h" "src/filewatcher.cpp" "src/filewatcher_thread.cpp" "src/win32/filewatcher_win32.cpp"
         "src/win32/cursor_win32.cpp"
         "src/win32/uiinputmanager_win32.cpp"
         "src/win32/graphics_win32.cpp"
@@ -280,13 +289,14 @@ if(APPLE)
         "src/bundle_frames.cpp"
         "src/apple/bundle_apple.cpp"
         "src/apple/specialfolders_apple.cpp"
+        "src/apple/stringutils_apple.cpp"
         "src/apple/runloop_apple.cpp"
         "src/apple/text_apple.cpp"
         "src/text.cpp"
         "src/popuptool.cpp"
         "src/apple/controls_apple.cpp"
         "src/apple/themedstyles_apple.cpp")
-    target_link_libraries(newui PUBLIC "-framework CoreText" "-framework CoreGraphics" "-framework CoreFoundation")
+    target_link_libraries(newui PUBLIC "-framework CoreText" "-framework CoreGraphics" "-framework CoreFoundation" "-framework IOSurface" "-framework Metal")
 
     # Windows, views and the application object: AppKit on macOS, inert stand-ins on iOS until there is a UIKit half.
     if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
@@ -299,6 +309,8 @@ if(APPLE)
             "src/macos/frame_macos.mm"
             "src/macos/application_macos.mm"
             "src/macos/presentsurface_macos.mm"
+            "src/macos/iosurfacepresentsurface_macos.mm"
+            "src/macos/metalpresentsurface_macos.mm"
             "src/macos/clipboardmgr_macos.mm"
             "src/macos/menus_macos.mm"
             "src/macos/popupframe_macos.mm"
@@ -310,9 +322,9 @@ if(APPLE)
             "src/macos/uiinputmanager_macos.mm"
             "src/macos/dragndrop_macos.mm"
             "src/macos/appearance_macos.mm")
-        target_sources(newui PRIVATE ${newui_macos_sources})
+        target_sources(newui PRIVATE ${newui_macos_sources} "src/filewatcher.cpp" "src/filewatcher_internal.h" "src/macos/filewatcher_macos.cpp")
         set_source_files_properties(${newui_macos_sources} PROPERTIES COMPILE_FLAGS "-fobjc-arc")
-        target_link_libraries(newui PUBLIC "-framework AppKit" "-framework QuartzCore"
+        target_link_libraries(newui PUBLIC "-framework CoreServices" "-framework AppKit" "-framework QuartzCore"
                               "-framework UniformTypeIdentifiers")
     endif()
 endif()
@@ -403,7 +415,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         "src/popuptool.cpp"
         "src/text.cpp"
         "src/bundle_frames.cpp"
-        "src/filewatcher_platform.h" "src/filewatcher.cpp"
+        "src/filewatcher_platform.h" "src/filewatcher_internal.h" "src/filewatcher.cpp" "src/filewatcher_thread.cpp"
         "src/linux/runloop_linux.cpp"
         "src/linux/fontmanager_linux.cpp"
         "src/linux/text_linux.cpp"
@@ -689,6 +701,7 @@ if(APPLE AND NOT CMAKE_SYSTEM_NAME STREQUAL "iOS")
 
     # The demos that run on macOS so far.
     add_subdirectory(demos/manyrows)
+    add_subdirectory(demos/sketch)
 endif()
 
 # The examples that run on Linux (Wayland) so far: plan section 8, Phase 1, and Phase 2a as it goes.

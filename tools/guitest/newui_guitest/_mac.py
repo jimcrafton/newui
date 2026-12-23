@@ -78,6 +78,13 @@ AXUIElementPerformAction = _sig(_app, "AXUIElementPerformAction", c_int32, c_voi
 AXUIElementCopyElementAtPosition = _sig(_app, "AXUIElementCopyElementAtPosition", c_int32, c_void_p, c_float, c_float,
                                         ctypes.POINTER(c_void_p))
 AXUIElementGetPid = _sig(_app, "AXUIElementGetPid", c_int32, c_void_p, ctypes.POINTER(c_int32))
+AXValueGetValue = _sig(_app, "AXValueGetValue", c_bool, c_void_p, c_uint32, c_void_p)
+CFGetTypeID = _sig(_cf, "CFGetTypeID", ctypes.c_ulong, c_void_p)
+CFStringGetTypeID = _sig(_cf, "CFStringGetTypeID", ctypes.c_ulong)
+CFBooleanGetTypeID = _sig(_cf, "CFBooleanGetTypeID", ctypes.c_ulong)
+CFStringGetCString = _sig(_cf, "CFStringGetCString", c_bool, c_void_p, ctypes.c_char_p, ctypes.c_long, c_uint32)
+CFRetain = _sig(_cf, "CFRetain", c_void_p, c_void_p)
+AX_VALUE_CGPOINT, AX_VALUE_CGSIZE = 1, 2
 
 
 def _string(text):
@@ -163,6 +170,18 @@ def is_frontmost(pid):
         CFRelease(application)
 
 
+def element_at(x, y):
+    """The accessibility element on screen at this point (points), retained, or None."""
+    system = AXUIElementCreateSystemWide()
+    element = c_void_p()
+    try:
+        if AXUIElementCopyElementAtPosition(system, x, y, ctypes.byref(element)) != 0 or not element.value:
+            return None
+        return element.value
+    finally:
+        CFRelease(system)
+
+
 def pid_at(x, y):
     """The process that owns what is on screen at this point, or 0."""
     system = AXUIElementCreateSystemWide()
@@ -213,3 +232,99 @@ def post_key(keycode, down, flags, char=None):
         units = utf16_units(char)
         CGEventKeyboardSetUnicodeString(event, len(units), units)
     _post(event)
+
+
+# ---- the Accessibility tree (menus, dialogs) ----------------------------------------------------------------
+# An element is an opaque pointer. The ones returned here are retained: pass them to release() (or release_all()).
+
+
+def application(pid):
+    return AXUIElementCreateApplication(pid)
+
+
+def release(element):
+    if element:
+        CFRelease(element)
+
+
+def release_all(elements):
+    for element in elements:
+        release(element)
+
+
+def attribute(element, name):
+    """The attribute as a retained element (or None); strings, booleans and lists come from the helpers below."""
+    return _copy(element, name)
+
+
+def children(element, name="AXChildren"):
+    """The elements in an array attribute, each retained."""
+    array = _copy(element, name)
+    if not array:
+        return []
+    try:
+        return [CFRetain(CFArrayGetValueAtIndex(array, i)) for i in range(CFArrayGetCount(array))]
+    finally:
+        CFRelease(array)
+
+
+def text(element, name):
+    """A string attribute ("" when absent)."""
+    value = _copy(element, name)
+    if not value:
+        return ""
+    try:
+        if CFGetTypeID(value) != CFStringGetTypeID():
+            return ""
+        buffer = ctypes.create_string_buffer(1024)
+        return buffer.value.decode("utf-8") if CFStringGetCString(value, buffer, 1024, 0x08000100) else ""
+    finally:
+        CFRelease(value)
+
+
+def flag(element, name, default=False):
+    value = _copy(element, name)
+    if not value:
+        return default
+    try:
+        return bool(CFBooleanGetValue(value)) if CFGetTypeID(value) == CFBooleanGetTypeID() else default
+    finally:
+        CFRelease(value)
+
+
+def frame(element):
+    """(x, y, w, h) in points, or None."""
+    out = []
+    for name, kind, structure in (("AXPosition", AX_VALUE_CGPOINT, CGPoint), ("AXSize", AX_VALUE_CGSIZE, CGPoint)):
+        value = _copy(element, name)
+        if not value:
+            return None
+        try:
+            pair = structure()
+            if not AXValueGetValue(value, kind, ctypes.byref(pair)):
+                return None
+            out += [pair.x, pair.y]
+        finally:
+            CFRelease(value)
+    return tuple(out)
+
+
+def perform(element, action):
+    name = _string(action)
+    try:
+        return AXUIElementPerformAction(element, name) == 0
+    finally:
+        CFRelease(name)
+
+
+def role(element):
+    return text(element, "AXRole")
+
+
+def set_text(element, value):
+    """Sets a text field's AXValue (the field must be editable). False when the field refuses."""
+    string = _string(value)
+    try:
+        return _set(element, "AXValue", string)
+    finally:
+        CFRelease(string)

@@ -58,6 +58,10 @@ namespace {
                 options.check = true;
             } else if (arg == "--automation" && i + 1 < argc) {
                 options.automationPipe = argv[++i];
+#ifndef SKETCH_GUI_AUTOMATION
+                std::fprintf(stderr, "sketch: --automation ignored: this build has no automation server\n");
+                options.automationPipe.clear();
+#endif
             } else if (arg == "--check-tools") {
                 options.checkTools = true;
             } else if (arg == "--check-newdoc") {

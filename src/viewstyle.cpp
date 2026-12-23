@@ -246,7 +246,19 @@ namespace newui {
 
 	const Font& ViewStyle::resolvedFont() const {
 		if (!font_.isAutomatic()) {
-			return font_;
+			if (font_.blFont() != nullptr) {
+				return font_;
+			}
+			// The named face is not installed here (a UI file made on Windows asks for "Segoe UI" on the Mac): the system's UI font stands
+			// in, with the size and style the file asked for, rather than the view failing to paint.
+			const Font ui = FontManager::getSystemFont();
+			uiFont_.setName(ui.name());
+			uiFont_.setSize(font_.size());
+			uiFont_.setBold(font_.bold());
+			uiFont_.setItalic(font_.italic());
+			uiFont_.setUnderlined(font_.underlined());
+			uiFont_.setStrikeThrough(font_.strikeThrough());
+			return uiFont_;
 		}
 		const Font ui = FontManager::resolveAutomatic(font_, view_ != nullptr ? view_->effectiveControlSize() : ControlSize::Regular);
 		uiFont_.setName(ui.name());

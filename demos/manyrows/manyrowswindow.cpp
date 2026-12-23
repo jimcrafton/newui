@@ -40,6 +40,7 @@ namespace manyrows {
         spreadsheet_->setEditMenu(menuBar_);
         spreadsheet_->setViewMenu(menuBar_);
         spreadsheet_->setDataMenu(menuBar_);
+        spreadsheet_->setContextMenu();
         filterStrip_ = std::make_unique<FilterStrip>(frame, *spreadsheet_, *model_);
         bindMenuItem(connections(), menuBar_, "Data", "Filter...", [this](newui::MenuItem&) { filterStrip_->show(); });
         toolbar_ = std::make_unique<ManyRowsToolbar>(frame, *spreadsheet_, [this]() { filterStrip_->show(); });

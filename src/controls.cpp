@@ -6449,11 +6449,20 @@ namespace newui {
         ctx.restore();
     }
 
-    SyncReturn TableView::handleMouseDown(View& /*sender*/, const Point& pt, std::uint32_t /*btnMask*/, std::uint32_t keyMask) {
+    SyncReturn TableView::handleMouseDown(View& /*sender*/, const Point& pt, std::uint32_t btnMask, std::uint32_t keyMask) {
         bool shift = (keyMask & kmShift) != 0;
         Hit hit = hitTest(pt);
         switch (hit.kind) {
             case HitKind::Cell:
+                if ((btnMask & mbmRightButton) != 0) {
+                    // A right click inside the selection keeps it (the menu acts on all of it); outside, it selects the cell.
+                    std::optional<CellRange> range = selectedRange();
+                    if (!range.has_value() || !range->contains(hit.row, hit.column)) {
+                        setActiveCell(hit.row, hit.column, false);
+                    }
+                    onCellContextMenu(*this, hit.row, hit.column, pt);
+                    return SyncReturn::Handled;
+                }
                 setActiveCell(hit.row, hit.column, shift);
                 selecting_ = true;
                 return SyncReturn::Handled;

@@ -106,6 +106,9 @@ namespace newui::text {
             std::size_t length = 0;
             std::size_t foldStart = 0;
             std::size_t foldEnd = 0;
+            bool inlay = false;   // an inlay's stand-in: foldStart == foldEnd, its offset
+            Color color;          // an inlay's text color
+            Color background;     // an inlay's background
         };
         // One wrapped row: layout columns [start, start + length).
         struct Row {
@@ -235,7 +238,7 @@ namespace newui::text {
 
     bool TextLayoutEngine::update(const TextStorage& storage, const Font& font, float maxWidth, float maxHeight, bool wordWrap,
             const std::vector<TextFontRun>& fontRuns, const std::vector<TextFold>& folds, std::size_t tabWidth,
-            const std::vector<TextInlay>& /*inlays*/) {   // TODO(macport): lay out inlays
+            const std::vector<TextInlay>& inlays) {
         Impl& impl = *impl_;
 
         const PieceTree snapshot = storage.snapshot();
@@ -248,12 +251,18 @@ namespace newui::text {
         std::sort(collapsed.begin(), collapsed.end(), [](const TextFold& a, const TextFold& b) {
             return a.start != b.start ? a.start < b.start : a.length > b.length;
         });
+        std::vector<TextInlay> sortedInlays;
+        for (const TextInlay& inlay : inlays) {
+            if (!inlay.text.empty() && inlay.offset <= textSize) { sortedInlays.push_back(inlay); }
+        }
+        std::stable_sort(sortedInlays.begin(), sortedInlays.end(),
+            [](const TextInlay& a, const TextInlay& b) { return a.offset < b.offset; });
 
         const FontKey baseKey{ font.name(), font.size(), font.bold(), font.italic() };
         const std::string baseKeyString = keyString(baseKey);
         const bool sameShape = baseKeyString == impl.lastFontKey && lastMaxWidth_ == maxWidth && lastMaxHeight_ == maxHeight
             && lastWordWrap_ == wordWrap && lastTabWidth_ == tabWidth && !impl.lines.empty();
-        if (sameShape && snapshot.equals(lastText_) && lastFontRuns_ == fontRuns && lastFolds_ == collapsed) {
+        if (sameShape && snapshot.equals(lastText_) && lastFontRuns_ == fontRuns && lastFolds_ == collapsed && lastInlays_ == sortedInlays) {
             return true;
         }
 
@@ -374,6 +383,8 @@ namespace newui::text {
         auto build = [&](std::size_t from, std::size_t stopAt, std::vector<Impl::Line>& out) {
             std::size_t nextFold = static_cast<std::size_t>(std::lower_bound(collapsed.begin(), collapsed.end(), from,
                 [](const TextFold& fold, std::size_t offset) { return fold.start < offset; }) - collapsed.begin());
+            std::size_t nextInlay = static_cast<std::size_t>(std::lower_bound(sortedInlays.begin(), sortedInlays.end(), from,
+                [](const TextInlay& inlay, std::size_t offset) { return inlay.offset < offset; }) - sortedInlays.begin());
             nextRun = static_cast<std::size_t>(std::lower_bound(sortedRuns.begin(), sortedRuns.end(), from,
                 [](const TextFontRun* run, std::size_t offset) { return run->start < offset; }) - sortedRuns.begin());
             activeRuns.clear();
@@ -390,7 +401,23 @@ namespace newui::text {
                     const std::size_t lineBreak = storage.findLineBreak(pos, &breakLength);
                     const std::size_t end = lineBreak == TextStorage::npos ? textSize : lineBreak;
                     while (nextFold < collapsed.size() && collapsed[nextFold].start < pos) { ++nextFold; }   // inside hidden text
-                    if (nextFold < collapsed.size() && collapsed[nextFold].start <= end) {
+                    while (nextInlay < sortedInlays.size() && sortedInlays[nextInlay].offset < pos) { ++nextInlay; }   // likewise
+                    const bool foldNext = nextFold < collapsed.size() && collapsed[nextFold].start <= end;
+                    if (nextInlay < sortedInlays.size() && sortedInlays[nextInlay].offset <= end
+                            && (!foldNext || sortedInlays[nextInlay].offset <= collapsed[nextFold].start)) {
+                        const TextInlay& inlay = sortedInlays[nextInlay++];
+                        line.segments.push_back({ pos, line.text.size(), inlay.offset - pos });
+                        storage.appendTo(TextRange(pos, inlay.offset - pos), line.text);
+                        Impl::Placeholder stand{ line.text.size(), inlay.text.size(), inlay.offset, inlay.offset };
+                        stand.inlay = true;
+                        stand.color = inlay.color;
+                        stand.background = inlay.background;
+                        line.placeholders.push_back(stand);
+                        line.text += inlay.text;
+                        pos = inlay.offset;
+                        continue;
+                    }
+                    if (foldNext) {
                         const TextFold& fold = collapsed[nextFold++];
                         const std::size_t foldEnd = std::min(fold.start + fold.length, textSize);
                         line.segments.push_back({ pos, line.text.size(), fold.start - pos });
@@ -420,7 +447,7 @@ namespace newui::text {
         std::vector<Impl::Line> fresh;
         std::size_t keepHead = 0, keepTailFrom = old.size();
         std::ptrdiff_t delta = 0;
-        if (sameShape && lastFontRuns_ == fontRuns && lastFolds_ == collapsed) {
+        if (sameShape && lastFontRuns_ == fontRuns && lastFolds_ == collapsed && lastInlays_ == sortedInlays) {
             const std::size_t oldSize = lastText_.length();
             const std::size_t shorter = std::min(oldSize, textSize);
             const std::size_t prefix = snapshot.commonPrefixLength(lastText_);
@@ -433,11 +460,12 @@ namespace newui::text {
                 ++keepHead;
             }
             // Lines starting past the unchanged suffix's first char (so the break before them is unchanged as well). Their
-            // text moves by delta, which folds or runs reaching past the edit would not follow - so those block it.
+            // text moves by delta, which folds, inlays or runs reaching past the edit would not follow - so those block it.
             bool movable = delta == 0;
             if (!movable) {
                 movable = true;
                 for (const TextFold& f : collapsed) { movable = movable && f.start + f.length <= prefix; }
+                for (const TextInlay& i : sortedInlays) { movable = movable && i.offset <= prefix; }
                 for (const TextFontRun& r : fontRuns) { movable = movable && r.start + r.length <= prefix; }
             }
             if (movable) {
@@ -487,6 +515,7 @@ namespace newui::text {
         lastWordWrap_ = wordWrap;
         lastFontRuns_ = fontRuns;
         lastFolds_ = std::move(collapsed);
+        lastInlays_ = std::move(sortedInlays);
         lastTabWidth_ = tabWidth;
         return true;
     }
@@ -510,7 +539,7 @@ namespace newui::text {
             }
             // A range reaching into hidden text covers its placeholder.
             for (const Impl::Placeholder& p : line.placeholders) {
-                if (range.start() < p.foldEnd && range.end() > p.foldStart && p.length > 0) {
+                if (!p.inlay && range.start() < p.foldEnd && range.end() > p.foldStart && p.length > 0) {
                     Impl::appendRangeRects(line, p.layoutStart, p.layoutStart + p.length, result);
                 }
             }
@@ -575,19 +604,34 @@ namespace newui::text {
         if (lines.empty()) { return result; }
         for (std::size_t i = impl_->lineForY(top); i < lines.size() && lines[i].top < bottom; ++i) {
             for (const Impl::Placeholder& p : lines[i].placeholders) {
-                if (p.length > 0) { Impl::appendRangeRects(lines[i], p.layoutStart, p.layoutStart + p.length, result); }
+                if (p.length > 0 && !p.inlay) { Impl::appendRangeRects(lines[i], p.layoutStart, p.layoutStart + p.length, result); }
             }
         }
         return result;
     }
 
-    std::vector<InlayRect> TextLayoutEngine::inlayRects(float, float) const { return {}; }   // TODO(macport): with update()'s inlays
+    std::vector<InlayRect> TextLayoutEngine::inlayRects(float top, float bottom) const {
+        std::vector<InlayRect> result;
+        const auto& lines = impl_->lines;
+        if (lines.empty()) { return result; }
+        std::vector<Rect> rects;
+        for (std::size_t i = impl_->lineForY(top); i < lines.size() && lines[i].top < bottom; ++i) {
+            for (const Impl::Placeholder& p : lines[i].placeholders) {
+                if (!p.inlay) { continue; }
+                rects.clear();
+                Impl::appendRangeRects(lines[i], p.layoutStart, p.layoutStart + p.length, rects);
+                for (const Rect& rect : rects) { result.push_back(InlayRect{ rect, p.color, p.background }); }
+            }
+        }
+        return result;
+    }
 
     bool TextLayoutEngine::foldAtPoint(const Point& localPoint, std::size_t& outFoldStart) const {
         if (impl_->lines.empty()) { return false; }
         const Impl::Line& line = impl_->lines[impl_->lineForY(localPoint.y)];
         if (line.placeholders.empty() || localPoint.y < line.top || localPoint.y >= line.top + line.height) { return false; }
         for (const Impl::Placeholder& p : line.placeholders) {
+            if (p.inlay) { continue; }   // not a fold
             std::vector<Rect> rects;
             Impl::appendRangeRects(line, p.layoutStart, p.layoutStart + p.length, rects);
             for (const Rect& r : rects) {
@@ -717,7 +761,7 @@ namespace newui::text {
                 }
             }
             for (const LI::Placeholder& p : line.placeholders) {
-                pieces.push_back({ p.layoutStart, p.layoutStart + p.length, foldColor });
+                pieces.push_back({ p.layoutStart, p.layoutStart + p.length, !p.inlay ? foldColor : p.color.isNull() ? textColor : p.color });
             }
             std::sort(pieces.begin(), pieces.end(), [](const Piece& a, const Piece& b) { return a.from < b.from; });
 

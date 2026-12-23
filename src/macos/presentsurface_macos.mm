@@ -1,11 +1,20 @@
-// The macOS PresentSurface: Blend2D renders into a plain buffer, and present() hands the view's layer a CGImage copy of it.
-// TODO(macport): IOSurface-backed double buffering (macos-ios-port-plan.md 4.2) instead of a full copy per frame.
+// The macOS PresentSurface factory, and the plain kind: the newest frame becomes the view's layer contents (LayerPresentSurface). The IOSurfaces
+// Blend2D draws into and the dirty-rectangle bookkeeping are shared with the Metal kind: iosurfacepresentsurface.h.
+//
+// The old way (a CGImage over a copy of the buffer) is still here as detail::setLayerImage(), which popup windows use.
 #include "newui/presentsurface.h"
 
+#include "iosurfacepresentsurface.h"
 #include "macaccess.h"
+#include "newui/metalpresentsurface.h"
 
 #import <AppKit/AppKit.h>
+#import <IOSurface/IOSurface.h>
 #import <QuartzCore/QuartzCore.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
 
 namespace newui {
 
@@ -48,43 +57,28 @@ namespace newui {
 
     namespace {
 
-        class LayerPresentSurface : public PresentSurface {
+        // Hands the newest frame to the view's layer as its contents: the window server composites the IOSurface itself.
+        class LayerPresentSurface : public detail::IOSurfacePresentSurface {
         public:
-            PresentBackend backend() const override { return PresentBackend::Memory; }
+            ~LayerPresentSurface() override = default;
 
-            bool resize(int width, int height, BLFormat format) override {
-                image_.reset();
-                if (width <= 0 || height <= 0 || image_.create(width, height, format) != BL_SUCCESS) {
-                    return false;
-                }
-                // create() leaves the pixels undefined; resize() promises transparent black.
-                BLImageData data;
-                image_.make_mutable(&data);
-                std::memset(data.pixel_data, 0, size_t(data.stride) * size_t(height));
-                return true;
+        protected:
+            void show(IOSurfaceRef surface) override {
+                NSView* view = (__bridge NSView*)window();
+                [CATransaction begin];
+                [CATransaction setDisableActions:YES];  // no cross-fade between frames
+                view.layer.opaque = format() == BL_FORMAT_XRGB32;   // the X byte is not alpha
+                view.layer.contents = (__bridge id)surface;
+                [CATransaction commit];
             }
-
-            void release() override { image_.reset(); }
-            bool isValid() const override { return !image_.is_empty(); }
-            BLImage& image() override { return image_; }
-
-            // The whole buffer whatever the dirty rect: a layer's contents are replaced, not patched.
-            void present(const newui::Rect&) override {
-                if (window() == nullptr || !isValid()) {
-                    return;
-                }
-                detail::setLayerImage((__bridge NSView*)window(), image_);
-            }
-
-            void paint(NativeDeviceContextHandle, const newui::Rect&) override {}
-
-        private:
-            BLImage image_;
         };
 
     }
 
-    std::unique_ptr<PresentSurface> createPresentSurface(PresentBackend) {
+    std::unique_ptr<PresentSurface> createPresentSurface(PresentBackend backend) {
+        if (backend == PresentBackend::Metal) {
+            return std::make_unique<MetalPresentSurface>();   // falls back to the layer contents by itself
+        }
         return std::make_unique<LayerPresentSurface>();
     }
 
