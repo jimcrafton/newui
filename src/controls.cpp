@@ -4647,6 +4647,22 @@ namespace newui {
         if (styleLayers_.empty()) {
             return SyncReturn::Ignored;
         }
+        // Typing on, or backspacing on, is one longer edit - unless a layer has applied the last one already.
+        // Catching up costs a walk over the layer for each edit in the log.
+        const bool lastUnseen = !styleEdits_.empty() && std::all_of(styleLayers_.begin(), styleLayers_.end(),
+            [this](const StyleLayer& layer) { return layer.editsSeen < editLogEnd(); });
+        if (lastUnseen) {
+            StyleEdit& last = styleEdits_.back();
+            if (removed == 0 && last.removed == 0 && start == last.start + last.inserted) {
+                last.inserted += inserted;
+                return SyncReturn::Ignored;
+            }
+            if (inserted == 0 && last.inserted == 0 && start + removed == last.start) {
+                last.start = start;
+                last.removed += removed;
+                return SyncReturn::Ignored;
+            }
+        }
         styleEdits_.push_back(StyleEdit{ start, removed, inserted });
         if (styleEdits_.size() > kMaxLoggedEdits) {
             for (StyleLayer& layer : styleLayers_) {
@@ -4660,7 +4676,8 @@ namespace newui {
     void TextControl::catchUp(StyleLayer& layer) const {
         for (std::size_t i = layer.editsSeen; i < editLogEnd(); ++i) {
             const StyleEdit& edit = styleEdits_[i - styleEditsBase_];
-            adjustForEdit(layer.ranges, edit.start, edit.removed, edit.inserted);
+            adjustForEdit(layer.ranges, edit.start, edit.removed, edit.inserted);   // keeps their order
+            layer.longest += edit.inserted;
             adjustForEdit(layer.expanded.colorRuns, edit.start, edit.removed, edit.inserted);
             adjustForEdit(layer.expanded.overlays, edit.start, edit.removed, edit.inserted);
             adjustForEdit(layer.expanded.fontRuns, edit.start, edit.removed, edit.inserted);
@@ -4699,6 +4716,7 @@ namespace newui {
         styleEditsBase_ = 0;
         styleLayers_.emplace_back();
         styleLayers_[0].ranges = std::move(ranges);
+        indexRanges(styleLayers_[0]);
         restyle();
     }
 
@@ -4718,6 +4736,60 @@ namespace newui {
         }
         catchUp(styleLayers_[layer]);
         return styleLayers_[layer].ranges;
+    }
+
+    void TextControl::indexRanges(StyleLayer& layer) {
+        layer.sorted = true;
+        layer.longest = 0;
+        std::size_t previous = 0;
+        for (const text::TextStyleRange& range : layer.ranges) {
+            layer.sorted = layer.sorted && range.start >= previous;
+            previous = range.start;
+            layer.longest = std::max(layer.longest, range.length);
+        }
+    }
+
+    std::vector<text::TextStyleRange> TextControl::styleRangesAt(std::size_t layer, std::size_t offset) const {
+        std::vector<text::TextStyleRange> found;
+        if (layer >= styleLayers_.size()) {
+            return found;
+        }
+        const StyleLayer& from = styleLayers_[layer];
+        const std::size_t firstEdit = from.editsSeen - styleEditsBase_;
+        // Where offset was before the edits the layer has not seen: a stretch, as it may be in text put in
+        // since. Any range that covers offset now touched it then.
+        std::size_t low = offset;
+        std::size_t high = offset;
+        for (std::size_t i = styleEdits_.size(); i-- > firstEdit;) {
+            const StyleEdit& edit = styleEdits_[i];
+            const std::size_t end = edit.start + edit.inserted;
+            low = low < edit.start ? low : low >= end ? low - edit.inserted + edit.removed : edit.start;
+            high = high < edit.start ? high : high >= end ? high - edit.inserted + edit.removed : edit.start + edit.removed;
+        }
+        auto last = from.ranges.end();
+        if (from.sorted) {
+            last = std::upper_bound(from.ranges.begin(), from.ranges.end(), high,
+                [](std::size_t at, const text::TextStyleRange& range) { return at < range.start; });
+        }
+        std::vector<text::TextStyleRange> one;
+        for (auto at = last; at != from.ranges.begin();) {
+            --at;
+            if (from.sorted && low - std::min(low, at->start) > from.longest) {
+                break;   // it and all before it end too early
+            }
+            if (at->start > high || at->start + at->length < low) {
+                continue;
+            }
+            one.assign(1, *at);
+            for (std::size_t i = firstEdit; i < styleEdits_.size() && !one.empty(); ++i) {
+                adjustForEdit(one, styleEdits_[i].start, styleEdits_[i].removed, styleEdits_[i].inserted);
+            }
+            if (!one.empty() && one[0].start <= offset && offset < one[0].start + one[0].length) {
+                found.push_back(one[0]);
+            }
+        }
+        std::reverse(found.begin(), found.end());   // in the layer's order
+        return found;
     }
 
     void TextControl::setStyleLayer(std::size_t layer, std::vector<text::TextStyleRange> ranges) {
@@ -4749,6 +4821,7 @@ namespace newui {
             std::thread([old = std::move(target)]() mutable { StyleLayer dropped = std::move(old); }).detach();
         }
         target.ranges = std::move(ranges);
+        indexRanges(target);
         target.expanded = std::move(expanded);
         target.editsSeen = editLogEnd();
         trimEditLog();

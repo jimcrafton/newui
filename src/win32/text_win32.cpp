@@ -937,9 +937,17 @@ namespace newui::text {
                             placeholder.foldEnd = placeholder.foldEnd - oldSize + textSize;
                         }
                     }
-                    lines.erase(lines.begin() + static_cast<std::ptrdiff_t>(first), lines.begin() + static_cast<std::ptrdiff_t>(keep));
-                    lines.insert(lines.begin() + static_cast<std::ptrdiff_t>(first),
-                        std::make_move_iterator(rebuilt.begin()), std::make_move_iterator(rebuilt.end()));
+                    // Over the old ones, so the lines after them only move when the count changes: typing in
+                    // a line leaves the rest of a long text where it is.
+                    const std::size_t replaced = std::min(keep - first, rebuilt.size());
+                    const auto at = std::move(rebuilt.begin(), rebuilt.begin() + static_cast<std::ptrdiff_t>(replaced),
+                        lines.begin() + static_cast<std::ptrdiff_t>(first));
+                    if (keep - first > replaced) {
+                        lines.erase(at, lines.begin() + static_cast<std::ptrdiff_t>(keep));
+                    } else {
+                        lines.insert(at, std::make_move_iterator(rebuilt.begin() + static_cast<std::ptrdiff_t>(replaced)),
+                            std::make_move_iterator(rebuilt.end()));
+                    }
                     edited = true;
                 }
             }

@@ -276,6 +276,28 @@ TEST(PieceTree, ACrLfSplitAcrossPiecesIsStillOneBreak) {
     EXPECT_TRUE(tree.validate());
 }
 
+TEST(PieceTree, FindLineBreakLooksInItsOwnPieceAndPastIt) {
+    PieceTree tree(u"a\rb\r");
+    tree.insert(4, u"\ncc");   // "a\rb\r\ncc", the pair in two pieces
+    tree.insert(7, u"dd\nee");
+    ASSERT_EQ(tree.str(), u"a\rb\r\nccdd\nee");
+    std::size_t length = 0;
+    EXPECT_EQ(tree.findLineBreak(0, &length), 1u);
+    EXPECT_EQ(length, 1u);   // a lone '\r'
+    EXPECT_EQ(tree.findLineBreak(2, &length), 3u);
+    EXPECT_EQ(length, 2u);   // its '\n' is in the next piece
+    EXPECT_EQ(tree.findLineBreak(4, &length), 9u);   // from that '\n': it is not a break itself
+    EXPECT_EQ(length, 1u);
+    EXPECT_EQ(tree.findLineBreak(5), 9u);
+    EXPECT_EQ(tree.findLineBreak(10), PieceTree::npos);
+
+    // A line longer than several blocks.
+    std::u16string text(9000, u'x');
+    text += u"\r\nend";
+    EXPECT_EQ(PieceTree(text).findLineBreak(1, &length), 9000u);
+    EXPECT_EQ(length, 2u);
+}
+
 TEST(PieceTree, ACrLfSplitAcrossBlocksIsStillOneBreak) {
     std::u16string text(2047, u'x');   // the '\r' is the last character of a block
     text += u"\r\ny";

@@ -15,6 +15,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <iterator>
+#include <random>
 #include <typeinfo>
 #include <utility>
 #include <vector>
@@ -5123,6 +5125,83 @@ TEST(TextStyles, EditsMoveTheLayersAlongWithTheText) {
     textControl.setStyleLayer(1, {});
     EXPECT_TRUE(sameColorRuns(textControl.colorRuns(), moved));
     EXPECT_EQ(textControl.decorations()[0].start, 14u);
+}
+
+TEST(TextStyles, StyleRangesAtAnswersLikeTheMovedLayer) {
+    // Random edits, typing and backspacing runs among them; one control is only asked at offsets, the
+    // other moves its whole layer after every edit.
+    std::mt19937 rng(7);
+    for (int round = 0; round < 60; ++round) {
+        SCOPED_TRACE(round);
+        TextControl asked;
+        TextControl moved;
+        std::vector<text::TextStyleRange> ranges;
+        for (int i = 0; i < 25; ++i) {
+            ranges.push_back({ rng() % 190, 1 + rng() % (i % 6 == 0 ? 60 : 8), i % 2 ? "keyword" : "comment" });
+        }
+        if (round % 3 != 0) {   // else in no order
+            std::stable_sort(ranges.begin(), ranges.end(),
+                [](const text::TextStyleRange& a, const text::TextStyleRange& b) { return a.start < b.start; });
+        }
+        for (TextControl* control : { &asked, &moved }) {
+            control->setBounds(Rect(0, 0, 300, 40));
+            control->setText(std::u16string(260, u'x'));
+            control->setStyleSheet(layeredSheet());
+            control->setStyleLayer(0, ranges);
+        }
+        std::size_t caret = 100;
+        for (int step = 0; step < 40; ++step) {
+            const std::size_t length = asked.model().length();
+            const unsigned kind = rng() % 8;
+            if (kind == 0) {
+                caret = rng() % (length + 1);
+            }
+            for (TextControl* control : { &asked, &moved }) {
+                if (kind == 1 && caret + 5 <= length) {
+                    control->model().remove(text::TextRange(caret, 5));
+                } else if (kind == 2) {
+                    control->model().insert(caret, u"pasted");
+                } else if (kind < 5 && caret > 0) {
+                    control->model().remove(text::TextRange(caret - 1, 1));
+                } else {
+                    control->model().insert(caret, u"y");
+                }
+            }
+            if (kind == 1) {
+                // caret stays
+            } else if (kind == 2) {
+                caret += 6;
+            } else if (kind < 5 && caret > 0) {
+                --caret;
+            } else {
+                ++caret;
+            }
+            caret = std::min(caret, asked.model().length());
+            const std::vector<text::TextStyleRange>& all = moved.styleLayer(0);
+            for (std::size_t offset = 0; offset <= asked.model().length(); offset += 1 + rng() % 3) {
+                std::vector<text::TextStyleRange> expected;
+                std::copy_if(all.begin(), all.end(), std::back_inserter(expected), [&](const text::TextStyleRange& range) {
+                    return range.start <= offset && offset < range.start + range.length;
+                });
+                const std::vector<text::TextStyleRange> got = asked.styleRangesAt(0, offset);
+                ASSERT_EQ(got.size(), expected.size()) << "step " << step << " offset " << offset;
+                for (std::size_t i = 0; i < got.size(); ++i) {
+                    ASSERT_EQ(got[i].start, expected[i].start);
+                    ASSERT_EQ(got[i].length, expected[i].length);
+                    ASSERT_EQ(got[i].style, expected[i].style);
+                }
+            }
+        }
+        // And its layer, caught up at last over the joined edits, is the same.
+        const std::vector<text::TextStyleRange>& a = asked.styleLayer(0);
+        const std::vector<text::TextStyleRange>& b = moved.styleLayer(0);
+        ASSERT_EQ(a.size(), b.size());
+        for (std::size_t i = 0; i < a.size(); ++i) {
+            ASSERT_EQ(a[i].start, b[i].start);
+            ASSERT_EQ(a[i].length, b[i].length);
+        }
+    }
+    EXPECT_TRUE(TextControl().styleRangesAt(3, 0).empty());
 }
 
 TEST(TextStyles, ALayerExpandedWithAnotherSheetIsExpandedAgain) {

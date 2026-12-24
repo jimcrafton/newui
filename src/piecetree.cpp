@@ -503,6 +503,46 @@ namespace newui::text {
         if (from >= length()) {
             return npos;
         }
+        // Usually the break is a little further on in from's own piece: look there first, so walking a
+        // text line by line does not scan each piece again for every line in it.
+        const Node* node = root_.get();
+        std::size_t inside = from;   // from, relative to node's subtree, then to its piece
+        while (true) {
+            const std::size_t leftLength = statsOf(node->left).length;
+            if (inside < leftLength) {
+                node = node->left.get();
+            } else if (inside < leftLength + node->piece.length) {
+                inside -= leftLength;
+                break;
+            } else {
+                inside -= leftLength + node->piece.length;
+                node = node->right.get();
+            }
+        }
+        const char16_t* p = node->piece.data();
+        const std::size_t pieceLength = node->piece.length;
+        const std::size_t pieceStart = from - inside;
+        for (std::size_t i = inside; i < pieceLength; ++i) {
+            if (p[i] == u'\r') {
+                if (terminatorLength != nullptr) {
+                    const char16_t next = i + 1 < pieceLength ? p[i + 1] : at(pieceStart + i + 1);
+                    *terminatorLength = next == u'\n' ? 2 : 1;
+                }
+                return pieceStart + i;
+            }
+            if (p[i] == u'\n') {
+                const std::size_t offset = pieceStart + i;
+                const char16_t previous = i > 0 ? p[i - 1] : offset > 0 ? at(offset - 1) : u'\0';
+                if (previous != u'\r') {   // else the second half of a "\r\n"
+                    if (terminatorLength != nullptr) {
+                        *terminatorLength = 1;
+                    }
+                    return offset;
+                }
+            }
+        }
+
+        // Not in that piece: the tree knows which one has it.
         const std::size_t start = findBreakStart(statsBefore(from).breaks() + 1);
         if (start == npos) {
             return npos;
