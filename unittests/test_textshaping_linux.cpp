@@ -8,8 +8,10 @@
 #include "newui/text.h"
 
 #include <algorithm>
+#include <cstdint>
 #include <cstdlib>
 #include <string>
+#include <vector>
 
 using namespace newui;
 using namespace newui::text;
@@ -63,11 +65,22 @@ TEST(TextShapingLinux, ArabicLettersJoin) {
     std::vector<detail::ShapedGlyph> one, three;
     detail::shapeText(font, u"\u0628", 0, 1, true, arab, one);
     detail::shapeText(font, u"\u0628\u0628\u0628", 0, 3, true, arab, three);
-    ASSERT_EQ(one.size(), 1u);
-    ASSERT_EQ(three.size(), 3u);
-    for (const auto& glyph : three) {
-        EXPECT_NE(glyph.id, 0u);
-        EXPECT_NE(glyph.id, one[0].id);
+    ASSERT_FALSE(one.empty());
+    ASSERT_FALSE(three.empty());
+    // A letter is one glyph or several: some fonts draw the dot on its own. Joined, it isn't drawn as it is alone.
+    const auto glyphsOf = [](const std::vector<detail::ShapedGlyph>& glyphs, std::size_t letter) {
+        std::vector<std::uint32_t> ids;
+        for (const auto& glyph : glyphs) {
+            if (glyph.cluster == letter) { ids.push_back(glyph.id); }
+        }
+        return ids;
+    };
+    const std::vector<std::uint32_t> alone = glyphsOf(one, 0);
+    for (std::size_t letter = 0; letter < 3; ++letter) {
+        const std::vector<std::uint32_t> joined = glyphsOf(three, letter);
+        EXPECT_FALSE(joined.empty()) << letter;
+        EXPECT_EQ(std::count(joined.begin(), joined.end(), 0u), 0) << letter;
+        EXPECT_NE(joined, alone) << letter;
     }
     // Left to right on the page: the last letter comes first.
     EXPECT_EQ(three.front().cluster, 2u);
