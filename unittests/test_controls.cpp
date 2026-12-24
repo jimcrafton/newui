@@ -4617,7 +4617,8 @@ TEST(TextControlCharacterAt, IsTheCharacterUnderThePointNotTheNearestGap) {
         Point topLeft;
         float height = 0.0f;
         layout.hitTestPosition(text::TextPosition(offset), topLeft, height);
-        return textControl.controller().characterAt(Point(topLeft.x + dx, topLeft.y + height * dy));
+        const Rect area = textControl.controller().textArea();   // the layout's origin in the view: inset by its padding on the Mac
+        return textControl.controller().characterAt(Point(area.left() + topLeft.x + dx, area.top() + topLeft.y + height * dy));
     };
     EXPECT_EQ(at(3, 1.0f), 3u);
     EXPECT_EQ(at(4, -1.0f), 3u) << "nearer to the gap after it, still that character";

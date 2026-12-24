@@ -1,6 +1,10 @@
 // Portable TextLayoutEngine tests (no Direct2D/DirectWrite types), built on every platform.
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <cstdint>
+#include <vector>
+
 #include "newui/text.h"
 #include "newui/font.h"
 #include "newui/fontmanager.h"
@@ -78,6 +82,57 @@ TEST(TextLayoutEngine, HitTestPointFindsTheColumnUnderTheX) {
     EXPECT_EQ(e.hitTestPoint(newui::Point(x3 + 0.5f, 4.0f)).offset(), 3u);
     EXPECT_EQ(e.hitTestPoint(newui::Point(-20.0f, 4.0f)).offset(), 0u);
     EXPECT_EQ(e.hitTestPoint(newui::Point(5000.0f, 4.0f)).offset(), 6u);
+}
+
+// "abc", three Hebrew letters (drawn right to left), "def": the letters' range is between the "c" and the "d".
+TEST(TextLayoutEngine, RightToLeftTextInALeftToRightLineHasItsOwnRect) {
+    newui::Font font = testFont();
+    TextStorage storage(u"abc\u05D0\u05D1\u05D2def");
+    TextLayoutEngine e;
+    ASSERT_TRUE(e.update(storage, font, 5000.0f, 200.0f));
+    EXPECT_NEAR(xAt(e, 3), xAt(e, 6), 0.05f) << "before the first letter is its right edge, the left of the d";
+    EXPECT_GT(xAt(e, 4), xAt(e, 5));
+
+    const std::vector<newui::Rect> latin = e.hitTestRange(newui::text::TextRange(0, 3));
+    const std::vector<newui::Rect> hebrew = e.hitTestRange(newui::text::TextRange(3, 3));
+    ASSERT_FALSE(latin.empty());
+    ASSERT_FALSE(hebrew.empty());
+    float left = hebrew[0].left(), right = hebrew[0].right();
+    for (const newui::Rect& r : hebrew) {
+        left = std::min(left, r.left());
+        right = std::max(right, r.right());
+    }
+    EXPECT_NEAR(left, latin.back().right(), 0.05f);
+    EXPECT_NEAR(right, xAt(e, 6), 0.05f);
+    EXPECT_GT(right, left + 5.0f);
+}
+
+TEST(TextRenderer, DrawsAColorRunOverRightToLeftTextInItsColor) {
+    newui::Font font = testFont(20.0f);
+    TextStorage storage(u"abc\u05D0\u05D1\u05D2def");
+    TextLayoutEngine e;
+    ASSERT_TRUE(e.update(storage, font, 200.0f, 40.0f));
+    newui::text::TextColorRun red;
+    red.start = 3;
+    red.length = 3;
+    red.color = newui::Color(1.0f, 0.0f, 0.0f, 1.0f);
+    BLImage image(200, 40, BL_FORMAT_PRGB32);
+    BLContext ctx(image);
+    ctx.fill_all(BLRgba32(0xFFFFFFFFu));
+    newui::text::TextRenderer renderer;
+    renderer.render(ctx, 200, 40, e, newui::Color(0.0f, 0.0f, 0.0f, 1.0f), 0.0f, { red });
+    ctx.end();
+    BLImageData data{};
+    ASSERT_EQ(image.get_data(&data), BL_SUCCESS);
+    int redPixels = 0;
+    for (int y = 0; y < 40; ++y) {
+        const std::uint32_t* row = reinterpret_cast<const std::uint32_t*>(static_cast<const std::uint8_t*>(data.pixel_data) + y * data.stride);
+        for (int x = 0; x < 200; ++x) {
+            const int r = (row[x] >> 16) & 0xFF, g = (row[x] >> 8) & 0xFF, b = row[x] & 0xFF;
+            if (r > 180 && g < 100 && b < 100) { ++redPixels; }
+        }
+    }
+    EXPECT_GT(redPixels, 10);
 }
 
 TEST(TextRenderer, DrawsSomePixelsIntoTheContext) {

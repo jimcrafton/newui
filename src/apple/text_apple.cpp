@@ -3,7 +3,6 @@
 // CTTypesetter per text line, wrapped into CTLine rows; hit-testing through the CTLines; drawing into a CGBitmapContext
 // that is then blitted into the Blend2D context. The shared model classes (Caret, TextSelection, TextStorage,
 // TextModel, drawTextDecoration) are in src/text.cpp.
-// TODO(macport): RTL-aware range rects.
 #include "newui/text.h"
 #include "../text_platform.h"
 #include "newui/font.h"
@@ -110,11 +109,18 @@ namespace newui::text {
             Color color;          // an inlay's text color
             Color background;     // an inlay's background
         };
+        // The columns [from, to) of a row that run in one direction, and where they are drawn.
+        struct VisualRun {
+            std::size_t from = 0, to = 0;
+            float left = 0.0f, right = 0.0f;
+            bool rightToLeft = false;
+        };
         // One wrapped row: layout columns [start, start + length).
         struct Row {
             std::size_t start = 0;
             std::size_t length = 0;
             Cf<CTLineRef> line;
+            std::vector<VisualRun> runs;   // left to right on screen; empty when the row has no right-to-left text
             float top = 0.0f;       // within the text line
             float height = 0.0f;
             float ascent = 0.0f;
@@ -216,19 +222,83 @@ namespace newui::text {
         static std::size_t rowEnd(const Line& line, std::size_t r) {
             return r + 1 < line.rows.size() ? line.rows[r + 1].start : line.text.size();
         }
-        static float xOf(const Row& row, std::size_t col) {
+        // The row's runs in visual order, or none when all of it is left-to-right.
+        static std::vector<VisualRun> visualRuns(CTLineRef line) {
+            std::vector<VisualRun> runs;
+            bool anyRightToLeft = false;
+            float x = 0.0f;
+            const CFArrayRef glyphRuns = CTLineGetGlyphRuns(line);
+            const CFIndex count = glyphRuns ? CFArrayGetCount(glyphRuns) : 0;
+            for (CFIndex i = 0; i < count; ++i) {
+                const CTRunRef glyphRun = static_cast<CTRunRef>(CFArrayGetValueAtIndex(glyphRuns, i));
+                const CFRange range = CTRunGetStringRange(glyphRun);
+                VisualRun run;
+                run.from = static_cast<std::size_t>(range.location);
+                run.to = static_cast<std::size_t>(range.location + range.length);
+                run.left = x;
+                x += static_cast<float>(CTRunGetTypographicBounds(glyphRun, CFRangeMake(0, 0), nullptr, nullptr, nullptr));
+                run.right = x;
+                run.rightToLeft = (CTRunGetStatus(glyphRun) & kCTRunStatusRightToLeft) != 0;
+                anyRightToLeft = anyRightToLeft || run.rightToLeft;
+                runs.push_back(run);
+            }
+            if (!anyRightToLeft) { runs.clear(); }
+            return runs;
+        }
+        static float lineOffset(const Row& row, std::size_t col) {
             return row.line ? static_cast<float>(CTLineGetOffsetForStringIndex(row.line.get(), static_cast<CFIndex>(col), nullptr)) : 0.0f;
         }
-        // One rect per row the layout range [from, to) covers.
+        // Where column col of run (or its end) is: Core Text's own offset is ambiguous only at the run's two ends.
+        static float xInRun(const Row& row, const VisualRun& run, std::size_t col) {
+            if (col <= run.from) { return run.rightToLeft ? run.right : run.left; }
+            if (col >= run.to) { return run.rightToLeft ? run.left : run.right; }
+            return lineOffset(row, col);
+        }
+        // The edge a caret before column col stands at: its left, or in right-to-left text its right (as on Windows and
+        // Linux; Core Text would put it after the previous character where the direction changes). After the last column:
+        // the far edge of that one.
+        static float xOf(const Row& row, std::size_t col) {
+            for (const VisualRun& run : row.runs) {
+                if (col >= run.from && col < run.to) { return xInRun(row, run, col); }
+            }
+            for (const VisualRun& run : row.runs) {
+                if (col == run.to) { return xInRun(row, run, col); }
+            }
+            return lineOffset(row, col);
+        }
+        // Where the row's columns [from, to) are drawn: one span, or more where the row runs in both directions.
+        struct Span { float left = 0.0f, right = 0.0f; };
+        static std::vector<Span> spansOf(const Row& row, std::size_t from, std::size_t to) {
+            std::vector<Span> spans;
+            const auto add = [&spans](float x0, float x1) {
+                if (x1 < x0) { std::swap(x0, x1); }
+                if (x1 <= x0) { return; }
+                if (!spans.empty() && std::fabs(x0 - spans.back().right) < 0.01f) {
+                    spans.back().right = x1;
+                } else {
+                    spans.push_back({ x0, x1 });
+                }
+            };
+            if (row.runs.empty()) {
+                add(lineOffset(row, from), lineOffset(row, to));
+                return spans;
+            }
+            for (const VisualRun& run : row.runs) {
+                const std::size_t a = std::max(from, run.from), b = std::min(to, run.to);
+                if (b > a) { add(xInRun(row, run, a), xInRun(row, run, b)); }
+            }
+            return spans;
+        }
+        // The rects the layout range [from, to) covers: one per row, or more where the row runs in both directions.
         static void appendRangeRects(const Line& line, std::size_t from, std::size_t to, std::vector<Rect>& out) {
             for (std::size_t r = 0; r < line.rows.size(); ++r) {
                 const Row& row = line.rows[r];
                 const std::size_t a = std::max(from, row.start);
                 const std::size_t b = std::min(to, rowEnd(line, r));
                 if (b <= a) { continue; }
-                float x0 = xOf(row, a), x1 = xOf(row, b);
-                if (x1 < x0) { std::swap(x0, x1); }
-                if (x1 > x0) { out.emplace_back(x0, line.top + row.top, x1 - x0, row.height); }
+                for (const Span& span : spansOf(row, a, b)) {
+                    out.emplace_back(span.left, line.top + row.top, span.right - span.left, row.height);
+                }
             }
         }
     };
@@ -364,6 +434,7 @@ namespace newui::text {
                 if (row.line) {
                     width = CTLineGetTypographicBounds(row.line.get(), &ascent, &descent, &leading);
                     width -= CTLineGetTrailingWhitespaceWidth(row.line.get());
+                    row.runs = Impl::visualRuns(row.line.get());
                 }
                 // Whole pixels, so baselines and row edges land on pixel boundaries (crisp lines, decorations).
                 row.ascent = std::ceil(std::max(static_cast<float>(ascent), baseAscent));
@@ -651,9 +722,13 @@ namespace newui::text {
         if (lines.empty()) { return marks; }
         auto mark = [&marks](const Impl::Line& line, std::size_t col, std::size_t endCol, WhitespaceKind kind, bool zeroWidth) {
             const Impl::Row& row = line.rows[Impl::rowForCol(line, col)];
-            const float x0 = Impl::xOf(row, col);
-            const float x1 = zeroWidth ? x0 : Impl::xOf(row, endCol);
-            marks.push_back({ kind, Rect(std::min(x0, x1), line.top + row.top, std::fabs(x1 - x0), row.height) });
+            const float x = Impl::xOf(row, col);
+            Impl::Span span{ x, x };
+            if (!zeroWidth) {
+                const std::vector<Impl::Span> spans = Impl::spansOf(row, col, endCol);
+                if (!spans.empty()) { span = spans.front(); }
+            }
+            marks.push_back({ kind, Rect(span.left, line.top + row.top, span.right - span.left, row.height) });
         };
         for (std::size_t i = impl_->lineForY(top); i < lines.size() && lines[i].top < bottom; ++i) {
             const Impl::Line& line = lines[i];
@@ -777,28 +852,38 @@ namespace newui::text {
                     const std::size_t col = std::max(pieces[i].from, rowStart);
                     const std::size_t next = std::min(pieces[i].to, rowEndCol);
                     if (next <= col) { continue; }
-                    float x0 = LI::xOf(row, col), x1 = LI::xOf(row, next);
-                    if (x1 < x0) { std::swap(x0, x1); }
-                    // Leave the outer edges open so glyph overhang is not cut.
-                    const bool first = i == 0 || pieces[i - 1].to <= rowStart;
-                    const bool last = i + 1 == pieces.size() || pieces[i + 1].from >= rowEndCol;
-                    const float clipL = first ? -1.0e4f : x0;
-                    const float clipR = last ? 1.0e6f : x1;
+                    // Leave the row's outer edges open so glyph overhang is not cut.
+                    std::vector<CGRect> clips;
+                    const auto addClip = [&](float left, float right) {
+                        clips.push_back(CGRectMake(left, baseline - row.ascent - 1.0f, right - left, row.height + 2.0f));
+                    };
+                    if (row.runs.empty()) {
+                        const bool first = i == 0 || pieces[i - 1].to <= rowStart;
+                        const bool last = i + 1 == pieces.size() || pieces[i + 1].from >= rowEndCol;
+                        addClip(first ? -1.0e4f : LI::xOf(row, col), last ? 1.0e6f : LI::xOf(row, next));
+                    } else {
+                        for (const LI::Span& span : LI::spansOf(row, col, next)) {
+                            addClip(span.left <= row.runs.front().left + 0.01f ? -1.0e4f : span.left,
+                                span.right >= row.runs.back().right - 0.01f ? 1.0e6f : span.right);
+                        }
+                    }
+                    if (clips.empty()) { continue; }
                     CGContextSaveGState(cg.get());
-                    CGContextClipToRect(cg.get(), CGRectMake(clipL, baseline - row.ascent - 1.0f, clipR - clipL, row.height + 2.0f));
+                    CGContextClipToRects(cg.get(), clips.data(), clips.size());
                     setColor(pieces[i].color);
                     CGContextSetTextPosition(cg.get(), 0, baseline);
                     CTLineDraw(row.line.get(), cg.get());
                     for (const auto& d : line.decorations) {
                         const std::size_t a = std::max(d.from, col), b = std::min(d.to, next);
                         if (b <= a) { continue; }
-                        float dx0 = LI::xOf(row, a), dx1 = LI::xOf(row, b);
-                        if (dx1 < dx0) { std::swap(dx0, dx1); }
-                        if (d.underline) {
-                            CGContextFillRect(cg.get(), CGRectMake(dx0, baseline - d.underlinePos - d.thickness * 0.5f, dx1 - dx0, d.thickness));
-                        }
-                        if (d.strike) {
-                            CGContextFillRect(cg.get(), CGRectMake(dx0, baseline - d.strikePos - d.thickness * 0.5f, dx1 - dx0, d.thickness));
+                        for (const LI::Span& span : LI::spansOf(row, a, b)) {
+                            const float length = span.right - span.left;
+                            if (d.underline) {
+                                CGContextFillRect(cg.get(), CGRectMake(span.left, baseline - d.underlinePos - d.thickness * 0.5f, length, d.thickness));
+                            }
+                            if (d.strike) {
+                                CGContextFillRect(cg.get(), CGRectMake(span.left, baseline - d.strikePos - d.thickness * 0.5f, length, d.thickness));
+                            }
                         }
                     }
                     CGContextRestoreGState(cg.get());
