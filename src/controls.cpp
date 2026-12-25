@@ -3449,7 +3449,7 @@ namespace newui {
         control_.style().markDirty();
     }
 
-    void TextController::moveCaretVertically(bool up, bool extendSelection) {
+    void TextController::moveCaretVertically(bool up, bool extendSelection, std::size_t rows) {
         Point currentTopLeft;
         float currentHeight = 0.0f;
         layoutEngine_.hitTestPosition(caret_.position(), currentTopLeft, currentHeight);
@@ -3460,11 +3460,10 @@ namespace newui {
         }
 
         float targetX = hasPreferredColumnX_ ? preferredColumnX_ : currentTopLeft.x;
-        // A point safely inside the line above/below - half a line above
-        // currentTopLeft.y for up (currentTopLeft.y is already the *top*
-        // of the current line), one and a half lines below for down
-        // (skips past the rest of the current line into the next one).
-        float targetY = up ? (currentTopLeft.y - currentHeight * 0.5f) : (currentTopLeft.y + currentHeight * 1.5f);
+        // The middle of the line that many rows above/below (currentTopLeft.y
+        // is the *top* of the current line).
+        const float distance = currentHeight * static_cast<float>(rows);
+        float targetY = currentTopLeft.y + currentHeight * 0.5f + (up ? -distance : distance);
 
         text::TextPosition hitPos = layoutEngine_.hitTestPoint(Point(targetX, targetY));
         if (!hitPos.isValid()) {
@@ -3479,6 +3478,28 @@ namespace newui {
             hasPreferredColumnX_ = true;
         }
         moveCaret(hitPos.offset(), extendSelection, false);
+    }
+
+    void TextController::movePage(bool up, bool extendSelection) {
+        ensureLayoutUpToDate();
+        const Rect caret = caretDocumentRect();
+        const float viewHeight = textArea().height();
+        if (caret.height() <= 0.0f || viewHeight <= 0.0f) {
+            return;
+        }
+        const std::size_t visibleRows = static_cast<std::size_t>(viewHeight / caret.height());
+        const std::size_t rows = visibleRows > 2 ? visibleRows - 1 : 1;
+        if (caret.top() >= scrollOffsetY_ && caret.bottom() <= scrollOffsetY_ + viewHeight) {
+            const float distance = caret.height() * static_cast<float>(rows);
+            control_.onRequestScrollIntoView(control_,
+                Rect(scrollOffsetX_, scrollOffsetY_ + (up ? -distance : distance), 1.0f, control_.bounds().height()));
+        }
+        // else: painting brings the caret into view
+        if (extraCursors_.empty()) {
+            moveCaretVertically(up, extendSelection, rows);
+        } else {
+            moveCursors([this, up, rows](std::size_t offset) { return verticalTarget(offset, up, rows); }, extendSelection);
+        }
     }
 
     // ---- multi-cursor editing ----
@@ -3662,14 +3683,15 @@ namespace newui {
         applyCursors(std::move(all), 0);
     }
 
-    std::size_t TextController::verticalTarget(std::size_t offset, bool up) const {
+    std::size_t TextController::verticalTarget(std::size_t offset, bool up, std::size_t rows) const {
         Point topLeft;
         float height = 0.0f;
         layoutEngine_.hitTestPosition(text::TextPosition(offset), topLeft, height);
         if (height <= 0.0f) {
             return offset;
         }
-        const float y = up ? topLeft.y - height * 0.5f : topLeft.y + height * 1.5f;
+        const float distance = height * static_cast<float>(rows);
+        const float y = topLeft.y + height * 0.5f + (up ? -distance : distance);
         const text::TextPosition hit = layoutEngine_.hitTestPoint(Point(topLeft.x, y));
         return hit.isValid() ? hit.offset() : offset;
     }
@@ -4306,6 +4328,15 @@ namespace newui {
             }
             case vkDownArrow: {
                 moveCaretVertically(false, extend);
+                return SyncReturn::Handled;
+            }
+            case vkPgUp:
+            case vkPgDown: {
+                // (With more cursors too: handleKeyDownAtCursors() leaves these keys to this.)
+                if (!multiline_ || (keyMask & (kmCtrl | kmAlt | kmMacControl)) != 0) {
+                    return SyncReturn::Ignored;
+                }
+                movePage(VKeyCode == vkPgUp, extend);
                 return SyncReturn::Handled;
             }
             case vkHome: {

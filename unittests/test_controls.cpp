@@ -7,6 +7,7 @@
 #include "newui/subview.h"
 #include "newui/segmentedcontrol.h"
 #include "newui/popupframe.h"
+#include "newui/utils.h"
 #include "testowner.h"
 #include "watched.h"
 
@@ -2179,6 +2180,127 @@ TEST(TextControl, HasNoScrollBarOfItsOwnEvenWhenStandaloneContentOverflows) {
 
     textControl->destroy();
     delete textControl;
+}
+
+namespace {
+
+    // A TextControl of 200 lines ("line 0" on) in a ScrollView about 10 and a half lines high.
+    struct PagedText {
+        TestOwner owner;
+        ScrollView* scroll = owner.make<ScrollView>();
+        TextControl* text = new TextControl();
+        BLImage image{ 300, 400, BL_FORMAT_PRGB32 };
+        float row = 0.0f;
+        std::size_t rows = 0;   // a page
+
+        PagedText() {
+            std::u16string lines;
+            for (int i = 0; i < 200; ++i) {
+                lines += (i > 0 ? u"\nline " : u"line ") + utf8ToUtf16(std::to_string(i));
+            }
+            text->setText(lines);
+            scroll->addChild(text);
+            scroll->setBounds(Rect(0, 0, 300, 400));
+            place(0, 0);
+            row = text->controller().caretDocumentRect().height();
+            scroll->setBounds(Rect(0, 0, 300, row * 10.5f));
+            paint();
+            // One row less than are wholly visible (a platform's frame takes some of the height).
+            rows = static_cast<std::size_t>(text->controller().textArea().height() / row) - 1;
+        }
+        void paint() {
+            BLContext ctx(image);
+            text->paint(ctx);
+        }
+        std::size_t at(std::size_t line, std::size_t column) const { return text->model().storage().lineStart(line) + column; }
+        void place(std::size_t line, std::size_t column) {
+            text->caret().setPosition(text::TextPosition(at(line, column)));
+            paint();
+        }
+        void page(bool up, bool extend = false) {
+            text->controller().movePage(up, extend);
+            paint();
+        }
+        std::size_t line() const { return text->model().storage().lineOfOffset(text->caret().position().offset()); }
+        std::size_t column() const { return text->caret().position().offset() - at(line(), 0); }
+        float rowOnScreen() const { return (text->controller().caretDocumentRect().top() - scroll->vBar()->value()) / row; }
+    };
+
+}
+
+TEST(TextControlPaging, ThePageAndTheCaretGoTogether) {
+    PagedText paged;
+    paged.place(3, 4);
+    paged.page(false);
+    EXPECT_GE(paged.rows, 7u);
+    EXPECT_EQ(paged.line(), 3 + paged.rows);
+    EXPECT_EQ(paged.column(), 4u);
+    EXPECT_NEAR(paged.scroll->vBar()->value(), paged.rows * paged.row, 0.5f);
+    EXPECT_NEAR(paged.rowOnScreen(), 3.0f, 0.1f);
+    paged.page(false);
+    EXPECT_EQ(paged.line(), 3 + 2 * paged.rows);
+    EXPECT_NEAR(paged.rowOnScreen(), 3.0f, 0.1f);
+    paged.page(true);
+    paged.page(true);
+    EXPECT_EQ(paged.line(), 3u);
+    EXPECT_EQ(paged.column(), 4u);
+    EXPECT_NEAR(paged.scroll->vBar()->value(), 0.0f, 0.5f);
+}
+
+TEST(TextControlPaging, StopsAtTheFirstAndTheLastLine) {
+    PagedText paged;
+    paged.place(4, 2);
+    paged.page(true);
+    EXPECT_EQ(paged.line(), 0u);
+    EXPECT_EQ(paged.column(), 2u);
+    paged.place(195, 2);
+    paged.page(false);
+    EXPECT_EQ(paged.line(), 199u);
+    EXPECT_EQ(paged.column(), 2u);
+    paged.page(false);
+    EXPECT_EQ(paged.line(), 199u);
+}
+
+TEST(TextControlPaging, KeepsItsColumnAcrossAShorterLine) {
+    PagedText paged;
+    paged.place(9, 6);
+    paged.text->model().insert(paged.at(9, 6), u" and more");
+    paged.text->model().insert(paged.at(9 + 2 * paged.rows, 7), u" and more");
+    paged.place(9, 15);
+    paged.page(false);
+    EXPECT_EQ(paged.column(), 7u) << "the end of the shorter line";
+    paged.page(false);
+    EXPECT_EQ(paged.line(), 9 + 2 * paged.rows);
+    EXPECT_GT(paged.column(), 12u);
+}
+
+TEST(TextControlPaging, ShiftSelectsAndEveryCursorMoves) {
+    PagedText paged;
+    paged.place(3, 4);
+    paged.page(false, true);
+    ASSERT_FALSE(paged.text->selection().isEmpty());
+    EXPECT_EQ(paged.text->selection().ranges()[0].start(), paged.at(3, 4));
+    EXPECT_EQ(paged.text->selection().ranges()[0].end(), paged.at(3 + paged.rows, 4));
+
+    const std::size_t first = paged.at(2, 1);
+    const std::size_t second = paged.at(5, 3);
+    paged.text->controller().setCursors({ text::TextCursor{ first, first }, text::TextCursor{ second, second } });
+    paged.paint();
+    paged.page(false);
+    const std::vector<text::TextCursor> cursors = paged.text->controller().cursors();
+    ASSERT_EQ(cursors.size(), 2u);
+    EXPECT_EQ(cursors[0].caret, paged.at(2 + paged.rows, 1));
+    EXPECT_EQ(cursors[1].caret, paged.at(5 + paged.rows, 3));
+}
+
+TEST(TextControlPaging, ACaretScrolledOutOfSightComesBackIntoView) {
+    PagedText paged;
+    paged.place(3, 0);
+    paged.scroll->vBar()->setValue(100 * paged.row);
+    paged.page(false);
+    EXPECT_EQ(paged.line(), 3 + paged.rows);
+    EXPECT_GE(paged.rowOnScreen(), 0.0f);
+    EXPECT_LT(paged.rowOnScreen(), 10.0f);
 }
 
 TEST(TextControl, ReportsRealContentHeightEvenBeforeAnyPaintCall) {

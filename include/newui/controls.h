@@ -1801,6 +1801,10 @@ namespace newui {
         // at the click point (not in a read-only field), as other programs there do.
         bool pastePrimaryAt(const Point& pt);
 
+        // Page Up / Page Down: every caret goes a view's height, less one row, up or down in its column (to the first or last
+        // line at most), and the view goes along, so a caret in it stays where it is on screen.
+        void movePage(bool up, bool extendSelection);
+
     protected:
         Control& control() const { return control_; }
 
@@ -1855,7 +1859,7 @@ namespace newui {
         // walking TextStorage character-by-character, so it lands at the
         // right horizontal column even across lines of different length
         // - see its own definition (controls.cpp).
-        void moveCaretVertically(bool up, bool extendSelection);
+        void moveCaretVertically(bool up, bool extendSelection, std::size_t rows = 1);
 
         // selection_.clear() alone doesn't reset selectionAnchor_ - every
         // caller wanting a genuinely fresh, non-mid-gesture selection
@@ -1913,7 +1917,7 @@ namespace newui {
         // Moves every cursor's caret to target(caret) - extending its selection with extend.
         void moveCursors(const std::function<std::size_t(std::size_t)>& target, bool extend);
         // The offset a line up / down from offset at the same x (offset itself at the first / last line).
-        std::size_t verticalTarget(std::size_t offset, bool up) const;
+        std::size_t verticalTarget(std::size_t offset, bool up, std::size_t rows = 1) const;
         // Handles a key at all cursors while there are extra ones; Ignored for keys it leaves alone.
         SyncReturn handleKeyDownAtCursors(std::uint32_t keyMask, std::uint32_t VKeyCode);
 
