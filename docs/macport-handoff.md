@@ -60,6 +60,13 @@ Last verification:
 
 The "Windows build pending" notes in the dated sections below are history.
 
+Examples (2026-12-24, Windows build pending): all but five build on the Mac. Windowed ones are `.app` bundles, command
+line ones (`animation1`, `delegates1`, `fonts1`, `idletasks1`, `properties1`, `reflection1`, `reflection2`) plain
+executables. The newly ported ones were run briefly (console ones to completion, windowed ones for 3 s), not looked at
+or clicked. `overlay1` exits at start: `Resources/overl1ay1.newui`, which it loads, is not in the repository.
+Not ported, as they are about Windows technology: `directwrite1`, `custom_text_rndr`, `swapchain1`, `swapchain2`,
+`crossthread1`.
+
 ## Next actions, in order
 
 1. **Merge `macport` into `port-merge`** (the user's to do). `origin/port-merge` lacks the two "reflection issues" commits,

@@ -4,6 +4,7 @@
 //   presentbackend1.exe            -> defaultPresentBackend(): NEWUI_PRESENT env var, else GDI
 //   presentbackend1.exe gdi|dxgi   -> that backend (dxgi still falls back to GDI on a machine that can't do it)
 //   set NEWUI_PRESENT=dxgi         -> same, without touching the command line
+// On macOS the choices are "metal" (a CAMetalLayer) and "memory" (the layer's contents, the default).
 //
 // The label reports what was actually chosen once the window exists - "DXGI" only if a swap chain really
 // came up (also printed to stdout). A few controls are here so hover/press produce small partial repaints, i.e. the dirty-box
@@ -39,7 +40,7 @@ int main(int argc, char** argv) {
             newui::setDefaultPresentBackend(requested);
         }
         else {
-            printf("usage: presentbackend1 [gdi|dxgi]   (unrecognized: '%s')\n", argv[1]);
+            printf("usage: presentbackend1 [gdi|dxgi|memory|metal]   (unrecognized: '%s')\n", argv[1]);
         }
     }
 
@@ -84,7 +85,9 @@ int main(int argc, char** argv) {
             return;
         }
         *lastReported = now;
-        const char* name = now == newui::PresentBackend::Dxgi ? "DXGI" : "GDI";
+        const char* name = now == newui::PresentBackend::Dxgi ? "DXGI"
+            : now == newui::PresentBackend::Metal ? "Metal"
+            : now == newui::PresentBackend::Memory ? "layer contents" : "GDI";
         printf("presentbackend1: presenting via %s, repaint mode %s%s\n", name,
             root.repaintMode() == newui::RepaintMode::Dirty ? "dirty" : "full",
             newui::defaultVerifyRepaint() ? " (verifying)" : "");

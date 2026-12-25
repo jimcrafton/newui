@@ -449,7 +449,15 @@ endif() # WIN32
 # The examples that run on macOS so far (the rest join as their Windows-only code is removed).
 if(APPLE AND NOT CMAKE_SYSTEM_NAME STREQUAL "iOS")
     # Built as real .app bundles: Info.plist, and resources (if any) in Contents/Resources.
-    foreach(example example1 layout1 animation1 themes1 mvc1 popuptool1 dialogs1 controls1 dragdrop1 command1)
+    # Command line programs: plain executables, run from a terminal.
+    foreach(example animation1 delegates1 fonts1 idletasks1 properties1 reflection1 reflection2)
+        add_executable(${example} examples/${example}.cpp)
+        target_link_libraries(${example} PRIVATE newui)
+    endforeach()
+    # The ones with a window. (directwrite1, custom_text_rndr, swapchain1/2 and crossthread1 are about Windows technology.)
+    foreach(example example1 layout1 themes1 mvc1 popuptool1 dialogs1 controls1 dragdrop1 command1
+            binding1 clipboard1 imagefill1 loadcoloreditor1 loaddialog1 overlay1 presentbackend1 settings1
+            shapes1 shapes2 svgimage1 uiinputmanager1)
         add_executable(${example} MACOSX_BUNDLE examples/${example}.cpp)
         target_link_libraries(${example} PRIVATE newui)
         set_target_properties(${example} PROPERTIES
@@ -459,8 +467,19 @@ if(APPLE AND NOT CMAKE_SYSTEM_NAME STREQUAL "iOS")
             MACOSX_BUNDLE_SHORT_VERSION_STRING 1.0
             XCODE_ATTRIBUTE_PRODUCT_BUNDLE_IDENTIFIER org.newui.examples.${example})
     endforeach()
-    target_sources(popuptool1 PRIVATE examples/popup-card.svg)
-    set_source_files_properties(examples/popup-card.svg PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
+    # Source-tree assets an example loads through Bundle: into its Contents/Resources (see examples/CMakeLists.txt).
+    function(newui_example_resources target)
+        foreach(file ${ARGN})
+            target_sources(${target} PRIVATE examples/${file})
+            set_source_files_properties(examples/${file} PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
+        endforeach()
+    endfunction()
+    newui_example_resources(popuptool1 popup-card.svg)
+    newui_example_resources(imagefill1 st-enterprise-nc1701-a.png robot1.png robot2.png)
+    newui_example_resources(svgimage1 peacockspider.svg)
+    newui_example_resources(loaddialog1 confirmdialog.newui)
+    newui_example_resources(loadcoloreditor1 coloreditordialog.newui)
+    newui_example_resources(binding1 binding1.newui)
 
     # The demos that run on macOS so far.
     add_subdirectory(demos/manyrows)
