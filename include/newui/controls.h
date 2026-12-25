@@ -2291,6 +2291,10 @@ namespace newui {
                            text::ExpandedStyleLayer expanded, const TextStyleSheet* expandedWith);
         //@reflect ignore=true
         const std::vector<text::TextStyleRange>& styleLayer(std::size_t layer) const;
+        // The layer's ranges that cover offset, as edits have moved them. Cheap to ask on every key:
+        // unlike styleLayer(), it does not move the whole layer first.
+        //@reflect ignore=true
+        std::vector<text::TextStyleRange> styleRangesAt(std::size_t layer, std::size_t offset) const;
         std::size_t styleLayerCount() const { return styleLayers_.size(); }
         void restyle();
 
@@ -2427,6 +2431,9 @@ namespace newui {
             std::vector<text::TextStyleRange> ranges;
             text::ExpandedStyleLayer expanded;
             std::size_t editsSeen = 0;   // absolute index into the edit log
+            // For styleRangesAt(): whether ranges are in order of start, and no range is longer than this.
+            bool sorted = false;
+            std::size_t longest = 0;
         };
         // Which of the controller's run lists a layer feeds.
         static constexpr unsigned kColorKind = 1;
@@ -2439,6 +2446,7 @@ namespace newui {
         static unsigned kindsOf(const text::ExpandedStyleLayer& expanded);
         std::size_t editLogEnd() const { return styleEditsBase_ + styleEdits_.size(); }
         void catchUp(StyleLayer& layer) const;
+        static void indexRanges(StyleLayer& layer);   // sets sorted and longest
         void trimEditLog();
         void replaceLayer(std::size_t layer, std::vector<text::TextStyleRange> ranges, text::ExpandedStyleLayer expanded);
         // Rebuilds the controller's run lists named by `kinds` from every layer.
