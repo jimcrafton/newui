@@ -10,6 +10,7 @@
 
 #include "newui/newui.h"
 #include "newui/win32/winheaders.h"
+#include "newui/runloop.h"
 #include "newui/application.h"
 #include "newui/bundle.h"
 #include "newui/controls.h"
@@ -82,7 +83,7 @@ int main() {
 
     auto closeDialog = [&frame](const char* which) {
         printf("%s pressed.\n", which);
-        frame.requestClose();
+        newui::RunLoop::current().quit();   // the only window: ending the loop closes the app
         return newui::SyncReturn::Handled;
     };
     closeBtn->onClick.add(std::function<newui::SyncReturn(newui::Control&)>(

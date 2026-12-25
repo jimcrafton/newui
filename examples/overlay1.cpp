@@ -211,7 +211,7 @@ newui::SyncReturn SyncHelpSlide(newui::AnimationManager&, std::uint64_t) {
 }
 
 newui::SyncReturn FrameClosed(newui::Frame& frame) {
-    printf("Frame (%p, hwnd: %p) closed, exiting application.\n", &frame, static_cast<void*>(frame.frameHandle()));
+    printf("Frame (%p, window: %p) closed, exiting application.\n", &frame, frame.frameHandle());
 
     // Real end-to-end proof of this session's Animation-persistence work
     // (HANDOFF.md) - a throwaway Animation targeting the real, reflected

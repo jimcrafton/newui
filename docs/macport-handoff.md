@@ -1,6 +1,6 @@
 # macOS / iOS port: handoff
 
-Snapshot: 2026-11-22. Branch `macport`, last commit `271a0f4 phase 2.4 mac port`.
+Snapshot: 2026-12-24. Branch `macport`, last commit `7d3cc6d reflection issues`.
 Read this first when resuming. The detailed plans are:
 
 * [macos-ios-port-plan.md](macos-ios-port-plan.md): overall design, subsystem-by-subsystem, phased roadmap
@@ -10,10 +10,12 @@ Read this first when resuming. The detailed plans are:
 
 * **Claude never commits and never pushes** (`CLAUDE.md`, still untracked: the user hasn't added it).
   Changes are left in the working tree for the user.
-* **No Windows machine is available to Claude.** Anything touching MSVC-only code has to be built and tested on
-  Windows by the user after each step. Say what was and wasn't verified.
-* Scratch work goes in the session scratchpad, not in the repo (the spike build tree, venv and stub headers
-  there are disposable).
+* **No Windows machine is available to Claude.** Anything touching shared or Windows code has to be built and tested on
+  Windows by the user. Say what was and wasn't verified.
+* **Build in `out/macos`** (not a scratch or second build folder), even if it was last configured on another branch.
+* **Run tests as the gtest binary** (`out/macos/unittests/Debug/newui_tests`), not through `ctest`.
+* Every build bumps the tracked `VERSION.state`: restore it afterwards.
+* Other scratch work goes in the session scratchpad, not in the repo.
 
 ## Decisions made
 
@@ -35,10 +37,73 @@ Read this first when resuming. The detailed plans are:
 | CMake | 4.4.5 at `/Applications/CMake.app` (not part of Xcode); **not yet on `PATH`**: call `/Applications/CMake.app/Contents/bin/cmake` or install the command-line links |
 | Python | 3.13.1 from python.org (`/usr/local/bin/python3.13`), matches the Windows machine. Apple's 3.9.6 untouched |
 | Homebrew | not installed |
-| reflectgen venv | **not created in the repo** (the spike used a scratch venv, since deleted with the wrapper). Create: `python3.13 -m venv tools/reflectgen/.venv` then `.venv/bin/pip install -r tools/reflectgen/requirements.txt` (`clang==21.1.7`) |
+| reflectgen venv | `tools/reflectgen/.venv`; `cmake/ReflectGen.cmake` creates and fills it on first configure |
 | libclang | `LIBCLANG_PATH=/Applications/Xcode-26.6.0.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/lib/libclang.dylib` |
 
-## What the spike established (2026-11-20/21)
+## Where things stand (2026-12-24)
+
+Phases refer to the roadmap in [macos-ios-port-plan.md](macos-ios-port-plan.md).
+
+| Phase | State on macOS |
+|---|---|
+| 0. Split | Done. |
+| 1. Core | Done, except that Retina (scale 2) is unverified. Live resize confirmed smooth by the user. |
+| 2. Text | Done: Core Text, `NSTextInputClient`, Mac key conventions. No real input method or emoji picker tried by hand. |
+| 3. Platform services | Done: IOSurface present, cursors, menus, dialogs, popups, clipboard, drag and drop, bundles, FileWatcher, Light/Dark, hardened runtime, GUI automation. `manyrows` and `sketch` run. |
+| 4-5. iOS | Not started. `newui` has inert stubs only; iOS has never been configured or built. |
+| 6. Optional | Metal present backend done (opt in with `NEWUI_PRESENT=metal`). |
+
+Last verification:
+
+* Mac: `newui_tests` 899 pass, 5 skipped (2026-12-24). `manyrows_tests` 131 and `sketch_tests` 253 pass (2026-12-19).
+* Windows: build OK and `newui_tests` pass (user, 2026-12-24). `sketch`, `sketch_tests` and `manyrows_tests` were not mentioned.
+
+The "Windows build pending" notes in the dated sections below are history.
+
+Examples (2026-12-24, Windows build pending): all but five build on the Mac. Windowed ones are `.app` bundles, command
+line ones (`animation1`, `delegates1`, `fonts1`, `idletasks1`, `properties1`, `reflection1`, `reflection2`) plain
+executables. The newly ported ones were run briefly (console ones to completion, windowed ones for 3 s), not looked at
+or clicked. `overlay1` exits at start: `Resources/overl1ay1.newui`, which it loads, is not in the repository.
+Not ported, as they are about Windows technology: `directwrite1`, `custom_text_rndr`, `swapchain1`, `swapchain2`,
+`crossthread1`.
+
+## Next actions, in order
+
+1. **Merge `macport` into `port-merge`** (the user's to do). `origin/port-merge` lacks the two "reflection issues" commits,
+   so layout files there still cannot set `selectedIndex`. Then build in `out/macos` and run the tests.
+2. **Look at presentation on screen** (user): run `example1` (it animates its background color) with and without
+   `NEWUI_PRESENT=metal`; resize and watch for tearing, stretched frames, flashes or wrong colors.
+   `presentsWithTransaction` is off, so stretching during a live resize is the likeliest fault.
+   `animation1` is no use here: it is a command line program with no window.
+
+       cmake --build out/macos --config Debug --target example1
+       NEWUI_PRESENT=metal out/macos/Debug/example1.app/Contents/MacOS/example1
+
+3. **Check `sketch`'s Zoom, Spread and Apply drop-downs**, which showed no text on 2026-12-19. The `selectedIndex` fix is a
+   likely cure (`sketch.newui` sets it), but this has not been checked.
+4. **Hand-test what only real hardware input can show:** `sketch` drawing and wheel zoom/pan (the wheel delta scale is
+   unchecked), trackpad horizontal scrolling, emoji/CJK and an input method in a TextField.
+5. **GUI driver:** wheel direction and the user-is-busy guard are unverified (see the 2026-12-18 section).
+6. **iOS** (Phase 4). The async dialog and drag APIs it needs (plan 4.8, 4.12) are not done; start with those, since they
+   change shared API and need a Windows check.
+
+## Not testable here
+
+* **Retina (scale 2):** the user has no Retina display. Affects presentation, popups, cursors, the GUI driver's point/pixel
+  conversion, and UI text size (`getSystemFont(Message)` is 13 and is not multiplied by the backing scale, while the rest of
+  the UI is in device pixels, so text may come out half size).
+* Developer ID signing and notarization: no signing identity on this Mac. Release builds are untried too.
+* Intel Macs with a discrete GPU (Metal falls back to the layer path there).
+
+## Known gaps and loose ends
+
+* Menus: no item icons or owner-drawn items. Drag and drop: other apps' file promises (Photos, Mail) are not accepted.
+* `TextField` and other non-`ScrollView` controls don't scroll sideways; no rubber-banding.
+* The accent color is fixed blue. `manyrows` help text says "Ctrl"/"Alt".
+* Possible Windows bug, noted 2026-12-12 and not rechecked: a non-modal `Dialog::show()` may never call `ShowWindow`.
+* `CLAUDE.md` and `.clangd` are untracked (the user's call).
+
+## History: what the spike established (2026-11-20/21)
 
 * **Win32 coupling:** with stubbed Win32 headers, only 32/75 public headers and 4/62 sources compile with
   Apple Clang (`color`, `namemanager`, `newui`, `piecetree` are clean).
@@ -58,22 +123,6 @@ Read this first when resuming. The detailed plans are:
 * **sizeof probe:** does not build on macOS (includes `reflection.h` → `utils.h` → `windows.h`, plus the same
   two Clang errors), contrary to its own header comment.
 
-## Uncommitted changes in the working tree
-
-Only this handoff file (and the untracked `CLAUDE.md`, the user's call). Step 2.4 was committed by the user as `271a0f4`;
-whether the examples/demos built on Windows was not confirmed to Claude (see Next actions).
-
-What 2.4 contained, for reference:
-
-* `ClipboardManager::setText/getText/textMimeData` and the drag-and-drop text API (`onProvideText`, `onTextDropped`,
-  `onTextDroppedAt`, `onTextDragOver`, `extractUnicodeText`, `TextDataObject`, `StartDragOperation`, `currentText_`,
-  `rootview.cpp`) use `std::u16string`. Mime names, format names and file paths stay `std::wstring`.
-* The temporary `toWideString`/`fromWide` bridges from 2.2 were removed from `controls.cpp`/`test_texthistory.cpp`
-  (the helpers stay in `utils.h`, `_WIN32` only, for the DirectWrite calls in `text.cpp`).
-* Examples and demos that still used wide text with `TextField` were converted: `clipboard1`, `dragdrop1`,
-  `uiinputmanager1`, `loadcoloreditor1`, `demos/manyrows`, `demos/sketch`. These are probably not in the user's default
-  Windows target, so **ask them to build all targets**, not only `newui_tests`.
-
 ## What is done (all verified on Windows unless noted)
 
 Step 1.1-1.8 and 2.1-2.4 are done and committed (2.4's Windows verification of examples/demos unconfirmed). Notes worth remembering:
@@ -88,64 +137,6 @@ Step 1.1-1.8 and 2.1-2.4 are done and committed (2.4's Windows verification of e
 * 2.1 portable `utf8ToUtf16`/`utf16ToUtf8`; 2.2 text core on `char16_t`; 2.3 UxTheme class names are `std::string`
   (converted to wide at `OpenThemeData`), dead `wstring` property branches removed.
 * 1.9 (optional `clang-cl` build) skipped: the user never said whether the Clang tools are installed.
-
-## Where we are in Phase 0
-
-| Step | Status |
-|---|---|
-| 0.1 Windows baseline test count | never recorded (not needed so far: every step was verified by a green build + test run) |
-| 1.0 Portability sweep script `tools/portcheck/` | not started (method lives in the scratchpad: stub `windows.h` + `clang++ -fsyntax-only`) |
-| 1.1-1.8 | done, verified |
-| 1.9 `clang-cl` | skipped (optional) |
-| 2.1-2.3 | done, verified |
-| 2.4 clipboard/dragndrop to `u16string` | done; all targets (examples, demos) build on Windows after include/`utf16ToUtf8` fixes (uncommitted) |
-| 2.5 final grep | done (all hits are Win32-boundary files); only the emoji/CJK TextField hand-test is pending |
-| 3 Win32 out of public headers | 3.1 done (`platform.h`, `win32/nativehandles.h`); 3.2 done in tree, Windows build pending (geometry already verified); 3.3 next |
-| 4 first Mac build | not started |
-
-## Step 3 order change (decided 2026-11-22)
-
-3.3 (drop `<windows.h>` from `newui.h`) moves to the END of Step 3: 31 public headers still use Win32 types, so do 3.4, 3.5, 3.6
-first, then 3.3. 3.2 is verified on Windows. 3.4 slice 1 (Cursor + RunLoop) is in the working tree, Windows build pending:
-`NativeCursorHandle` (`platform.h`, `toNativeCursor/toHCURSOR` in `win32/nativehandles.h`), `Cursor::handle()` and
-`View::resolvedCursor()` return it, `RunLoop::TimerHandle` is `std::uintptr_t`, `RunLoop::runModal` takes `NativeWindowHandle`,
-`TimerProc` replaced by a file-local `winTimerProc` calling public-but-internal `RunLoop::timerFired`.
-3.4 slice 1 verified on Windows. Slice 2a (Dialog + ContextMenu) in tree, Windows build pending: `Dialog::show*`/`dialogHandle()`/`showModal`
-take/return `NativeWindowHandle`; `ContextMenu::show`, `handle()`, `MenuItem::ownerMenu_` use new `NativeMenuHandle`
-(`toNativeMenu/toHMENU`); tests updated. Still to do: `MenuItem::bitmap()` (HBITMAP) check, `PopupTool`/`CalloutTool`
-(their `HWND`+`HINSTANCE` feed the `RootView` constructor, so do with slice 3), `ClipboardScope` (3.5, detail namespace),
-slice 3 (Frame/RootView accessors).
-Slice 2a verified on Windows. Slice 3 in tree, Windows build pending: `Frame::frameHandle()`/`RootView::windowHandle()` return
-`NativeWindowHandle`; `RootView(NativeWindowHandle, NativeInstanceHandle, ...)`, `PopupTool`/`CalloutTool` ctors likewise
-(new `NativeInstanceHandle`, `toNativeInstance/toHINSTANCE`). Every call site in src/examples/demos/unittests was wrapped with
-`newui::win32::toHWND(...)` by script (harmless where the callee takes a NativeWindowHandle). Private members (`frameHandle_`,
-`viewHwnd_`, `externalParentHwnd_`, ...), `getTarget(HWND)`, `WndProc` and `Application::instanceHandle()` stay Win32 until 3.6.
-
-## Next actions, in order
-
-1. Ask the user to confirm all targets (examples and demos too) build after 2.4; fix any errors they paste.
-2. Step 2.5: `grep -rnE 'wstring|wchar_t|\bL"' include src`; every remaining hit must be in a file that calls Win32 APIs
-   (`uicolormanager`, `dialogs`, `filewatcher`, `clipboardmgr`/`dragndrop` internals, `automation` pipe code, `text.cpp`
-   DirectWrite literals, `viewstyle.cpp` `OpenThemeData`). Hand-test: type/select/copy/paste emoji and CJK in a TextField.
-   Update the plan's status table.
-3. Decide on 1.0 (sweep script) and 1.9; then Step 3 (the big refactor: `windows.h` out of public headers), then Step 4.
-
-## Working method that has worked (reuse it)
-
-* Make the change, then check what can be checked on the Mac with Apple Clang `-fsyntax-only` and the stub `windows.h`
-  (scratchpad `/tmp/stub2/windows.h` defines `WORD UINT HWND WPARAM LPARAM DWORD`; recreate if gone). In shell scripts,
-  **quote include paths: the repo path contains a space** (`/Volumes/Music Data/...`); use a bash array.
-* Pure-C++ pieces can be built and run natively on the Mac: `test_piecetree.cpp` + `piecetree.cpp` + the UTF-16 helpers
-  + `3rdparty/googletest/googletest/src/gtest-all.cc`/`gtest_main.cc` (13 tests pass).
-* MSVC stops at the first failing file, so expect the user to paste errors one file at a time. Blanket `L"..."` -> `u"..."`
-  conversions caught DirectWrite literals once (`test_text.cpp`): when converting, always exclude `CreateTextFormat`,
-  `CreateTextLayout`, `CreateWindow` and similar Win32 calls.
-* Say plainly what was and wasn't verified; the user runs Windows builds and reports back ("works on windows, next step").
-
-## Open items
-
-* None of the design decisions are open.
-* Not yet done: put CMake on `PATH`; create the repo venv; add `CLAUDE.md` to git (user's call).
 
 ## 3.4 done, 3.5 in progress (2026-11-22)
 

@@ -59,6 +59,11 @@ namespace newui {
         void present(const newui::Rect& dirty) override;
         void paint(NativeDeviceContextHandle hdc, const newui::Rect& paintRect) override;
 
+        // The "newui: presenting with Metal" / "Metal present unavailable" lines on stderr (NSLog). On by default; set it
+        // before the window first presents to silence the first line. Applies to every MetalPresentSurface.
+        static void setLoggingEnabled(bool enabled);
+        static bool loggingEnabled();
+
         // Why this surface gave up on Metal - empty while it hasn't.
         const std::string& fallbackReason() const;
 

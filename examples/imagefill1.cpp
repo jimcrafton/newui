@@ -96,6 +96,11 @@ namespace {
     // resource-loading path, not to hand ViewStyle the in-memory BLImage
     // BuildSwatchImage() only ever produces once.
     bool LoadOrCreateSwatchImage(BLImage& outImage) {
+#ifndef _WIN32
+        // A .app's resources are read-only (and signed), so there is nothing to generate into them.
+        outImage = BuildSwatchImage();
+        return true;
+#else
         newui::Bundle& bundle = newui::Bundle::instance();
 
         if (bundle.resourcePath(kSwatchFileName).empty()) {
@@ -111,6 +116,7 @@ namespace {
         }
 
         return bundle.loadImage(kSwatchFileName, outImage);
+#endif
     }
 
     // Two real photos for the newui::Image control row (Row 5) -
@@ -127,7 +133,7 @@ namespace {
     const char* kRobotAlphaFileName = "robot2.png";
 
     newui::SyncReturn FrameClosed(newui::Frame& frame) {
-        printf("Frame (%p, hwnd: %p) closed, exiting application.\n", &frame, static_cast<void*>(frame.frameHandle()));
+        printf("Frame (%p, window: %p) closed, exiting application.\n", &frame, frame.frameHandle());
         return newui::SyncReturn::Handled;
     }
 

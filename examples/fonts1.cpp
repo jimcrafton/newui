@@ -9,6 +9,7 @@
 #include <iostream>
 #include <string>
 #include <thread>
+#include <utility>
 
 int main() {
     std::cout << "newui " << newui::version() << " - font examples\n";
@@ -18,8 +19,7 @@ int main() {
         std::cout << " - " << font.name << " (" << font.filePath << ")\n";
     }
 
-#if defined(_WIN32)
-    // What GDI reports as the default and message fonts, for comparison.
+#ifdef _WIN32
     NONCLIENTMETRICSA ncm;
     memset(&ncm, 0, sizeof(ncm));
 
@@ -34,9 +34,16 @@ int main() {
     if (SystemParametersInfoA(SPI_GETNONCLIENTMETRICS, ncm.cbSize, &ncm, 0)) {
         printf("lfFaceName: %s\n", ncm.lfMessageFont.lfFaceName);
     }
+#else
+    const std::pair<const char*, newui::SystemUIFont> systemFonts[] = {
+        {"Caption", newui::SystemUIFont::Caption}, {"SmallCaption", newui::SystemUIFont::SmallCaption},
+        {"Menu", newui::SystemUIFont::Menu}, {"Status", newui::SystemUIFont::Status},
+        {"Message", newui::SystemUIFont::Message}};
+    for (const auto& [label, which] : systemFonts) {
+        const newui::Font font = newui::FontManager::getSystemFont(which);
+        std::cout << label << " font: " << font.name() << ", size " << font.size() << "\n";
+    }
 #endif
-
-
 
     return 0;
 }

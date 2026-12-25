@@ -44,7 +44,7 @@ namespace {
     const char* kSvgFileName = "peacockspider.svg";
 
     newui::SyncReturn FrameClosed(newui::Frame& frame) {
-        printf("Frame (%p, hwnd: %p) closed, exiting application.\n", &frame, static_cast<void*>(frame.frameHandle()));
+        printf("Frame (%p, window: %p) closed, exiting application.\n", &frame, frame.frameHandle());
         return newui::SyncReturn::Handled;
     }
 

@@ -53,7 +53,7 @@ namespace {
 newui::Frame* g_demoFrame = nullptr;
 
 newui::SyncReturn FrameClosed(newui::Frame& frame) {
-    printf("Frame (%p, hwnd: %p) closed, exiting application.\n", &frame, static_cast<void*>(frame.frameHandle()));
+    printf("Frame (%p, window: %p) closed, exiting application.\n", &frame, frame.frameHandle());
     fflush(stdout);
     return newui::SyncReturn::Handled;
 }
@@ -254,8 +254,13 @@ int main() {
         // again, so it needs its own snapshot rather than reading
         // sourceField live.
         std::u16string snapshot = sourceField->text();
+#ifdef _WIN32
+        const newui::ClipboardFormat textFormat = CF_UNICODETEXT;
+#else
+        const newui::ClipboardFormat textFormat = newui::ClipboardManager::getOrRegisterFormat(L"text/plain");
+#endif
         bool ok = newui::ClipboardManager::setDelayedRenderer(
-            newui::ClipboardManager::getOrRegisterFormat(L"text/plain"),  // CF_UNICODETEXT on Windows
+            textFormat,
             [snapshot]() {
                 printf("Rendering delayed clipboard text now: \"%s\"\n", newui::utf16ToUtf8(snapshot).c_str());
                 fflush(stdout);

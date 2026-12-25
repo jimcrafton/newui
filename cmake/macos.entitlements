@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <!-- Blend2D generates its drawing pipelines at run time with asmjit, which maps memory with MAP_JIT. The hardened runtime refuses
+         that without this entitlement; Blend2D then falls back to its slower fixed pipelines, so nothing fails but everything is slower. -->
+    <key>com.apple.security.cs.allow-jit</key>
+    <true/>
+</dict>
+</plist>

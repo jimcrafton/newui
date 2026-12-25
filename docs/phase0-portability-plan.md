@@ -1,6 +1,8 @@
 # Phase 0: portability fixes, step by step
 
-Status: draft, 2026-11-20. Expands Phase 0 of [macos-ios-port-plan.md](macos-ios-port-plan.md) with the
+Status, 2026-12-24: Phase 0 is finished; this is kept as a record. See [macport-handoff.md](macport-handoff.md).
+
+Expands Phase 0 of [macos-ios-port-plan.md](macos-ios-port-plan.md) with the
 findings of the Apple Clang spike (`clang++ -fsyntax-only` over every header and source, Win32 headers
 stubbed out).
 
