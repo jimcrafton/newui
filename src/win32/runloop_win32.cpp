@@ -55,7 +55,7 @@ namespace newui {
 		bool isIdle = true;
 
         while (!done ) {
-			while (isIdle && (!::PeekMessage(&msg, NULL, NULL, NULL, PM_NOREMOVE))) {
+			while (isIdle && (!::PeekMessageW(&msg, NULL, NULL, NULL, PM_NOREMOVE))) {
 				idleProcessing();
 				if (!hasIdleTasks()) {
 					isIdle = false;
@@ -82,7 +82,7 @@ namespace newui {
 			do {
 				bool doTranslateAndDispatch = true;
 
-				if (GetMessage(&msg, NULL, 0, 0)) {
+				if (GetMessageW(&msg, NULL, 0, 0)) {
 					switch (msg.message) {
 
 						case kTaskMessage: {
@@ -128,14 +128,14 @@ namespace newui {
 						break;
 					}
 					if (doTranslateAndDispatch) {
-						if (!TranslateAccelerator(msg.hwnd, hAccelTable, &msg)) {
+						if (!TranslateAcceleratorW(msg.hwnd, hAccelTable, &msg)) {
 							TranslateMessage(&msg);
-							DispatchMessage(&msg);
+							DispatchMessageW(&msg);
 						}
 					}
 				}
 				else {
-					// GetMessage() returns FALSE (0) only when it
+					// GetMessageW() returns FALSE (0) only when it
 					// retrieves WM_QUIT - this is the only place that
 					// ever happens (msg.message can never actually equal
 					// WM_QUIT past this point - see onEnding's own doc
@@ -165,7 +165,7 @@ namespace newui {
 					isIdle = true;
 				}
 
-			} while (::PeekMessage(&msg, NULL, NULL, NULL, PM_NOREMOVE) );
+			} while (::PeekMessageW(&msg, NULL, NULL, NULL, PM_NOREMOVE) );
         }
 
 
@@ -191,12 +191,12 @@ namespace newui {
 
     void RunLoop::postTaskMsg() const
     {
-        ::PostThreadMessage(threadId_, kTaskMessage, 0, 0);
+        ::PostThreadMessageW(threadId_, kTaskMessage, 0, 0);
     }
 
     void RunLoop::postQuitMsg() const
     {
-        ::PostThreadMessage(threadId_, WM_QUIT, 0, 0);
+        ::PostThreadMessageW(threadId_, WM_QUIT, 0, 0);
     }
 
     bool RunLoop::runModal(NativeWindowHandle modalNative, NativeWindowHandle ownerNative, std::function<bool()> isDone)
@@ -233,17 +233,17 @@ namespace newui {
         MSG msg;
         bool isIdle = true;
         while (!isDone()) {
-            // Real, live-diagnosed bug: this loop used to go straight to a blocking GetMessage()
+            // Real, live-diagnosed bug: this loop used to go straight to a blocking GetMessageW()
             // with no way for a postIdle() task to ever run - and every real repaint funnels
             // through exactly that (View::redraw()/RootView::markDirty() -> scheduleRepaint() ->
             // RunLoop::current().postIdle(...), see rootview.cpp) - so a click that correctly
             // updated a control's own state (confirmed live: SegmentedControl::selectedIndex_
             // really did change) never got drawn, since the modal dialog's own message loop was
-            // the one running at the time and never gave that deferred task a turn. GetMessage()
+            // the one running at the time and never gave that deferred task a turn. GetMessageW()
             // itself has no "queue's empty" signal to hook into (unlike PeekMessage) - this same
             // "poll with PeekMessage, run idle work while the queue is empty" shape RunLoop::run()
             // already uses (above) is what actually creates that opportunity.
-            while (isIdle && !::PeekMessage(&msg, nullptr, 0, 0, PM_NOREMOVE)) {
+            while (isIdle && !::PeekMessageW(&msg, nullptr, 0, 0, PM_NOREMOVE)) {
                 idleProcessing();
                 if (!hasIdleTasks()) {
                     isIdle = false;
@@ -255,7 +255,7 @@ namespace newui {
                 }
             }
 
-            BOOL got = ::GetMessage(&msg, nullptr, 0, 0);
+            BOOL got = ::GetMessageW(&msg, nullptr, 0, 0);
             isIdle = true;  // a real message just arrived - give idle work another turn next pass
             if (got == 0 || got == -1) {
                 // WM_QUIT reached this thread (or GetMessage itself
@@ -310,7 +310,7 @@ namespace newui {
                     if (::GetKeyState(VK_SHIFT) < 0) keyMask |= kmShift;
                     RootView* target = RootView::fromWindow(newui::win32::toNativeHandle(msg.hwnd));
                     if (target == nullptr || !UIInputManager::instance().routeDialogKeyDown(*target, keyMask, 0, 1, vkEscape)) {
-                        ::PostMessage(modalHandle, WM_CLOSE, 0, 0);
+                        ::PostMessageW(modalHandle, WM_CLOSE, 0, 0);
                     }
                     doTranslateAndDispatch = false;
                 }
@@ -318,7 +318,7 @@ namespace newui {
 
             if (doTranslateAndDispatch) {
                 ::TranslateMessage(&msg);
-                ::DispatchMessage(&msg);
+                ::DispatchMessageW(&msg);
             }
         }
 

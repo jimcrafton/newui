@@ -1170,6 +1170,7 @@ namespace newui {
 
 	void RootView::lostFocus()
 	{
+		pendingHighSurrogate_ = 0;
 		onLostFocus(*this);
 
 		if (focusedSubView_ != nullptr) {
@@ -1179,6 +1180,21 @@ namespace newui {
 
 	void RootView::keyEvent(int eventType, std::uint32_t keyMask, int keyCharVal, int repeatCount, std::uint32_t VKeyCode)
 	{
+		if (eventType == keKeyPress) {
+			const int high = pendingHighSurrogate_;
+			pendingHighSurrogate_ = 0;
+			if (keyCharVal >= 0xD800 && keyCharVal <= 0xDBFF) {
+				pendingHighSurrogate_ = static_cast<char16_t>(keyCharVal);
+				return;
+			}
+			if (keyCharVal >= 0xDC00 && keyCharVal <= 0xDFFF) {
+				if (high == 0) {
+					return;
+				}
+				keyCharVal = 0x10000 + ((high - 0xD800) << 10) + (keyCharVal - 0xDC00);
+			}
+		}
+
 		// Unfold a repeat count (see keyEvent()'s doc comment, rootview.h) into that many single events.
 		if (repeatCount > 1 && eventType != keKeyUp) {
 			const int repeats = repeatCount < kMaxKeyRepeats ? repeatCount : kMaxKeyRepeats;

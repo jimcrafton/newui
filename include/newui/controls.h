@@ -1877,8 +1877,18 @@ namespace newui {
         // Carries out a platform's word/line/document editing keystroke.
         void handleEditKey(detail::TextEditKey edit, bool extend);
 
+        // The caret's steps: over one character as the reader sees it (TextLayoutEngine::nextCluster()), or over a word and
+        // the spaces after it.
+        std::size_t nextCharacter(std::size_t offset);
+        std::size_t previousCharacter(std::size_t offset);
+        std::size_t nextWord(std::size_t offset);
+        std::size_t previousWord(std::size_t offset);
+        // Where the text Backspace removes at offset starts: a whole emoji sequence, otherwise the last code point only
+        // (an accent goes before its letter).
+        std::size_t backspaceStart(std::size_t offset);
+
         // handleMouseDblClick()'s own behavior - selects the word under
-        // localPt (a contiguous run of alnum/underscore characters), or
+        // localPt (a contiguous run of letters, digits and underscores), or
         // just repositions the caret there with no selection if localPt
         // lands on a non-word character.
         void selectWordAt(const Point& localPt);
@@ -2366,7 +2376,12 @@ namespace newui {
             }
             const SyncReturn typed = controller_->handleKeyPress(keyMask, keyCharVal, repeatCount, VKeyCode);
             if (typed.handled()) {
-                onCharTyped.syncCall(*this, static_cast<char16_t>(keyCharVal));
+                if (keyCharVal >= 0x10000) {   // one call per UTF-16 unit
+                    onCharTyped.syncCall(*this, static_cast<char16_t>(0xD800 + ((keyCharVal - 0x10000) >> 10)));
+                    onCharTyped.syncCall(*this, static_cast<char16_t>(0xDC00 + ((keyCharVal - 0x10000) & 0x3FF)));
+                } else {
+                    onCharTyped.syncCall(*this, static_cast<char16_t>(keyCharVal));
+                }
             }
             return typed;
         }

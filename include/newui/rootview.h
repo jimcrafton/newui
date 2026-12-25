@@ -601,6 +601,9 @@ namespace newui {
 		NativeWindowHandle externalParentHandle_ = nullptr;
 		NativeInstanceHandle externalInstanceHandle_ = nullptr;
 
+		// The first half of a character past U+FFFF, which arrives as two key presses.
+		char16_t pendingHighSurrogate_ = 0;
+
         // Owns getImageBuffer()'s pixels and the final transfer of them to
         // the window - see PresentSurface (presentsurface.h). Always
         // non-null; GdiPresentSurface (the original BitBlt-on-WM_PAINT

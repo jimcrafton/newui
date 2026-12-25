@@ -741,6 +741,14 @@ namespace newui::text {
         return TextRange(from, to > from ? to - from : 0);
     }
 
+    std::size_t TextLayoutEngine::nextCluster(const TextStorage& storage, std::size_t offset) const {
+        return storage.nextCaretStop(offset);
+    }
+
+    std::size_t TextLayoutEngine::previousCluster(const TextStorage& storage, std::size_t offset) const {
+        return storage.previousCaretStop(offset);
+    }
+
     float TextLayoutEngine::contentHeight() const { return impl_->lines.height(); }
     float TextLayoutEngine::contentWidth() const { return impl_->lines.width(); }
 

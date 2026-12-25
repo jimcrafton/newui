@@ -37,7 +37,7 @@ namespace newui {
     };
 
     // ------------------------------------------------------------------
-    // Simple message-box dialogs - a native, always-modal ::MessageBoxA()
+    // Simple message-box dialogs - a native, always-modal ::MessageBoxW()
     // with a title, body text, a button set and an icon.
     // ------------------------------------------------------------------
 

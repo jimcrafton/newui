@@ -101,7 +101,7 @@ namespace newui {
 		std::uint32_t result = 0;
 
 		switch (vkCode) {
-		// The bracket keys of a US layout, so a key-down with Ctrl or Shift held (which types no bracket) still matches a hotkey.
+		// The bracket, backslash and backquote keys of a US layout, so a key-down with Ctrl or Shift held (which types no bracket) still matches a hotkey.
 		case VK_OEM_4: {
 			result = vkOpenBracket;
 		}
@@ -124,6 +124,16 @@ namespace newui {
 
 		case VK_OEM_COMMA: {
 			result = vkComma;
+		}
+		break;
+
+		case VK_OEM_5: {
+			result = vkBackSlash;
+		}
+		break;
+
+		case VK_OEM_3: {
+			result = vkLeftApostrophe;
 		}
 		break;
 
@@ -618,7 +628,7 @@ namespace newui {
 			outInfo.isExtendedKey = (lParam & KB_IS_EXTENDED_KEY) != 0;
 			outInfo.character = 0;
 
-			outInfo.VKeyCode = MapVirtualKey(outInfo.scanCode, 1);
+			outInfo.VKeyCode = MapVirtualKeyW(outInfo.scanCode, 1);
 
 		}
 

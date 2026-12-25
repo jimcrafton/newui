@@ -187,7 +187,13 @@ namespace manyrows {
         if (editing_ || !hasActiveCell() || (keyMask & (kmCtrl | kmAlt)) != 0 || keyCharVal < 32 || keyCharVal == 127) {
             return SyncReturn::Ignored;
         }
-        std::string typed = utf16ToUtf8(std::u16string(1, char16_t(keyCharVal)));
+        std::u16string character;
+        if (keyCharVal >= 0x10000) {
+            character = { char16_t(0xD800 + ((keyCharVal - 0x10000) >> 10)), char16_t(0xDC00 + ((keyCharVal - 0x10000) & 0x3FF)) };
+        } else {
+            character.assign(1, char16_t(keyCharVal));
+        }
+        std::string typed = utf16ToUtf8(character);
         beginEdit(&typed);
         return SyncReturn::Handled;
     }

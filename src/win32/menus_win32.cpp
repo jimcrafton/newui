@@ -42,16 +42,17 @@ newui::Size defaultMenuItemMeasure(const newui::MenuItem& item) {
 
     HDC hdc = ::GetDC(nullptr);
 
-    NONCLIENTMETRICSA ncm = {};
+    NONCLIENTMETRICSW ncm = {};
     ncm.cbSize = sizeof(ncm);
     HFONT font = nullptr;
-    if (::SystemParametersInfoA(SPI_GETNONCLIENTMETRICS, sizeof(ncm), &ncm, 0)) {
-        font = ::CreateFontIndirectA(&ncm.lfMenuFont);
+    if (::SystemParametersInfoW(SPI_GETNONCLIENTMETRICS, sizeof(ncm), &ncm, 0)) {
+        font = ::CreateFontIndirectW(&ncm.lfMenuFont);
     }
     HGDIOBJ oldFont = (font != nullptr) ? ::SelectObject(hdc, font) : nullptr;
 
     SIZE extent = {};
-    ::GetTextExtentPoint32A(hdc, label.c_str(), static_cast<int>(label.size()), &extent);
+    const std::wstring wideLabel = newui::utf8ToWide(label);
+    ::GetTextExtentPoint32W(hdc, wideLabel.c_str(), static_cast<int>(wideLabel.size()), &extent);
 
     if (font != nullptr) {
         ::SelectObject(hdc, oldFont);
@@ -114,7 +115,7 @@ void ContextMenu::buildMenuLevel(NativeMenuHandle hmenu, MenuItem& parentItem) {
             } else {
                 label = utf8ToWide(item.shortcutText().empty() ? item.text() : item.text() + "\t" + item.shortcutText());
                 mii.fMask |= MIIM_STRING;
-                mii.dwTypeData = const_cast<wchar_t*>(label.c_str());
+                mii.dwTypeData = label.data();
                 mii.cch = static_cast<UINT>(label.size());
 
                 if (item.bitmap() != nullptr) {
@@ -171,13 +172,13 @@ bool ContextMenu::show(NativeWindowHandle ownerNative, MenuItem& parentItem, int
     ::SetForegroundWindow(owner);
     if (firstHighlighted_) {
         // The menu's own loop reads it first: Down highlights the first item.
-        ::PostMessage(owner, WM_KEYDOWN, VK_DOWN, 0);
+        ::PostMessageW(owner, WM_KEYDOWN, VK_DOWN, 0);
     }
     UINT id = UINT(::TrackPopupMenuEx(win32::toHMENU(hmenu_), TPM_RETURNCMD | TPM_LEFTALIGN | TPM_TOPALIGN,
         screenX, screenY, owner, nullptr));
     // Documented MSDN workaround: without this, the popup can reappear on
     // the user's very next click into owner.
-    ::PostMessage(owner, WM_NULL, 0, 0);
+    ::PostMessageW(owner, WM_NULL, 0, 0);
 
     bool clicked = (id != 0) && dispatchCommand(id);
 

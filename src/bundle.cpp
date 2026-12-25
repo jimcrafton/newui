@@ -7,6 +7,7 @@
 #include "newui/rootview.h"
 #include "newui/rootviewproxy.h"
 #include "newui/svgimage.h"
+#include "newui/utils.h"
 #include "newui/view.h"
 #include "newui/viewpath.h"
 #include "newui/viewstyle.h"
@@ -37,7 +38,7 @@ namespace {
 
     bool fileExists(const std::string& path) {
         std::error_code ec;
-        return std::filesystem::exists(path, ec) && !std::filesystem::is_directory(path, ec);
+        return std::filesystem::exists(std::filesystem::u8path(path), ec) && !std::filesystem::is_directory(std::filesystem::u8path(path), ec);
     }
 
 }
@@ -126,7 +127,7 @@ namespace newui {
             return std::string();
         }
 
-        std::ifstream file(path, std::ios::binary);
+        std::ifstream file(std::filesystem::u8path(path), std::ios::binary);
         if (!file) {
             return std::string();
         }
@@ -169,9 +170,9 @@ namespace newui {
         }
 
         std::error_code ec;
-        std::filesystem::create_directory(resourcesDir_, ec);  // idempotent - already-exists is fine, checked next via the actual write
+        std::filesystem::create_directory(std::filesystem::u8path(resourcesDir_), ec);  // idempotent - already-exists is fine, checked next via the actual write
 
-        std::ofstream file(resourcesDir_ + "/" + relativePath, std::ios::binary | std::ios::trunc);
+        std::ofstream file(std::filesystem::u8path(resourcesDir_ + "/" + relativePath), std::ios::binary | std::ios::trunc);
         if (!file) {
             return false;
         }
@@ -213,7 +214,10 @@ namespace newui {
         }
 
         json5::document doc;
-        if (json5::from_file(executableDir_ + "/Info.json", doc)) {
+        std::ifstream file(std::filesystem::u8path(executableDir_ + "/Info.json"), std::ios::binary);
+        std::ostringstream info;
+        info << file.rdbuf();
+        if (!file || json5::from_string(info.str(), doc)) {
             return;  // missing or unparseable - appName_/appVersion_ stay ""
         }
 

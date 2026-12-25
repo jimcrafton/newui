@@ -472,7 +472,7 @@ namespace {
 TEST(TextRendererClearType, OpaqueOnWholePixelsGrayscaleOtherwise) {
 #ifdef _WIN32
     UINT smoothing = 0;
-    ::SystemParametersInfo(SPI_GETFONTSMOOTHINGTYPE, 0, &smoothing, 0);
+    ::SystemParametersInfoW(SPI_GETFONTSMOOTHINGTYPE, 0, &smoothing, 0);
     if (smoothing != FE_FONTSMOOTHINGCLEARTYPE) {
         GTEST_SKIP() << "ClearType is off on this machine";
     }

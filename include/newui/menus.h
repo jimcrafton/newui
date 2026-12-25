@@ -323,7 +323,7 @@ namespace newui {
         ContextMenu& operator=(const ContextMenu&) = delete;
 
         // Builds a popup from parentItem.children() (CreatePopupMenu()/
-        // InsertMenuItemA() - needs no live window, same as Cursor's
+        // InsertMenuItemW() - needs no live window, same as Cursor's
         // HCURSOR-building constructors), then blocks - via
         // ::TrackPopupMenuEx()'s own internal modal loop, the same
         // blocking model every native Windows app's own menu already has -
@@ -364,7 +364,7 @@ namespace newui {
         // The native popup built by the most recent show()/buildNativeMenu()
         // call, or nullptr before either has run. Exposed for inspection
         // (e.g. tests verifying tree structure via GetMenuItemCount()/
-        // GetMenuStringA()/etc. against a real HMENU).
+        // GetMenuStringW()/etc. against a real HMENU).
         NativeMenuHandle handle() const {
             return hmenu_;
         }

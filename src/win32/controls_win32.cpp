@@ -36,7 +36,7 @@ namespace newui::detail {
         HMONITOR monitor = ::MonitorFromWindow(win32::toHWND(owner), MONITOR_DEFAULTTONEAREST);
         MONITORINFO info = {};
         info.cbSize = sizeof(info);
-        if (monitor == nullptr || !::GetMonitorInfo(monitor, &info)) {
+        if (monitor == nullptr || !::GetMonitorInfoW(monitor, &info)) {
             return false;
         }
         top = static_cast<float>(info.rcWork.top);

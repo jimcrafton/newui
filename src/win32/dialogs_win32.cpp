@@ -54,7 +54,7 @@ namespace {
         POINT center = {(anchor.left + anchor.right) / 2, (anchor.top + anchor.bottom) / 2};
         MONITORINFO monitor = {};
         monitor.cbSize = sizeof(monitor);
-        if (::GetMonitorInfo(::MonitorFromPoint(center, MONITOR_DEFAULTTONEAREST), &monitor)) {
+        if (::GetMonitorInfoW(::MonitorFromPoint(center, MONITOR_DEFAULTTONEAREST), &monitor)) {
             const RECT& area = monitor.rcWork;
             if (result.x + width > area.right) { result.x = area.right - width; }
             if (result.y + height > area.bottom) { result.y = area.bottom - height; }
@@ -219,8 +219,8 @@ DialogResult Dialog::showMessageBox(NativeWindowHandle ownerNative, const std::s
     }
 
     g_messageBoxPlacement.anchor = anchorRect(owner, position);
-    g_messageBoxPlacement.hook = ::SetWindowsHookExA(WH_CBT, messageBoxHook, nullptr, ::GetCurrentThreadId());
-    int id = ::MessageBoxA(owner, text.c_str(), title.c_str(), flags);
+    g_messageBoxPlacement.hook = ::SetWindowsHookExW(WH_CBT, messageBoxHook, nullptr, ::GetCurrentThreadId());
+    int id = ::MessageBoxW(owner, utf8ToWide(text).c_str(), utf8ToWide(title).c_str(), flags);
     if (g_messageBoxPlacement.hook != nullptr) {  // the box never activated
         ::UnhookWindowsHookEx(g_messageBoxPlacement.hook);
         g_messageBoxPlacement.hook = nullptr;
@@ -360,8 +360,8 @@ bool Dialog::showBrowseForFolder(NativeWindowHandle ownerNative, const FileDialo
 bool Dialog::initialize()
 {
     bool result = true;
-    WNDCLASSEXA wcex;
-    std::string className = "Dialog";
+    WNDCLASSEXW wcex;
+    const std::wstring className = L"Dialog";
     wcex.cbSize = sizeof(wcex);
 
     wcex.style = CS_HREDRAW | CS_VREDRAW | CS_DBLCLKS;
@@ -376,7 +376,7 @@ bool Dialog::initialize()
     wcex.lpszClassName = className.c_str();
     wcex.hIconSm = NULL;
 
-    RegisterClassExA(&wcex);
+    RegisterClassExW(&wcex);
 
 
     DWORD dialogStyle = WS_POPUPWINDOW | WS_CAPTION | WS_CLIPSIBLINGS | DS_MODALFRAME;
@@ -394,12 +394,12 @@ bool Dialog::initialize()
         y = at.y;
     }
 
-    auto hwnd = ::CreateWindowExA(
-        dwExStyle, className.c_str(), title_.c_str(), dialogStyle,
+    auto hwnd = ::CreateWindowExW(
+        dwExStyle, className.c_str(), utf8ToWide(title_).c_str(), dialogStyle,
         x, y, width, height,
         newui::win32::toHWND(modalOwner_),
         NULL,
-         ::GetModuleHandleA(nullptr),
+         ::GetModuleHandleW(nullptr),
         this
     );
 
@@ -410,7 +410,7 @@ bool Dialog::initialize()
     }
 
     //frameHandle_ was set in WndProc during WM_NCCREATE, so we can check it here
-    //should be the same as hwnd returned from CreateWindowExA
+    //should be the same as hwnd returned from CreateWindowExW
     if (hwnd != newui::win32::toHWND(this->frameHandle_)) {
         result = false;
         return result;
@@ -453,7 +453,7 @@ void destroyNativeWindow(NativeWindowHandle window) {
 }
 
 void requestNativeClose(NativeWindowHandle window) {
-    ::PostMessage(newui::win32::toHWND(window), WM_CLOSE, 0, 0);
+    ::PostMessageW(newui::win32::toHWND(window), WM_CLOSE, 0, 0);
 }
 
 }  // namespace detail

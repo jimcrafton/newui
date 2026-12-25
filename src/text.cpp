@@ -189,6 +189,7 @@ namespace newui::text {
         // emoji among these (U+00A9, U+00AE) after a zero-width joiner, which lies above.
         bool joinsNothing(char16_t c) { return c < 0x300; }
 
+        bool isHighSurrogate(char16_t c) { return c >= 0xD800 && c <= 0xDBFF; }
         bool isLowSurrogate(char16_t c) { return c >= 0xDC00 && c <= 0xDFFF; }
 
         // breaks[i] is whether a cluster ends after text[i] (libunibreak's GRAPHEMEBREAK_BREAK).
@@ -316,6 +317,28 @@ namespace newui::text {
     void TextStorage::replace(const TextRange& range, const std::u16string& replacement) {
         tree_.replace(range.start(), range.length(), replacement);
         flatValid_ = false;
+    }
+
+    char32_t codePointAt(const TextStorage& storage, std::size_t offset) {
+        const char16_t first = storage.at(offset);
+        if (isHighSurrogate(first) && offset + 1 < storage.length() && isLowSurrogate(storage.at(offset + 1))) {
+            return 0x10000 + ((char32_t(first) - 0xD800) << 10) + (char32_t(storage.at(offset + 1)) - 0xDC00);
+        }
+        return first;
+    }
+
+    std::size_t nextCodePoint(const TextStorage& storage, std::size_t offset) {
+        if (offset >= storage.length()) {
+            return storage.length();
+        }
+        return offset + (codePointAt(storage, offset) >= 0x10000 ? 2 : 1);
+    }
+
+    std::size_t previousCodePoint(const TextStorage& storage, std::size_t offset) {
+        if (offset == 0) {
+            return 0;
+        }
+        return offset >= 2 && codePointAt(storage, offset - 2) >= 0x10000 ? offset - 2 : offset - 1;
     }
 
     bool TextModel::fireBeforeChar(size_t offset, char16_t ch, CharChangeKind kind) {

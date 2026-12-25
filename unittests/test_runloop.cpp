@@ -382,7 +382,7 @@ TEST(RunLoopRunModal, EscapeOnFocusedChildWindowIsRecognizedAsModalHandles) {
         // own GetMessage to actually retrieve, the same way a real
         // Escape keypress would arrive - targeting child (standing in
         // for whichever control currently has focus), not topLevel.
-        ::PostMessage(child, WM_KEYDOWN, VK_ESCAPE, 0);
+        ::PostMessageW(child, WM_KEYDOWN, VK_ESCAPE, 0);
 
         sawResult = runLoop.runModal(topLevel, nullptr, [&]() { return endingFired; });
 
@@ -726,7 +726,7 @@ TEST(RunLoopRegisterAction, MatchesHotkeyOnRealKeydownWithNoApplicationOrFrame) 
         HWND hwnd = ::CreateWindowExA(0, "STATIC", "", WS_POPUP,
             0, 0, 0, 0, nullptr, nullptr, moduleHandle, nullptr);
 
-        ::PostMessage(hwnd, WM_KEYDOWN, VK_F1, 0);
+        ::PostMessageW(hwnd, WM_KEYDOWN, VK_F1, 0);
 
         // A postIdle task only runs once run()'s own do-while loop has
         // fully drained the message queue (see RunLoop::run()'s idle
@@ -805,4 +805,7 @@ TEST(TranslateVirtualKey, EditingKeysAreTranslated)
     EXPECT_EQ(newui::translateVirtualKey(VK_F2, 0), static_cast<std::uint32_t>(newui::vkF2));
     EXPECT_EQ(newui::translateVirtualKey(VK_OEM_4, 0), static_cast<std::uint32_t>(newui::vkOpenBracket)) << "Ctrl+[ types no [";
     EXPECT_EQ(newui::translateVirtualKey(VK_OEM_6, 0), static_cast<std::uint32_t>(newui::vkCloseBracket));
+    EXPECT_EQ(newui::translateVirtualKey(VK_OEM_5, 0), static_cast<std::uint32_t>(newui::vkBackSlash)) << "Shift+\\ types | but is still the key";
+    EXPECT_EQ(newui::translateVirtualKey(VK_OEM_3, 0), static_cast<std::uint32_t>(newui::vkLeftApostrophe))
+        << "hotkey matching has no character: ` is the key itself";
 }

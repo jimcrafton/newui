@@ -11,6 +11,7 @@
 #include "newui/themedata.h"
 #include "newui/uicolormanager.h"
 #include "../frame_platform.h"
+#include "newui/utils.h"
 
 namespace newui {
 
@@ -19,7 +20,7 @@ namespace detail {
 	void setNativeTitle(NativeWindowHandle window, const std::string& title) {
 		HWND hwnd = newui::win32::toHWND(window);
 		if (::IsWindow(hwnd)) {
-			::SetWindowTextA(hwnd, title.c_str());
+			::SetWindowTextW(hwnd, utf8ToWide(title).c_str());
 		}
 	}
 
@@ -35,7 +36,7 @@ namespace detail {
 	void setNativeFrameBounds(NativeWindowHandle window, const Rect& bounds) {
 		HWND hwnd = newui::win32::toHWND(window);
 		if (::IsWindow(hwnd)) {
-			// The outer rect, as CreateWindowExA() is given it; WM_SIZE then reports the new client size.
+			// The outer rect, as CreateWindowExW() is given it; WM_SIZE then reports the new client size.
 			::SetWindowPos(hwnd, nullptr, int(bounds.left()), int(bounds.top()), int(bounds.size().width),
 				int(bounds.size().height), SWP_NOZORDER | SWP_NOACTIVATE);
 		}
@@ -58,10 +59,10 @@ Frame* Frame::fromHandle(NativeWindowHandle handle)
 {
 	// Only a window running Frame::WndProc keeps a Frame* in GWLP_USERDATA; other windows use it for their own data.
 	HWND window = newui::win32::toHWND(handle);
-	if (window == nullptr || ::GetWindowLongPtrA(window, GWLP_WNDPROC) != reinterpret_cast<LONG_PTR>(&Frame::WndProc)) {
+	if (window == nullptr || ::GetWindowLongPtrW(window, GWLP_WNDPROC) != reinterpret_cast<LONG_PTR>(&Frame::WndProc)) {
 		return nullptr;
 	}
-	return reinterpret_cast<Frame*>(::GetWindowLongPtrA(window, GWLP_USERDATA));
+	return reinterpret_cast<Frame*>(::GetWindowLongPtrW(window, GWLP_USERDATA));
 }
 
 NativeLResult Frame::WndProc(NativeWindowHandle hWndHandle, NativeMessage message, NativeWParam wParam, NativeLParam lParam)
@@ -70,16 +71,16 @@ NativeLResult Frame::WndProc(NativeWindowHandle hWndHandle, NativeMessage messag
 	Frame* thisPtr = nullptr;
 	if (message == WM_NCCREATE) {
 		// Extract the 'this' pointer from CREATESTRUCT passed via CreateWindowEx
-		auto* cs = reinterpret_cast<CREATESTRUCT*>(lParam);
+		auto* cs = reinterpret_cast<CREATESTRUCTW*>(lParam);
 		thisPtr = reinterpret_cast<Frame*>(cs->lpCreateParams);
 		// Associate the pointer with the HWND for future messages
-		::SetWindowLongPtr(hWnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(thisPtr));
+		::SetWindowLongPtrW(hWnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(thisPtr));
 
 		// Save the handle inside the object
 		thisPtr->frameHandle_ = newui::win32::toNativeHandle(hWnd);
 	}
 	else {
-		thisPtr = reinterpret_cast<Frame*>(::GetWindowLongPtr(hWnd, GWLP_USERDATA));
+		thisPtr = reinterpret_cast<Frame*>(::GetWindowLongPtrW(hWnd, GWLP_USERDATA));
 	}
 
 	if (thisPtr) {
@@ -102,11 +103,11 @@ NativeLResult Frame::WndProc(NativeWindowHandle hWndHandle, NativeMessage messag
 		else if (message == WM_NCDESTROY) {
 			// The last message: the handle is dead from here on.
 			thisPtr->frameHandle_ = nullptr;
-			::SetWindowLongPtr(hWnd, GWLP_USERDATA, 0);
+			::SetWindowLongPtrW(hWnd, GWLP_USERDATA, 0);
 		}
 
 		if (!handled) {
-			return DefWindowProcA(hWnd, message, wParam, lParam);
+			return DefWindowProcW(hWnd, message, wParam, lParam);
 		}
 		else {
 			return lres;
@@ -125,7 +126,7 @@ bool Frame::handleMessage(NativeMessage message, NativeWParam wParam, NativeLPar
 	switch (message) {
 		case WM_CREATE: {
 			if (!frameCreated() && Application::instance().quitsWith(*this)) {
-				::PostMessage(newui::win32::toHWND(frameHandle_), WM_QUIT, 0, 0);
+				::PostMessageW(newui::win32::toHWND(frameHandle_), WM_QUIT, 0, 0);
 			}
 			result = true;
 		}
@@ -182,7 +183,7 @@ bool Frame::handleMessage(NativeMessage message, NativeWParam wParam, NativeLPar
 		case WM_QUERYENDSESSION: {
 			// wParam is reserved/unused; lParam carries ENDSESSION_*
 			// reason flags (Vista+). We answer this ourselves (outLRESULT),
-			// so no fall-through to DefWindowProcA needed.
+			// so no fall-through to DefWindowProcW needed.
 			bool canEnd = true;
 			Application::instance().onQueryEndSession(Application::instance(), canEnd,
 				static_cast<std::uint32_t>(lParam));
@@ -203,7 +204,7 @@ bool Frame::handleMessage(NativeMessage message, NativeWParam wParam, NativeLPar
 			// Frame's whole view tree and redraw before anyone gets
 			// notified, so onThemeChanged subscribers already see the new
 			// look reflected if they query anything view-related. Still
-			// falls through to DefWindowProcA afterward (result stays
+			// falls through to DefWindowProcW afterward (result stays
 			// false) - it does its own default WM_THEMECHANGED handling
 			// for the window's native non-client chrome, which this
 			// doesn't touch.
@@ -263,14 +264,9 @@ bool Frame::handleMessage(NativeMessage message, NativeWParam wParam, NativeLPar
 		break;
 
 		case WM_SETTINGCHANGE: {
-			// lParam is an ANSI string pointer here (not wide) - Frame's
-			// window class was registered via RegisterClassExA, so Windows
-			// has already thunked this message to the ANSI form by the
-			// time it reaches this WndProc, same as every other string-ish
-			// Win32 API this codebase calls with an explicit "A" suffix.
 			std::string settingName;
 			if (lParam != 0) {
-				settingName = reinterpret_cast<const char*>(lParam);
+				settingName = wideToUtf8(reinterpret_cast<const wchar_t*>(lParam));
 			}
 
 			// "ImmersiveColorSet" is what Windows actually sends for a
@@ -342,8 +338,8 @@ bool Frame::initialize()
 	}
 
 	bool result = true;
-	WNDCLASSEXA wcex;
-	std::string className = "Frame";
+	WNDCLASSEXW wcex;
+	const std::wstring className = L"Frame";
 	wcex.cbSize = sizeof(wcex);
 
 	wcex.style = CS_HREDRAW | CS_VREDRAW | CS_DBLCLKS;
@@ -358,11 +354,11 @@ bool Frame::initialize()
 	wcex.lpszClassName = className.c_str();
 	wcex.hIconSm = NULL;
 
-	RegisterClassExA(&wcex);
+	RegisterClassExW(&wcex);
 
 
-	auto hwnd = ::CreateWindowExA(
-		0, className.c_str(), title_.c_str(), FRAME_WINDOW,
+	auto hwnd = ::CreateWindowExW(
+		0, className.c_str(), utf8ToWide(title_).c_str(), FRAME_WINDOW,
 		bounds_.left(), bounds_.top(), bounds_.size().width, bounds_.size().height,
 		newui::win32::toHWND(Application::instance().dummyWindowHandle()), 
 		NULL,
@@ -377,7 +373,7 @@ bool Frame::initialize()
 	}
 
 	//frameHandle_ was set in WndProc during WM_NCCREATE, so we can check it here
-	//should be the same as hwnd returned from CreateWindowExA
+	//should be the same as hwnd returned from CreateWindowExW
 	if (hwnd != newui::win32::toHWND(this->frameHandle_)) {
 		result = false;
 		return result;

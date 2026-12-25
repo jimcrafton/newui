@@ -90,6 +90,7 @@ class App:
     REPLY_TIMEOUT = 30.0       # seconds one request may go unanswered (a modal loop, or a hang)
     QUIET_PERIOD = 1.5         # the person must have left the mouse and keyboard alone this long before input is injected
     QUIET_TIMEOUT = 30.0       # ... and the driver waits this long for that before giving up
+    FOREGROUND_TIMEOUT = 3.0   # key_raw / type_raw wait this long for one of the app's windows to be in front
     # Turn the guard off only for an unattended session (a VM or a build machine): the runner's --no-guard does it.
     user_input_guard = True
 
@@ -488,11 +489,17 @@ class App:
         self._send([self._mouse(LEFT_DOWN), self._mouse(LEFT_UP), self._mouse(LEFT_DOWN), self._mouse(LEFT_UP)])
         self.wait_idle()
 
+    @staticmethod
+    def _utf16_units(text: str) -> List[str]:
+        """What SendInput sends one at a time: a character past U+FFFF (an emoji) is two."""
+        data = text.encode("utf-16-le", "surrogatepass")
+        return [chr(int.from_bytes(data[i:i + 2], "little")) for i in range(0, len(data), 2)]
+
     def type(self, text: str):
-        """Types characters (layout independent: one Unicode key event pair per character)."""
+        """Types characters (layout independent: one Unicode key event pair per UTF-16 unit)."""
         self.bring_to_front()
-        for c in text:
-            self._send([self._key(0, unicode_char=c), self._key(0, up=True, unicode_char=c)])
+        for unit in self._utf16_units(text):
+            self._send([self._key(0, unicode_char=unit), self._key(0, up=True, unicode_char=unit)])
         self.wait_idle()
 
     def key(self, keys):
@@ -638,16 +645,29 @@ class App:
             return cls if cls == "#32770" and ours else None
         return self.wait_until(dialog, "a dialog to come to the front", timeout=timeout, interval=0.1)
 
+    def _require_ours_in_front(self, timeout: float = 0.0):
+        """Raw keys go to whatever window is in front: refuse them unless that window is the app's (a dialog of it counts)."""
+        deadline = time.monotonic() + timeout
+        while not self.foreground_class()[1]:
+            if time.monotonic() >= deadline:
+                raise GuiTestError("the foreground window is not the app's: raw keys not sent")
+            time.sleep(0.05)
+
     def type_raw(self, text: str):
-        """Types into whatever has the focus WITHOUT touching the foreground (for native dialogs)."""
+        """Types into whatever has the focus WITHOUT touching the foreground (for native dialogs). Refused unless the
+        foreground window belongs to the app."""
         self._wait_quiet()
-        for c in text:
-            self._send([self._key(0, unicode_char=c), self._key(0, up=True, unicode_char=c)])
+        self._require_ours_in_front(self.FOREGROUND_TIMEOUT)
+        for unit in self._utf16_units(text):
+            self._require_ours_in_front()
+            self._send([self._key(0, unicode_char=unit), self._key(0, up=True, unicode_char=unit)])
             time.sleep(0.01)
 
     def key_raw(self, keys):
-        """A key combination to whatever has the focus WITHOUT touching the foreground (for native dialogs)."""
+        """A key combination to whatever has the focus WITHOUT touching the foreground (for native dialogs). Refused
+        unless the foreground window belongs to the app."""
         modifiers, vk = parse_key_combination(keys)
         self._wait_quiet()
+        self._require_ours_in_front(self.FOREGROUND_TIMEOUT)
         self._send([self._key(m) for m in modifiers] + [self._key(vk), self._key(vk, up=True)] +
                    [self._key(m, up=True) for m in reversed(modifiers)])

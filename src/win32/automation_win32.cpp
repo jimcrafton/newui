@@ -29,9 +29,9 @@ HWND openPopupMenuWindow() {
     struct Search { HWND found = nullptr; } search;
     const DWORD thread = uiThreadId != 0 ? uiThreadId.load() : ::GetCurrentThreadId();
     ::EnumThreadWindows(thread, [](HWND window, LPARAM param) -> BOOL {
-        char className[16] = {};
-        ::GetClassNameA(window, className, sizeof(className));
-        if (std::string(className) == "#32768" && ::IsWindowVisible(window)) {
+        wchar_t className[16] = {};
+        ::GetClassNameW(window, className, int(std::size(className)));
+        if (std::wstring(className) == L"#32768" && ::IsWindowVisible(window)) {
             reinterpret_cast<Search*>(param)->found = window;
             return FALSE;
         }

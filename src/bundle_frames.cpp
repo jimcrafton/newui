@@ -37,7 +37,7 @@ namespace {
     // resourcesDir()/bundleName resolution. Shared by the *FromFile()/
     // *ToFile() family below.
     bool readTextFileAtPath(const std::string& path, std::string& outText) {
-        std::ifstream file(path, std::ios::binary);
+        std::ifstream file(std::filesystem::u8path(path), std::ios::binary);
         if (!file) {
             return false;
         }
@@ -48,7 +48,7 @@ namespace {
     }
 
     bool writeTextFileAtPath(const std::string& path, const std::string& contents) {
-        std::ofstream file(path, std::ios::binary | std::ios::trunc);
+        std::ofstream file(std::filesystem::u8path(path), std::ios::binary | std::ios::trunc);
         if (!file) {
             return false;
         }

@@ -117,6 +117,7 @@ add_executable(newui_tests
     test_menus.cpp
     test_tabcontrol.cpp
     test_rootview.cpp
+    test_unicode.cpp
     test_raisedviews.cpp
     test_pen.cpp
     test_gdipresentsurface.cpp
@@ -167,6 +168,7 @@ add_executable(newui_tests
     test_svgimage.cpp
 )
 
+target_compile_definitions(newui_tests PRIVATE UNICODE _UNICODE)
 target_link_libraries(newui_tests PRIVATE newui newui_automation GTest::gtest_main Threads::Threads)
 
 include(GoogleTest)

@@ -221,7 +221,7 @@ namespace sketch {
         if ((keyMask & kmCtrl) != 0 || keyChar < 0x20 || keyChar == 0x7F) {
             return SyncReturn::Handled;   // Backspace, Enter and Esc arrive here too - handled as keys in textKeyDown()
         }
-        unsigned long unit = static_cast<unsigned long>(keyChar) & 0xFFFFul;
+        unsigned long unit = static_cast<unsigned long>(keyChar);
         if (unit >= 0xD800 && unit < 0xDC00) {   // the first half of a surrogate pair waits for the second
             textHighSurrogate_ = unit;
             return SyncReturn::Handled;

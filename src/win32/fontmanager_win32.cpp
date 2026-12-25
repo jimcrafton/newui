@@ -3,6 +3,7 @@
 #include "newui/font.h"
 #include "newui/win32/winheaders.h"
 #include "../fontmanager_platform.h"
+#include "newui/utils.h"
 
 #include <cstring>
 
@@ -16,9 +17,9 @@ bool isAbsolutePath(const std::string& path) {
 }
 
 std::string getFontsDirectory() {
-    char windowsDir[MAX_PATH] = {};
-    UINT len = ::GetWindowsDirectoryA(windowsDir, MAX_PATH);
-    std::string dir = (len > 0 && len < MAX_PATH) ? std::string(windowsDir) : "C:\\Windows";
+    wchar_t windowsDir[MAX_PATH] = {};
+    UINT len = ::GetWindowsDirectoryW(windowsDir, MAX_PATH);
+    std::string dir = (len > 0 && len < MAX_PATH) ? wideToUtf8(windowsDir) : "C:\\Windows";
     return dir + "\\Fonts";
 }
 
@@ -30,20 +31,20 @@ std::string getFontsDirectory() {
 // loadable fonts; that happens later, once, via BLFontFace.
 void enumerateRegistryFonts(HKEY rootKey, const std::string& fontsDir, std::vector<detail::SystemFontCandidate>& candidates) {
     HKEY fontsKey;
-    if (::RegOpenKeyExA(rootKey, "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Fonts", 0, KEY_READ, &fontsKey) != ERROR_SUCCESS) {
+    if (::RegOpenKeyExW(rootKey, L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Fonts", 0, KEY_READ, &fontsKey) != ERROR_SUCCESS) {
         return;
     }
 
     DWORD index = 0;
-    char valueName[512];
-    BYTE valueData[MAX_PATH * 2];
+    wchar_t valueName[512];
+    wchar_t valueData[MAX_PATH * 2];
 
     for (;;) {
-        DWORD valueNameSize = sizeof(valueName);
+        DWORD valueNameSize = DWORD(std::size(valueName));
         DWORD valueDataSize = sizeof(valueData);
         DWORD type = 0;
 
-        LONG result = ::RegEnumValueA(fontsKey, index, valueName, &valueNameSize, nullptr, &type, valueData, &valueDataSize);
+        LONG result = ::RegEnumValueW(fontsKey, index, valueName, &valueNameSize, nullptr, &type, reinterpret_cast<BYTE*>(valueData), &valueDataSize);
         if (result == ERROR_NO_MORE_ITEMS) {
             break;
         }
@@ -53,8 +54,8 @@ void enumerateRegistryFonts(HKEY rootKey, const std::string& fontsDir, std::vect
             continue;
         }
 
-        std::string displayName(valueName, strnlen(valueName, valueNameSize));
-        std::string fileName(reinterpret_cast<char*>(valueData), strnlen(reinterpret_cast<char*>(valueData), valueDataSize));
+        std::string displayName = wideToUtf8(std::wstring(valueName, wcsnlen(valueName, valueNameSize)));
+        std::string fileName = wideToUtf8(std::wstring(valueData, wcsnlen(valueData, valueDataSize / sizeof(wchar_t))));
         if (displayName.empty() || fileName.empty()) {
             continue;
         }
@@ -86,13 +87,13 @@ void enumerateSystemFonts(std::vector<SystemFontCandidate>& candidates) {
 }  // namespace detail
 
 Font FontManager::getSystemFont(SystemUIFont which) {
-    NONCLIENTMETRICSA ncm = {};
+    NONCLIENTMETRICSW ncm = {};
     ncm.cbSize = sizeof(ncm);
-    if (!::SystemParametersInfoA(SPI_GETNONCLIENTMETRICS, sizeof(ncm), &ncm, 0)) {
+    if (!::SystemParametersInfoW(SPI_GETNONCLIENTMETRICS, sizeof(ncm), &ncm, 0)) {
         return Font();
     }
 
-    const LOGFONTA* logFont;
+    const LOGFONTW* logFont;
     switch (which) {
         case SystemUIFont::Caption:      logFont = &ncm.lfCaptionFont; break;
         case SystemUIFont::SmallCaption: logFont = &ncm.lfSmCaptionFont; break;
@@ -107,7 +108,7 @@ Font FontManager::getSystemFont(SystemUIFont which) {
     // expects.
     float size = float(logFont->lfHeight < 0 ? -logFont->lfHeight : logFont->lfHeight);
 
-    Font font(logFont->lfFaceName, size);
+    Font font(wideToUtf8(logFont->lfFaceName), size);
     font.setBold(logFont->lfWeight >= FW_BOLD);
     font.setItalic(logFont->lfItalic != 0);
     font.setStrikeThrough(logFont->lfStrikeOut != 0);

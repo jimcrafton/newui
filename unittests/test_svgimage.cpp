@@ -187,3 +187,20 @@ TEST(RenderSvgFile, StrokeWidthAttributesAreNotMistakenForTheDocumentSize) {
 
     ::DeleteFileA(path.c_str());
 }
+
+TEST(RenderSvgText, RendersTextHeldInMemoryAsTheFileWouldBe) {
+    const std::string text = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><rect width=\"10\" height=\"10\" fill=\"#ff0000\"/></svg>";
+    BLImage image;
+    ASSERT_TRUE(newui::renderSvgText(text, 16, 16, image));
+    EXPECT_EQ(image.width(), 16);
+    BLImageData data;
+    image.get_data(&data);
+    EXPECT_EQ(static_cast<const uint32_t*>(data.pixel_data)[0], 0xFFFF0000u);
+}
+
+TEST(RenderSvgText, FailsForEmptyTextOrABadSize) {
+    BLImage image;
+    EXPECT_FALSE(newui::renderSvgText("", 16, 16, image));
+    EXPECT_FALSE(newui::renderSvgText("<svg/>", 0, 16, image));
+    EXPECT_TRUE(image.is_empty());
+}

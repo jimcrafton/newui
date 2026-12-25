@@ -9,6 +9,7 @@
 #include "newui/runloop.h"
 #include "newui/themedata.h"
 #include "newui/uicolormanager.h"
+#include "newui/utils.h"
 
 #include <uxtheme.h>
 
@@ -74,11 +75,11 @@ static NativeLResult dummyWndProc(NativeWindowHandle hWndHandle, NativeMessage m
 
 			if (changeStyle) {
 
-				LONG_PTR style = ::GetWindowLongPtr(newui::win32::toHWND(Application::instance().dummyWindowHandle()), GWL_STYLE);
+				LONG_PTR style = ::GetWindowLongPtrW(newui::win32::toHWND(Application::instance().dummyWindowHandle()), GWL_STYLE);
 				if (style & WS_POPUP) {
 					style &= ~WS_POPUP;
 					style |= WS_CHILD;
-					::SetWindowLongPtr(newui::win32::toHWND(Application::instance().dummyWindowHandle()), GWL_STYLE, style);
+					::SetWindowLongPtrW(newui::win32::toHWND(Application::instance().dummyWindowHandle()), GWL_STYLE, style);
 					::SetWindowPos(newui::win32::toHWND(Application::instance().dummyWindowHandle()), NULL, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED | SWP_NOACTIVATE);
 				}
 			}
@@ -105,7 +106,7 @@ static NativeLResult dummyWndProc(NativeWindowHandle hWndHandle, NativeMessage m
 		break;
 
 		case WM_DESTROY: {
-			result = DefWindowProcA(hWnd, message, wParam, lParam);			
+			result = DefWindowProcW(hWnd, message, wParam, lParam);			
 		}
 		break;
 
@@ -132,7 +133,7 @@ static NativeLResult dummyWndProc(NativeWindowHandle hWndHandle, NativeMessage m
 		case WM_COMMAND: {
 			HWND hwndCtl = (HWND)lParam;		
 			
-			result = DefWindowProcA(hWnd, message, wParam, lParam);
+			result = DefWindowProcW(hWnd, message, wParam, lParam);
 		}
 		break;
 
@@ -147,7 +148,7 @@ static NativeLResult dummyWndProc(NativeWindowHandle hWndHandle, NativeMessage m
 			else {				
 				
 			}
-			result = DefWindowProcA(hWnd, message, wParam, lParam);
+			result = DefWindowProcW(hWnd, message, wParam, lParam);
 		}
 		break;
 
@@ -156,17 +157,17 @@ static NativeLResult dummyWndProc(NativeWindowHandle hWndHandle, NativeMessage m
 			if (ODT_COMBOBOX == measureItem->CtlType) {
 				HWND hwndCtl = GetDlgItem(hWnd, measureItem->CtlID);
 
-				result = DefWindowProcA(hWnd, message, wParam, lParam);
+				result = DefWindowProcW(hWnd, message, wParam, lParam);
 			}
 			else {
-				result = DefWindowProcA(hWnd, message, wParam, lParam);
+				result = DefWindowProcW(hWnd, message, wParam, lParam);
 			}
 		}
 		break;
 		default: {
 			//post event?
 
-			result = DefWindowProcA(hWnd, message, wParam, lParam);
+			result = DefWindowProcW(hWnd, message, wParam, lParam);
 		}
 		break;
 	}
@@ -181,13 +182,13 @@ namespace {
 }
 
 void startPlatform(const std::string& appName, NativeInstanceHandle& instanceHandle, NativeWindowHandle& dummyWindowHandle) {
-	instanceHandle = newui::win32::toNativeInstance(::GetModuleHandle(NULL));
+	instanceHandle = newui::win32::toNativeInstance(::GetModuleHandleW(NULL));
 
 	// Declares this process per-monitor-v2 DPI aware, so Windows stops
 	// bitmap-stretching our windows on a non-96-DPI display (a
 	// DPI-unaware process renders blurry and wrong-sized there
 	// instead). Has to run before any window class is registered or
-	// any window created - RegisterClassExA/CreateWindowA below read
+	// any window created - RegisterClassExW/CreateWindowExW below read
 	// the calling thread's current DPI awareness context. Not fatal
 	// if it fails (e.g. pre-Windows 10 1703) - same "degrade, don't
 	// throw" convention as BufferedPaintInit() just below. This only
@@ -241,8 +242,8 @@ void startPlatform(const std::string& appName, NativeInstanceHandle& instanceHan
 	HWND parent = ::GetDesktopWindow();
 
 	//RegisterWin32ToolKitClass(::GetModuleHandleW(NULL));
-	WNDCLASSEXA wcex;
-	std::string className = "Application-dummy-" + appName;
+	WNDCLASSEXW wcex;
+	const std::wstring className = L"Application-dummy-" + utf8ToWide(appName);
 
 	wcex.cbSize = sizeof(wcex);
 
@@ -258,10 +259,10 @@ void startPlatform(const std::string& appName, NativeInstanceHandle& instanceHan
 	wcex.lpszClassName = className.c_str();
 	wcex.hIconSm = NULL;
 
-	::RegisterClassExA(&wcex);
+	::RegisterClassExW(&wcex);
 
 
-	dummyWindowHandle = newui::win32::toNativeHandle(::CreateWindowA(className.c_str(), NULL, WS_POPUP, 0, 0, 0, 0, parent, NULL, newui::win32::toHINSTANCE(instanceHandle), NULL));
+	dummyWindowHandle = newui::win32::toNativeHandle(::CreateWindowExW(0, className.c_str(), NULL, WS_POPUP, 0, 0, 0, 0, parent, NULL, newui::win32::toHINSTANCE(instanceHandle), NULL));
 }
 
 void stopPlatform() {

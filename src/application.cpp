@@ -6,6 +6,7 @@
 #include "newui/runloop.h"
 #include "newui/themedata.h"
 #include "newui/uicolormanager.h"
+#include "newui/utils.h"
 
 #include <cstdio>
 #include <stdexcept>

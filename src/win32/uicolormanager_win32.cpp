@@ -21,6 +21,11 @@ namespace {
 	using RefreshImmersiveColorPolicyStateFn = void(WINAPI*)();
 	using FlushMenuThemesFn = void(WINAPI*)();
 
+	// GetProcAddress takes an ordinal as a narrow string pointer.
+	LPCSTR exportOrdinal(WORD ordinal) {
+		return reinterpret_cast<LPCSTR>(static_cast<ULONG_PTR>(ordinal));
+	}
+
 	// Resolved once, lazily - loaded (never freed; this DLL is already
 	// permanently mapped into every themed process via comctl32/uxtheme's
 	// own normal use elsewhere in this codebase, e.g. OpenThemeData()) on
@@ -45,28 +50,28 @@ namespace {
 	// piggybacks on it rather than loading the module a second time.
 	SetPreferredAppModeFn setPreferredAppModeFn() {
 		static SetPreferredAppModeFn fn = (uxthemeModule() != nullptr)
-			? reinterpret_cast<SetPreferredAppModeFn>(::GetProcAddress(uxthemeModule(), MAKEINTRESOURCEA(135)))
+			? reinterpret_cast<SetPreferredAppModeFn>(::GetProcAddress(uxthemeModule(), exportOrdinal(135)))
 			: nullptr;
 		return fn;
 	}
 
 	AllowDarkModeForWindowFn allowDarkModeForWindowFn() {
 		static AllowDarkModeForWindowFn fn = (uxthemeModule() != nullptr)
-			? reinterpret_cast<AllowDarkModeForWindowFn>(::GetProcAddress(uxthemeModule(), MAKEINTRESOURCEA(133)))
+			? reinterpret_cast<AllowDarkModeForWindowFn>(::GetProcAddress(uxthemeModule(), exportOrdinal(133)))
 			: nullptr;
 		return fn;
 	}
 
 	RefreshImmersiveColorPolicyStateFn refreshImmersiveColorPolicyStateFn() {
 		static RefreshImmersiveColorPolicyStateFn fn = (uxthemeModule() != nullptr)
-			? reinterpret_cast<RefreshImmersiveColorPolicyStateFn>(::GetProcAddress(uxthemeModule(), MAKEINTRESOURCEA(104)))
+			? reinterpret_cast<RefreshImmersiveColorPolicyStateFn>(::GetProcAddress(uxthemeModule(), exportOrdinal(104)))
 			: nullptr;
 		return fn;
 	}
 
 	FlushMenuThemesFn flushMenuThemesFn() {
 		static FlushMenuThemesFn fn = (uxthemeModule() != nullptr)
-			? reinterpret_cast<FlushMenuThemesFn>(::GetProcAddress(uxthemeModule(), MAKEINTRESOURCEA(136)))
+			? reinterpret_cast<FlushMenuThemesFn>(::GetProcAddress(uxthemeModule(), exportOrdinal(136)))
 			: nullptr;
 		return fn;
 	}

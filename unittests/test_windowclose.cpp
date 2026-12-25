@@ -112,7 +112,7 @@ protected:
 // Destroying a Frame's window posts WM_QUIT, which later tests must not see.
 void drainQuitMessages() {
     MSG quit;
-    while (::PeekMessage(&quit, nullptr, WM_QUIT, WM_QUIT, PM_REMOVE)) {
+    while (::PeekMessageW(&quit, nullptr, WM_QUIT, WM_QUIT, PM_REMOVE)) {
     }
 }
 
@@ -124,7 +124,7 @@ protected:
 
 // What a user's click on the title bar X sends.
 void closeWindow(HWND window) {
-    ::SendMessage(window, WM_CLOSE, 0, 0);
+    ::SendMessageW(window, WM_CLOSE, 0, 0);
 }
 
 class PaneController : public newui::ViewController {

@@ -504,6 +504,26 @@ if(MSVC)
     set_source_files_properties(src/controls.cpp PROPERTIES COMPILE_OPTIONS "/bigobj")
 endif()
 
+if(WIN32)
+# Win32 calls name their W form (tools/checkWin32Wide.py); this catches any generic one that slips by. Private: apps choose for themselves.
+target_compile_definitions(newui PRIVATE UNICODE _UNICODE)
+
+# newui's strings and paths are UTF-8. In every executable that links newui this makes UTF-8 the process code page too (Windows 10 1903 or
+# later), so fopen, the streams, std::filesystem::path and main's argv take and give UTF-8.
+target_sources(newui INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/cmake/utf8CodePage.manifest)
+
+set(NEWUI_WIDE_CHECK_STAMP ${CMAKE_CURRENT_BINARY_DIR}/checkWin32Wide.stamp)
+file(GLOB_RECURSE NEWUI_WIDE_CHECK_FILES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/include/*.h ${CMAKE_CURRENT_SOURCE_DIR}/include/*.in
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/*.h ${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp)
+add_custom_command(OUTPUT ${NEWUI_WIDE_CHECK_STAMP}
+    COMMAND ${NEWUI_REFLECTGEN_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/tools/checkWin32Wide.py --stamp ${NEWUI_WIDE_CHECK_STAMP}
+    DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/tools/checkWin32Wide.py ${CMAKE_CURRENT_SOURCE_DIR}/tools/win32WideNames.txt ${NEWUI_WIDE_CHECK_FILES}
+    COMMENT "Checking that Win32 calls name their W form"
+    VERBATIM)
+add_custom_target(checkWin32Wide DEPENDS ${NEWUI_WIDE_CHECK_STAMP})
+add_dependencies(newui checkWin32Wide)
+endif()
+
 target_include_directories(newui PUBLIC
     include
     ${CMAKE_CURRENT_BINARY_DIR}/include
@@ -678,6 +698,7 @@ add_executable(newui_app
  "src/runloop.cpp" "include/newui/keyboard_constants.h" "include/newui/utils.h" "src/utils.cpp" "src/view.cpp" "include/newui/mouse_constants.h" "include/newui/color_constants.h" "include/newui/custom_message_constants.h" "src/viewstyle.cpp" "include/newui/reflectionio.h")
 
 target_link_libraries(newui_app PRIVATE newui)
+target_compile_definitions(newui_app PRIVATE UNICODE _UNICODE)
 
 add_subdirectory(examples)
 add_subdirectory(demos)
@@ -771,6 +792,7 @@ if(WIN32 OR (APPLE AND NOT CMAKE_SYSTEM_NAME STREQUAL "iOS") OR (CMAKE_SYSTEM_NA
     add_library(newui_automation STATIC include/newui/automation.h src/automation.cpp src/automation_platform.h)
     if(WIN32)
         target_sources(newui_automation PRIVATE src/win32/automation_win32.cpp)
+        target_compile_definitions(newui_automation PRIVATE UNICODE _UNICODE)
     elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         target_sources(newui_automation PRIVATE src/linux/wayland/automation_wayland.cpp src/common/automation_unixsocket.cpp)
         target_include_directories(newui_automation PRIVATE "${newui_wayland_generated_dir}")

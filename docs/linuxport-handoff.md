@@ -178,11 +178,12 @@ and what's open. Claude doesn't commit; changes stay in the working tree.
 * Plan 4.1 item 6. Left and Right, Shift+Left/Right, Backspace, Delete and overwrite typing in text controls step over
   a whole grapheme cluster (UAX 29): an emoji sequence (a family joined with ZWJs, a skin tone, a keycap), a flag, a
   letter with combining marks, "\r\n". They stepped by code point before, so the caret could land inside an emoji or
-  Backspace leave half a family behind. Backspace removes the whole cluster (as Windows does for emoji; for a letter
-  with a separate accent too).
+  Backspace leave half a family behind. Backspace removes an emoji sequence or a flag whole, and of a letter
+  with a separate accent only the accent (one code point at a time), on every platform.
 * Shared API: `TextStorage::nextCaretStop(offset)` / `previousCaretStop(offset)` (`text.h`, `text.cpp`), from
   libunibreak's grapheme breaking over the 1024 code units either side; text below U+0300 takes a shortcut without it.
-  `controls.cpp`'s `unitsBefore()`/`unitsAfter()` use them.
+  `TextLayoutEngine::nextCluster()` / `previousCluster()`, which `controls.cpp` uses, are these on Linux and the Mac;
+  on Windows a step also keeps to DirectWrite's clusters.
 * Build: libunibreak is on Linux already (`newui_textlibs`). Elsewhere its grapheme part (`unibreakbase.c`,
   `unibreakdef.c`, `emojidef.c`, `graphemebreak.c`) is an object library, `newui_graphemes`, compiled into the newui
   library itself, so applications link nothing new; no warnings (`/W0` or `-w`), no precompiled header. This is the

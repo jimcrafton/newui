@@ -164,9 +164,9 @@ bool FontManager::addFontFile(const std::string& path) {
 std::size_t FontManager::addFontDirectory(const std::string& directory) {
     std::error_code ec;
     std::size_t added = 0;
-    std::filesystem::recursive_directory_iterator it(directory, std::filesystem::directory_options::skip_permission_denied, ec);
+    std::filesystem::recursive_directory_iterator it(std::filesystem::u8path(directory), std::filesystem::directory_options::skip_permission_denied, ec);
     for (; !ec && it != std::filesystem::recursive_directory_iterator(); it.increment(ec)) {
-        if (it->is_regular_file(ec) && hasFontExtension(it->path()) && addFontFile(it->path().string())) {
+        if (it->is_regular_file(ec) && hasFontExtension(it->path()) && addFontFile(it->path().u8string())) {
             ++added;
         }
     }

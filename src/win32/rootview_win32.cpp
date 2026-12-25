@@ -41,7 +41,7 @@ namespace {
 	// where it is: creating it or clicking it must not take the keys from the window the user is typing in.
 	bool takesFocus(HWND view) {
 		HWND top = ::GetAncestor(view, GA_ROOT);
-		return top == nullptr || (::GetWindowLongPtr(top, GWL_EXSTYLE) & WS_EX_NOACTIVATE) == 0;
+		return top == nullptr || (::GetWindowLongPtrW(top, GWL_EXSTYLE) & WS_EX_NOACTIVATE) == 0;
 	}
 
 }
@@ -90,7 +90,7 @@ namespace newui {
 		}
 
 		void debugOutput(const char* message) {
-			::OutputDebugStringA(message);
+			::OutputDebugStringW(utf8ToWide(message).c_str());
 		}
 
 	}
@@ -239,7 +239,7 @@ namespace newui {
 				// Frame-owned call here harmless - Frame is already the one
 				// true owner of this RootView's bounds in that case, and
 				// this stays a deliberate no-op (falls through to
-				// DefWindowProcA) rather than a second, merely-redundant
+				// DefWindowProcW) rather than a second, merely-redundant
 				// path to the same result.
 				//
 				// bounds_.pos() here, not a hardcoded Point(0,0) - WM_SIZE's
@@ -612,16 +612,10 @@ namespace newui {
 						//eventType = Control::KEYBOARD_PRESSED;
 						eventType = keKeyPress;
 						keyCharVal = (int)wParam;
-						// The window class is ANSI, so a character outside ASCII arrives as a byte of the ANSI code page, not as its
-						// UTF-16 value (0x80 is the euro sign in code page 1252, not U+0080).
-						if (keyCharVal >= 0x80 && keyCharVal <= 0xFF && !::IsWindowUnicode(newui::win32::toHWND(viewHandle_))) {
-							const char byte = static_cast<char>(keyCharVal);
-							wchar_t wide = 0;
-							if (::MultiByteToWideChar(CP_ACP, 0, &byte, 1, &wide, 1) == 1) {
-								keyCharVal = wide;
-							}
-						}
-						if (keyCharVal < 0x80 && isgraph(keyCharVal)) {
+						if (keyCharVal >= 0x80) {
+							// The scan code of an injected character is not a key's, and could read as Tab.
+							keyData.VKeyCode = vkUndefined;
+						} else if (isgraph(keyCharVal)) {
 							keyData.VKeyCode = translateCharToVKCode(keyCharVal);
 						}
 					}
@@ -720,10 +714,10 @@ namespace newui {
 	RootView* RootView::fromWindow(NativeWindowHandle handle)
 	{
 		HWND hwnd = newui::win32::toHWND(handle);
-		if (hwnd == nullptr || !::IsWindow(hwnd) || ::GetWindowLongPtrA(hwnd, GWLP_WNDPROC) != reinterpret_cast<LONG_PTR>(&RootView::WndProc)) {
+		if (hwnd == nullptr || !::IsWindow(hwnd) || ::GetWindowLongPtrW(hwnd, GWLP_WNDPROC) != reinterpret_cast<LONG_PTR>(&RootView::WndProc)) {
 			return nullptr;
 		}
-		return reinterpret_cast<RootView*>(::GetWindowLongPtr(hwnd, GWLP_USERDATA));
+		return reinterpret_cast<RootView*>(::GetWindowLongPtrW(hwnd, GWLP_USERDATA));
 	}
 
 	NativeLResult RootView::WndProc(NativeWindowHandle hWndHandle, NativeMessage message, NativeWParam wParam, NativeLParam lParam)
@@ -732,17 +726,17 @@ namespace newui {
 		RootView* thisPtr = nullptr;
 		if (message == WM_NCCREATE) {
 			// Extract the 'this' pointer from CREATESTRUCT passed via CreateWindowEx
-			auto* cs = reinterpret_cast<CREATESTRUCT*>(lParam);
+			auto* cs = reinterpret_cast<CREATESTRUCTW*>(lParam);
 			thisPtr = reinterpret_cast<RootView*>(cs->lpCreateParams);
 			// Associate the pointer with the HWND for future messages
-			::SetWindowLongPtr(hWnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(thisPtr));
+			::SetWindowLongPtrW(hWnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(thisPtr));
 
 			// Save the handle inside the object
 			thisPtr->viewHandle_ = newui::win32::toNativeHandle(hWnd);
 			thisPtr->surface_->setWindow(hWnd);
 		}
 		else {
-			thisPtr = reinterpret_cast<RootView*>(::GetWindowLongPtr(hWnd, GWLP_USERDATA));
+			thisPtr = reinterpret_cast<RootView*>(::GetWindowLongPtrW(hWnd, GWLP_USERDATA));
 		}
 
 		if (thisPtr) {
@@ -753,7 +747,7 @@ namespace newui {
 				handled = thisPtr->handleMessage(message, wParam, lParam, lres);
 			}
 			if (!handled) {
-				return DefWindowProcA(hWnd, message, wParam, lParam);
+				return DefWindowProcW(hWnd, message, wParam, lParam);
 			}
 			else {
 				return lres;
@@ -784,8 +778,8 @@ namespace newui {
 
 		
 
-		WNDCLASSEXA wcex;
-		std::string className = "View" + name_;
+		WNDCLASSEXW wcex;
+		const std::wstring className = L"View" + utf8ToWide(name_);
 		wcex.cbSize = sizeof(wcex);
 
 		wcex.style = CS_HREDRAW | CS_VREDRAW | CS_DBLCLKS;
@@ -807,9 +801,9 @@ namespace newui {
 		preCreateHints(wndClassFlags, windowStyleFlags, windowExStyleFlags);
 		wcex.style = static_cast<UINT>(wndClassFlags);
 
-		RegisterClassExA(&wcex);
+		RegisterClassExW(&wcex);
 
-		auto hwnd = ::CreateWindowExA( static_cast<DWORD>(windowExStyleFlags), className.c_str(), "",
+		auto hwnd = ::CreateWindowExW( static_cast<DWORD>(windowExStyleFlags), className.c_str(), L"",
 						windowStyleFlags,
 						bounds_.left(),
 						bounds_.top(),
@@ -828,7 +822,7 @@ namespace newui {
 		}
 
 		//frameHandle_ was set in WndProc during WM_NCCREATE, so we can check it here
-		//should be the same as hwnd returned from CreateWindowExA
+		//should be the same as hwnd returned from CreateWindowExW
 		if (hwnd != newui::win32::toHWND(this->viewHandle_)) {
 			result = false;
 			return result;

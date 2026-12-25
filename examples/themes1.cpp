@@ -166,7 +166,7 @@ newui::SyncReturn ExitClicked(newui::MenuItem& item) {
     fflush(stdout);
 #ifdef _WIN32
     if (g_demoFrame != nullptr && newui::win32::toHWND(g_demoFrame->frameHandle()) != nullptr) {
-        ::SendMessage(newui::win32::toHWND(g_demoFrame->frameHandle()), WM_CLOSE, 0, 0);
+        ::SendMessageW(newui::win32::toHWND(g_demoFrame->frameHandle()), WM_CLOSE, 0, 0);
     }
 #else
     newui::Application::instance().runLoop().quit();

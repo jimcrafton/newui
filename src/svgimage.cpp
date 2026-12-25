@@ -11,6 +11,7 @@
 #include <cctype>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <string>
 #include <fstream>
 #include <vector>
@@ -111,7 +112,7 @@ bool renderSvgFile(const std::string& path, int width, int height, BLImage& outI
         return false;
     }
 
-    std::ifstream file(path, std::ios::binary | std::ios::ate);
+    std::ifstream file(std::filesystem::u8path(path), std::ios::binary | std::ios::ate);
     if (!file) {
         return false;
     }
@@ -125,8 +126,14 @@ bool renderSvgFile(const std::string& path, int width, int height, BLImage& outI
     if (!file.read(reinterpret_cast<char*>(bytes.data()), size)) {
         return false;
     }
+    return renderSvgText(std::string(reinterpret_cast<const char*>(bytes.data()), bytes.size()), width, height, outImage);
+}
 
-    const std::string scalable = scalableSvg(std::string(reinterpret_cast<const char*>(bytes.data()), bytes.size()));
+bool renderSvgText(const std::string& text, int width, int height, BLImage& outImage) {
+    if (width <= 0 || height <= 0 || text.empty()) {
+        return false;
+    }
+    const std::string scalable = scalableSvg(text);
     const waavs::ByteSpan chunk(reinterpret_cast<const std::uint8_t*>(scalable.data()), scalable.size());
     auto doc = waavs::SVGFactory::createFromChunk(chunk, double(width), double(height), 96.0);
     if (!doc) {
