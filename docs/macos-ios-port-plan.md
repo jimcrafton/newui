@@ -1,6 +1,7 @@
 # newui → macOS / iOS port plan
 
-Status: draft, 2026-11-20. Nothing implemented yet.
+Status, 2026-12-24: written 2026-11-20 as the design. Phases 0-3 are implemented on macOS, plus the Metal backend from
+Phase 6; iOS (Phases 4-5) is not started. Current state and next actions: [macport-handoff.md](macport-handoff.md).
 
 ## 1. Goal and shape
 
