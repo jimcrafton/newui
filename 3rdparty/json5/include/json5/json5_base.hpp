@@ -14,11 +14,8 @@
 #define JSON5_CLASS(_Name, ...) \
 	template <> struct json5::detail::class_wrapper<_Name> { \
 		static constexpr const char* names = #__VA_ARGS__; \
-		inline static auto make_named_tuple(_Name &out) noexcept { \
+		template <typename _Json5Self> inline static auto make_named_tuple( _Json5Self &out ) noexcept { \
 			return std::tuple( names, std::tie( _JSON5_CONCAT( _JSON5_PREFIX_OUT, ( __VA_ARGS__ ) ) ) ); \
-		} \
-		inline static auto make_named_tuple( const _Name &in ) noexcept { \
-			return std::tuple( names, std::tie( _JSON5_CONCAT( _JSON5_PREFIX_IN, ( __VA_ARGS__ ) ) ) ); \
 		} \
 	};
 
@@ -36,15 +33,10 @@
 #define JSON5_CLASS_INHERIT(_Name, _Base, ...) \
 	template <> struct json5::detail::class_wrapper<_Name> { \
 		static constexpr const char* names = #__VA_ARGS__; \
-		inline static auto make_named_tuple(_Name &out) noexcept { \
+		template <typename _Json5Self> inline static auto make_named_tuple( _Json5Self &out ) noexcept { \
 			return std::tuple_cat( \
-			                       json5::detail::class_wrapper<_Base>::make_named_tuple(out), \
-			                       std::tuple(names, std::tie( _JSON5_CONCAT(_JSON5_PREFIX_OUT, (__VA_ARGS__)) ))); \
-		} \
-		inline static auto make_named_tuple(const _Name &in) noexcept { \
-			return std::tuple_cat( \
-			                       json5::detail::class_wrapper<_Base>::make_named_tuple(in), \
-			                       std::tuple(names, std::tie( _JSON5_CONCAT(_JSON5_PREFIX_IN, (__VA_ARGS__)) ))); \
+			                       json5::detail::class_wrapper<_Base>::make_named_tuple( static_cast<std::conditional_t<std::is_const_v<_Json5Self>, const _Base, _Base> &>( out ) ), \
+			                       std::tuple( names, std::tie( _JSON5_CONCAT( _JSON5_PREFIX_OUT, ( __VA_ARGS__ ) ) ) ) ); \
 		} \
 	};
 
@@ -249,5 +241,4 @@ protected:
 #define _JSON5_CONCAT_15(_Prefix, _Args) _Prefix(_JSON5_FIRST _Args),_JSON5_CONCAT_14(_Prefix,_JSON5_TAIL _Args)
 #define _JSON5_CONCAT_16(_Prefix, _Args) _Prefix(_JSON5_FIRST _Args),_JSON5_CONCAT_15(_Prefix,_JSON5_TAIL _Args)
 
-#define _JSON5_PREFIX_IN(_X) in. _X
 #define _JSON5_PREFIX_OUT(_X) out. _X
