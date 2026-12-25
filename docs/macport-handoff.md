@@ -64,9 +64,14 @@ The "Windows build pending" notes in the dated sections below are history.
 
 1. **Merge `macport` into `port-merge`** (the user's to do). `origin/port-merge` lacks the two "reflection issues" commits,
    so layout files there still cannot set `selectedIndex`. Then build in `out/macos` and run the tests.
-2. **Look at presentation on screen** (user): run `animation1` with and without `NEWUI_PRESENT=metal`; drag, resize and watch
-   for tearing, stretched frames, flashes or wrong colors. `presentsWithTransaction` is off, so stretching during a live
-   resize is the likeliest fault.
+2. **Look at presentation on screen** (user): run `example1` (it animates its background color) with and without
+   `NEWUI_PRESENT=metal`; resize and watch for tearing, stretched frames, flashes or wrong colors.
+   `presentsWithTransaction` is off, so stretching during a live resize is the likeliest fault.
+   `animation1` is no use here: it is a command line program with no window.
+
+       cmake --build out/macos --config Debug --target example1
+       NEWUI_PRESENT=metal out/macos/Debug/example1.app/Contents/MacOS/example1
+
 3. **Check `sketch`'s Zoom, Spread and Apply drop-downs**, which showed no text on 2026-12-19. The `selectedIndex` fix is a
    likely cure (`sketch.newui` sets it), but this has not been checked.
 4. **Hand-test what only real hardware input can show:** `sketch` drawing and wheel zoom/pan (the wheel delta scale is

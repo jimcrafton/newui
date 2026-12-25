@@ -9,6 +9,7 @@
 #import <Metal/Metal.h>
 #import <QuartzCore/QuartzCore.h>
 
+#include <atomic>
 #include <utility>
 #include <vector>
 
@@ -70,6 +71,9 @@ namespace newui {
             [hostLayer addSublayer:layer];
             [CATransaction commit];
             gpuActive = true;
+            if (MetalPresentSurface::loggingEnabled()) {
+                NSLog(@"newui: presenting with Metal (%@)", device.name);
+            }
             return true;
         }
 
@@ -80,7 +84,9 @@ namespace newui {
             textures.clear();
             queue = nil;
             device = nil;
-            NSLog(@"newui: Metal present unavailable (%s); presenting through the layer", reason.c_str());
+            if (MetalPresentSurface::loggingEnabled()) {
+                NSLog(@"newui: Metal present unavailable (%s); presenting through the layer", reason.c_str());
+            }
         }
 
         void detachLayer() {
@@ -213,6 +219,13 @@ namespace newui {
         std::vector<std::pair<IOSurfaceRef, id<MTLCommandBuffer>>> pending;
         GpuPass pass;
     };
+
+    namespace {
+        std::atomic<bool> g_metalLogging{ true };
+    }
+
+    void MetalPresentSurface::setLoggingEnabled(bool enabled) { g_metalLogging = enabled; }
+    bool MetalPresentSurface::loggingEnabled() { return g_metalLogging; }
 
     MetalPresentSurface::MetalPresentSurface() : impl_(std::make_unique<Impl>()) {}
     MetalPresentSurface::~MetalPresentSurface() = default;
