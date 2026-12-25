@@ -1,4 +1,5 @@
 #include "newui/application.h"
+#include "newui/componentsettings.h"
 #include "newui/controls.h"
 #include "newui/dialogs.h"
 #include "newui/frame.h"
@@ -13,6 +14,9 @@
 
 #include <gtest/gtest.h>
 
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
 #include <string>
 #include <utility>
 #include <vector>
@@ -348,4 +352,39 @@ TEST(UnicodeWindows, ASettingNameArrivesWhole) {
     while (::PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
         ::DispatchMessageW(&message);
     }
+}
+
+// ---- File names ----
+
+TEST(UnicodeFileNames, NarrowPathsAreUtf8) {
+    const std::string name = "newuiFileName-" + std::to_string(::GetCurrentProcessId()) + "-\xD0\x96 \xE4\xB8\xAD \xCE\xA9 \xF0\x9F\x98\x80.txt";
+    const std::filesystem::path wide = std::filesystem::temp_directory_path() / newui::utf8ToWide(name);
+    EXPECT_EQ(::GetACP(), UINT(CP_UTF8));
+    EXPECT_EQ(std::filesystem::path(name).wstring(), newui::utf8ToWide(name));
+    EXPECT_EQ(wide.string(), newui::wideToUtf8(wide.wstring()));
+
+    std::ofstream(wide.string()) << "stream";
+    EXPECT_TRUE(std::filesystem::exists(wide)) << "a stream opened by a narrow name";
+    std::FILE* file = nullptr;
+    ASSERT_EQ(::fopen_s(&file, wide.string().c_str(), "rb"), 0);
+    char text[16] = {};
+    EXPECT_EQ(std::fread(text, 1, sizeof(text), file), 6u);
+    std::fclose(file);
+    EXPECT_STREQ(text, "stream");
+    std::filesystem::remove(wide);
+}
+
+TEST(UnicodeFileNames, SettingsAreKeptInAFolderOfAnyName) {
+    const std::filesystem::path folder = std::filesystem::temp_directory_path()
+        / newui::utf8ToWide("newuiSettings-" + std::to_string(::GetCurrentProcessId()) + "-\xD0\x96");
+    const std::string file = (folder / newui::utf8ToWide("\xE6\x97\xA5\xE6\x9C\xAC.json")).u8string();
+    newui::SettingsStore store(file);
+    store.set("window", "title", std::string("\xCE\xA9"));
+    ASSERT_TRUE(store.save());
+    EXPECT_TRUE(std::filesystem::exists(folder / L"\u65e5\u672c.json"));
+    newui::SettingsStore again(file);
+    ASSERT_TRUE(again.load());
+    ASSERT_NE(again.find("window", "title"), nullptr);
+    std::error_code ignored;
+    std::filesystem::remove_all(folder, ignored);
 }

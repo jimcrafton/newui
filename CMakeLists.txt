@@ -196,6 +196,10 @@ newui_add_reflectgen_output(newui)
 # Win32 calls name their W form (tools/checkWin32Wide.py); this catches any generic one that slips by. Private: apps choose for themselves.
 target_compile_definitions(newui PRIVATE UNICODE _UNICODE)
 
+# newui's strings and paths are UTF-8. In every executable that links newui this makes UTF-8 the process code page too (Windows 10 1903 or
+# later), so fopen, the streams, std::filesystem::path and main's argv take and give UTF-8.
+target_sources(newui INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/cmake/utf8CodePage.manifest)
+
 set(NEWUI_WIDE_CHECK_STAMP ${CMAKE_CURRENT_BINARY_DIR}/checkWin32Wide.stamp)
 file(GLOB_RECURSE NEWUI_WIDE_CHECK_FILES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/include/*.h ${CMAKE_CURRENT_SOURCE_DIR}/include/*.in
     ${CMAKE_CURRENT_SOURCE_DIR}/src/*.h ${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp)
