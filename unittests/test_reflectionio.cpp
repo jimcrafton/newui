@@ -26,6 +26,7 @@
 #include "newui/reflection.h"
 #include "newui/reflectionio.h"
 #include "newui/color.h"
+#include "newui/controls.h"
 #include "newui/subview.h"
 #include "newui/uicolormanager.h"
 #include "newui/viewstyle.h"
@@ -748,6 +749,40 @@ TEST(ReflectionIO, ViewLayoutIgnoredIsARealPropertyThatRoundTripsAndDefaultsToFa
     EXPECT_FALSE(defaulted->isLayoutIgnored());
 
     for (newui::View* v : { fresh, defaulted, static_cast<newui::View*>(view) }) {
+        v->destroy();
+        delete v;
+    }
+}
+
+// DropDownList::selectedIndex() is a std::optional<std::size_t>: a layout file has to be able to set it.
+TEST(ReflectionIO, DropDownListSelectedIndexRoundTripsAndDefaultsToNone) {
+    ObjectReader reader;
+    ASSERT_FALSE(json5::from_string(
+        "{ type: \"DropDownList\", model: { type: \"StringListModel\", items: [\"a\", \"b\", \"c\"] }, selectedIndex: 2 }",
+        reader.doc));
+    auto* loaded = dynamic_cast<newui::DropDownList*>(reader.readNew<newui::View>());
+    ASSERT_NE(loaded, nullptr);
+    EXPECT_EQ(loaded->selectedIndex(), std::optional<std::size_t>(2));
+
+    ObjectWriter writer;
+    writer.write(loaded);
+    const std::string text = json5::to_string(writer.doc);
+    EXPECT_NE(text.find("selectedIndex: 2"), std::string::npos) << text;
+
+    // Nothing selected writes no key, and no key reads back as nothing selected.
+    loaded->setSelectedIndex(std::nullopt);
+    ObjectWriter none;
+    none.write(loaded);
+    const std::string noneText = json5::to_string(none.doc);
+    EXPECT_EQ(noneText.find("selectedIndex"), std::string::npos) << noneText;
+
+    ObjectReader again;
+    ASSERT_FALSE(json5::from_string(noneText, again.doc));
+    auto* reloaded = dynamic_cast<newui::DropDownList*>(again.readNew<newui::View>());
+    ASSERT_NE(reloaded, nullptr);
+    EXPECT_FALSE(reloaded->selectedIndex().has_value());
+
+    for (newui::View* v : { static_cast<newui::View*>(loaded), static_cast<newui::View*>(reloaded) }) {
         v->destroy();
         delete v;
     }

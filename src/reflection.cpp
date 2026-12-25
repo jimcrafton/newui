@@ -26,7 +26,8 @@ namespace newui::reflection {
                      std::type_index(typeid(short)), std::type_index(typeid(unsigned short)),
                      std::type_index(typeid(int)), std::type_index(typeid(unsigned int)),
                      std::type_index(typeid(long)), std::type_index(typeid(unsigned long)),
-                     std::type_index(typeid(long long)), std::type_index(typeid(unsigned long long))}) {
+                     std::type_index(typeid(long long)), std::type_index(typeid(unsigned long long)),
+                     std::type_index(typeid(std::optional<std::size_t>))}) {
                 if (t == known) {
                     return true;
                 }
@@ -710,6 +711,13 @@ namespace newui::reflection {
                 reader->readDouble(valName, d);
                 val = d;
             }
+            else if (valType == typeid(std::optional<std::size_t>)) {
+                // e.g. DropDownList::selectedIndex - stored as a plain number; a negative one
+                // reads back as "nothing"
+                std::int32_t i = -1;
+                reader->readInt(valName, i);
+                val = i < 0 ? std::optional<std::size_t>() : std::optional<std::size_t>(static_cast<std::size_t>(i));
+            }
             else if (readIntegerValue(valType, valName, val, reader)) {
                 // handled: every integer type, matched by exact type (see readIntegerValue)
             }
@@ -774,6 +782,12 @@ namespace newui::reflection {
         }
         else if (valType == typeid(double)) {
             writer->writeDouble(valName, std::any_cast<double>(val));
+        }
+        else if (valType == typeid(std::optional<std::size_t>)) {
+            // An empty one writes nothing, so it reads back as the default.
+            if (const auto index = std::any_cast<std::optional<std::size_t>>(val)) {
+                writer->writeInt64(valName, *index, false);
+            }
         }
         else if (writeIntegerValue(valType, valName, val, writer)) {
             // handled: every integer type, matched by exact type (see writeIntegerValue)
