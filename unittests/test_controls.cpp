@@ -5006,6 +5006,11 @@ TEST(TextStyles, ARangesAnnotationBecomesALineAnnotationInTheStylesColor) {
     EXPECT_EQ(out.annotations[0].text, "'x' was not declared");
     EXPECT_EQ(out.annotations[0].color, Color(1.0f, 0.0f, 0.0f, 1.0f)) << "the style's decoration color";
     EXPECT_TRUE(out.annotations[0].lineBackground.isNull());
+
+    sheet->style("error")->setShowsAnnotation(false);
+    out = text::expandTextStyles(*sheet, { range });
+    EXPECT_TRUE(out.annotations.empty()) << "kept in the range, not drawn";
+    ASSERT_EQ(out.decorations.size(), 1u);
 }
 
 TEST(TextStyles, AStyleWithALineBackgroundTintsItsLineEvenWithoutAMessage) {

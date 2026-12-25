@@ -3,14 +3,20 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <random>
+#include <string>
 #include <vector>
 
 #include "newui/text.h"
 #include "newui/font.h"
 #include "newui/fontmanager.h"
 
+using newui::text::TextFold;
+using newui::text::TextFontRun;
+using newui::text::TextInlay;
 using newui::text::TextLayoutEngine;
 using newui::text::TextPosition;
+using newui::text::TextRange;
 using newui::text::TextStorage;
 
 TEST(TextLayoutEngine, WordWrapMakesTallerContentAndKeepsOneLineEntry) {
@@ -220,4 +226,278 @@ TEST(TextRenderer, DrawsInTheGivenColourAndColourRunsOverrideIt) {
     auto mixed = redAndBlue({ newui::text::TextColorRun{ 0, 4, newui::Color(0.0f, 0.0f, 1.0f, 1.0f) } });
     EXPECT_GT(mixed.second, 20);
     EXPECT_GT(mixed.first, 20);
+}
+
+// ---- What an update() keeps. ----
+
+namespace {
+    TextFontRun boldRun(std::size_t start, std::size_t length) {
+        TextFontRun run;
+        run.start = start;
+        run.length = length;
+        run.bold = true;
+        return run;
+    }
+
+    // Everything a line is laid out from, and where it ended up, against a from-scratch layout of the same input.
+    void expectSameAsFresh(const TextLayoutEngine& engine, const TextStorage& storage, const newui::Font& font,
+            const std::vector<TextFontRun>& runs, const std::vector<TextFold>& folds = {}, const std::vector<TextInlay>& inlays = {}) {
+        TextLayoutEngine fresh;
+        ASSERT_TRUE(fresh.update(storage, font, 500.0f, 200.0f, false, runs, folds, 4, inlays));
+        ASSERT_EQ(engine.lineCount(), fresh.lineCount());
+        for (std::size_t i = 0; i < fresh.lineCount(); ++i) {
+            SCOPED_TRACE("line " + std::to_string(i));
+            const TextLayoutEngine::LineContent a = engine.lineContent(i);
+            const TextLayoutEngine::LineContent b = fresh.lineContent(i);
+            EXPECT_EQ(engine.lineStart(i), fresh.lineStart(i));
+            EXPECT_EQ(engine.lineLength(i), fresh.lineLength(i));
+            EXPECT_EQ(engine.lineNumber(i), fresh.lineNumber(i));
+            EXPECT_TRUE(a.text == b.text);
+            EXPECT_TRUE(a.fontRuns == b.fontRuns);
+            ASSERT_EQ(a.segments.size(), b.segments.size());
+            for (std::size_t k = 0; k < a.segments.size(); ++k) {
+                EXPECT_EQ(a.segments[k].textStart, b.segments[k].textStart);
+                EXPECT_EQ(a.segments[k].layoutStart, b.segments[k].layoutStart);
+                EXPECT_EQ(a.segments[k].length, b.segments[k].length);
+            }
+            EXPECT_FLOAT_EQ(engine.lineTop(i), fresh.lineTop(i));
+            EXPECT_FLOAT_EQ(engine.lineHeight(i), fresh.lineHeight(i));
+        }
+        EXPECT_FLOAT_EQ(engine.contentWidth(), fresh.contentWidth());
+        EXPECT_FLOAT_EQ(engine.contentHeight(), fresh.contentHeight());
+    }
+
+    std::vector<std::size_t> layoutIds(const TextLayoutEngine& engine) {
+        std::vector<std::size_t> ids;
+        for (std::size_t i = 0; i < engine.lineCount(); ++i) {
+            ids.push_back(engine.lineContent(i).layoutId);
+        }
+        return ids;
+    }
+
+    // The lines whose layout is another one than in before (same line count).
+    std::vector<std::size_t> relaidLines(const TextLayoutEngine& engine, const std::vector<std::size_t>& before) {
+        const std::vector<std::size_t> now = layoutIds(engine);
+        std::vector<std::size_t> lines;
+        for (std::size_t i = 0; i < now.size(); ++i) {
+            if (i >= before.size() || now[i] != before[i]) {
+                lines.push_back(i);
+            }
+        }
+        return lines;
+    }
+
+    // Ten lines of nine characters and a break: line n starts at 10 * n.
+    std::u16string tenLines() {
+        std::u16string text;
+        for (int i = 0; i < 10; ++i) {
+            text += u"abc defgh";
+            text += i < 9 ? u"\n" : u"";
+        }
+        return text;
+    }
+}
+
+TEST(TextLayoutEngine, AFontRunChangeRelaysOnlyItsLines) {
+    TextLayoutEngine engine;
+    newui::Font font = testFont();
+    TextStorage storage(tenLines());
+    std::vector<TextFontRun> runs = { boldRun(10, 3), boldRun(50, 3), boldRun(84, 5) };
+    ASSERT_TRUE(engine.update(storage, font, 500.0f, 200.0f, false, runs));
+    EXPECT_EQ(engine.fullLayouts(), 1u);
+
+    // One line.
+    std::vector<std::size_t> before = layoutIds(engine);
+    runs[1].italic = true;
+    ASSERT_TRUE(engine.update(storage, font, 500.0f, 200.0f, false, runs));
+    EXPECT_EQ(relaidLines(engine, before), (std::vector<std::size_t>{ 5 }));
+    EXPECT_EQ(engine.layoutsBuiltLastUpdate(), 1u);
+    expectSameAsFresh(engine, storage, font, runs);
+
+    // Two distant ones, one of them taller now.
+    before = layoutIds(engine);
+    runs[0].fontSize = 40.0f;
+    runs[2].length = 2;
+    ASSERT_TRUE(engine.update(storage, font, 500.0f, 200.0f, false, runs));
+    EXPECT_EQ(relaidLines(engine, before), (std::vector<std::size_t>{ 1, 8 }));
+    expectSameAsFresh(engine, storage, font, runs);
+
+    // A run added, over a line break, and one taken away.
+    before = layoutIds(engine);
+    runs.erase(runs.begin());
+    runs.push_back(boldRun(25, 10));
+    ASSERT_TRUE(engine.update(storage, font, 500.0f, 200.0f, false, runs));
+    EXPECT_EQ(relaidLines(engine, before), (std::vector<std::size_t>{ 1, 2, 3 }));
+    expectSameAsFresh(engine, storage, font, runs);
+    EXPECT_EQ(engine.fullLayouts(), 1u);
+}
+
+TEST(TextLayoutEngine, TheSameLookFromOtherFontRunsRelaysNothing) {
+    TextLayoutEngine engine;
+    newui::Font font = testFont();
+    TextStorage storage(tenLines());
+    ASSERT_TRUE(engine.update(storage, font, 500.0f, 200.0f, false, { boldRun(30, 9), boldRun(40, 9) }));
+    const std::vector<std::size_t> before = layoutIds(engine);
+    // One run over both lines and the break between them.
+    ASSERT_TRUE(engine.update(storage, font, 500.0f, 200.0f, false, { boldRun(30, 19) }));
+    EXPECT_TRUE(relaidLines(engine, before).empty());
+    EXPECT_EQ(engine.layoutsBuiltLastUpdate(), 0u);
+    EXPECT_EQ(engine.fullLayouts(), 1u);
+}
+
+TEST(TextLayoutEngine, AnEditAndAFontRunChangeElsewhereKeepTheOtherLines) {
+    TextLayoutEngine engine;
+    newui::Font font = testFont();
+    TextStorage storage(tenLines());
+    std::vector<TextFontRun> runs = { boldRun(0, 3), boldRun(40, 3), boldRun(80, 3), boldRun(94, 5) };
+    ASSERT_TRUE(engine.update(storage, font, 500.0f, 200.0f, false, runs));
+
+    // A letter in line 4; the runs after it move along, and those in lines 0 and 8 change.
+    std::vector<std::size_t> before = layoutIds(engine);
+    storage.insert(45, u"x");
+    runs = { boldRun(0, 2), boldRun(40, 3), boldRun(83, 3), boldRun(95, 5) };
+    ASSERT_TRUE(engine.update(storage, font, 500.0f, 200.0f, false, runs));
+    EXPECT_EQ(relaidLines(engine, before), (std::vector<std::size_t>{ 0, 4, 8 }));
+    EXPECT_EQ(engine.layoutsBuiltLastUpdate(), 3u);
+    EXPECT_EQ(engine.fullLayouts(), 1u);
+    expectSameAsFresh(engine, storage, font, runs);
+
+    // Enter in line 4, and line 7 loses its bold: the lines after the edit move down one.
+    before = layoutIds(engine);
+    storage.insert(43, u"\n");
+    runs = { boldRun(0, 2), boldRun(40, 3), boldRun(96, 5) };
+    ASSERT_TRUE(engine.update(storage, font, 500.0f, 200.0f, false, runs));
+    EXPECT_EQ(engine.fullLayouts(), 1u);
+    const std::vector<std::size_t> after = layoutIds(engine);
+    ASSERT_EQ(after.size(), before.size() + 1);
+    EXPECT_EQ(std::vector<std::size_t>(after.begin(), after.begin() + 4), std::vector<std::size_t>(before.begin(), before.begin() + 4));
+    EXPECT_EQ(std::vector<std::size_t>(after.begin() + 6, after.begin() + 9), std::vector<std::size_t>(before.begin() + 5, before.begin() + 8));
+    EXPECT_NE(after[9], before[8]);
+    EXPECT_EQ(after[10], before[9]);
+    expectSameAsFresh(engine, storage, font, runs);
+}
+
+TEST(TextLayoutEngine, AFontRunOverAFoldStylesTheTextAroundItsPlaceholder) {
+    TextLayoutEngine engine;
+    newui::Font font = testFont();
+    TextStorage storage(tenLines());
+    const std::vector<TextFold> folds = { { 34, 20, u"...", true } };   // lines 3 to 5 are one
+    ASSERT_TRUE(engine.update(storage, font, 500.0f, 200.0f, false, {}, folds));
+    ASSERT_EQ(engine.lineCount(), 8u);
+
+    // From before the fold to past it.
+    std::vector<std::size_t> before = layoutIds(engine);
+    std::vector<TextFontRun> runs = { boldRun(32, 25) };
+    ASSERT_TRUE(engine.update(storage, font, 500.0f, 200.0f, false, runs, folds));
+    EXPECT_EQ(relaidLines(engine, before), (std::vector<std::size_t>{ 3 }));
+    EXPECT_EQ(engine.lineContent(3).fontRuns, (std::vector<TextFontRun>{ boldRun(2, 2), boldRun(7, 3) }));
+    expectSameAsFresh(engine, storage, font, runs, folds);
+
+    // Only in the hidden text: nothing to see.
+    before = layoutIds(engine);
+    runs.push_back(boldRun(40, 5));
+    ASSERT_TRUE(engine.update(storage, font, 500.0f, 200.0f, false, runs, folds));
+    EXPECT_TRUE(relaidLines(engine, before).empty());
+    EXPECT_EQ(engine.fullLayouts(), 1u);
+
+    // Another fold is a full layout.
+    ASSERT_TRUE(engine.update(storage, font, 500.0f, 200.0f, false, runs, {}));
+    EXPECT_EQ(engine.fullLayouts(), 2u);
+    expectSameAsFresh(engine, storage, font, runs);
+}
+
+TEST(TextLayoutEngine, FontRunsChangingOnMostLinesAreAFullLayout) {
+    TextLayoutEngine engine;
+    newui::Font font = testFont();
+    TextStorage storage(tenLines());
+    ASSERT_TRUE(engine.update(storage, font, 500.0f, 200.0f, false));
+
+    std::vector<TextFontRun> runs;
+    for (std::size_t line = 0; line < 5; ++line) {
+        runs.push_back(boldRun(line * 10, 3));
+    }
+    ASSERT_TRUE(engine.update(storage, font, 500.0f, 200.0f, false, runs));
+    EXPECT_EQ(engine.fullLayouts(), 1u) << "half of them is not most";
+    expectSameAsFresh(engine, storage, font, runs);
+
+    for (std::size_t line = 0; line < 10; ++line) {
+        runs.push_back(boldRun(line * 10 + 4, 2));
+    }
+    ASSERT_TRUE(engine.update(storage, font, 500.0f, 200.0f, false, runs));
+    EXPECT_EQ(engine.fullLayouts(), 2u);
+    expectSameAsFresh(engine, storage, font, runs);
+
+    // With an edit too.
+    runs.clear();
+    storage.insert(5, u"x");
+    ASSERT_TRUE(engine.update(storage, font, 500.0f, 200.0f, false, runs));
+    EXPECT_EQ(engine.fullLayouts(), 3u);
+    expectSameAsFresh(engine, storage, font, runs);
+}
+
+TEST(TextLayoutEngine, RandomEditsAndFontRunsMatchAFreshLayout) {
+    std::mt19937 random(20261225);
+    const auto pick = [&](std::size_t below) { return static_cast<std::size_t>(random() % below); };
+    const auto randomRun = [&](std::size_t size) {
+        TextFontRun run = boldRun(pick(size + 1), pick(4) == 0 ? pick(60) : pick(9));
+        run.bold = pick(2) == 0;
+        run.italic = pick(2) == 0;
+        run.underline = pick(4) == 0;
+        run.fontSize = pick(4) == 0 ? 20.0f : 0.0f;
+        return run;
+    };
+    const std::u16string inserts[] = { u"x", u"a", u"\n", u"\r", u"\r\n", u"one\ntwo\n", u"", u"abc defgh" };
+
+    newui::Font font = testFont();
+    TextStorage storage(tenLines() + u"\n" + tenLines() + u"\r\n" + tenLines());
+    std::vector<TextFontRun> runs;
+    for (int i = 0; i < 20; ++i) {
+        runs.push_back(randomRun(storage.length()));
+    }
+    std::vector<TextFold> folds = { { 150, 25, u"...", true } };
+    std::vector<TextInlay> inlays = { { 42, u"hint", newui::Color(), newui::Color() } };
+    TextLayoutEngine engine;
+    std::size_t updates = 0;
+    for (int round = 0; round < 300; ++round) {
+        SCOPED_TRACE("round " + std::to_string(round));
+        const std::size_t what = pick(4);
+        if (what != 0) {   // an edit: what follows it moves along, as a TextController does it
+            const std::size_t at = pick(storage.length() + 1);
+            const std::size_t left = storage.length() - at;
+            const std::size_t removed = pick(3) == 0 ? pick((left < 12 ? left : 12) + 1) : 0;
+            const std::u16string& inserted = inserts[pick(8)];
+            storage.replace(TextRange(at, removed), inserted);
+            const auto moved = [&](std::size_t p) {
+                return p < at ? p : p >= at + removed ? p - removed + inserted.size() : at + inserted.size();
+            };
+            for (TextFontRun& run : runs) {
+                const std::size_t end = moved(run.start + run.length);
+                run.start = moved(run.start);
+                run.length = end - run.start;
+            }
+            for (TextFold& fold : folds) {
+                const std::size_t end = moved(fold.end());
+                fold.start = moved(fold.start);
+                fold.length = end - fold.start;
+            }
+            for (TextInlay& inlay : inlays) {
+                inlay.offset = moved(inlay.offset);
+            }
+        }
+        if (what != 1) {   // a few runs change
+            for (std::size_t n = pick(3) + 1; n > 0; --n) {
+                runs[pick(runs.size())] = randomRun(storage.length());
+            }
+        }
+        ASSERT_TRUE(engine.update(storage, font, 500.0f, 200.0f, false, runs, folds, 4, inlays));
+        ++updates;
+        expectSameAsFresh(engine, storage, font, runs, folds, inlays);
+        if (::testing::Test::HasFailure()) {
+            return;
+        }
+    }
+#ifdef _WIN32
+    // Elsewhere a fold or inlay after an edit is a full layout.
+    EXPECT_LT(engine.fullLayouts(), updates / 4);
+#endif
 }

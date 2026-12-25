@@ -5,6 +5,7 @@
 // TextModel, drawTextDecoration) are in src/text.cpp.
 #include "newui/text.h"
 #include "../text_platform.h"
+#include "../fontruns.h"
 #include "newui/font.h"
 
 #include <CoreText/CoreText.h>
@@ -144,6 +145,8 @@ namespace newui::text {
             std::u16string text;         // what's laid out: the visible text with placeholders
             std::vector<LayoutSegment> segments;
             std::vector<Placeholder> placeholders;
+            std::vector<TextFontRun> fontRuns;   // in layout positions
+            std::size_t layoutId = 0;    // another one each time its rows are laid out
             std::vector<Row> rows;       // never empty
             std::vector<Decoration> decorations;
 
@@ -182,6 +185,8 @@ namespace newui::text {
         float contentWidth = 0.0f;
         float contentHeight = 0.0f;
         std::size_t lastBuilt = 0;
+        std::size_t fullLayouts = 0;
+        std::size_t nextLayoutId = 1;
 
         CTFontRef fontFor(const FontKey& k) {
             const std::string key = keyString(k);
@@ -332,7 +337,10 @@ namespace newui::text {
         const std::string baseKeyString = keyString(baseKey);
         const bool sameShape = baseKeyString == impl.lastFontKey && lastMaxWidth_ == maxWidth && lastMaxHeight_ == maxHeight
             && lastWordWrap_ == wordWrap && lastTabWidth_ == tabWidth && !impl.lines.empty();
-        if (sameShape && snapshot.equals(lastText_) && lastFontRuns_ == fontRuns && lastFolds_ == collapsed && lastInlays_ == sortedInlays) {
+        const bool sameText = sameShape && snapshot.equals(lastText_);
+        const bool sameStandIns = lastFolds_ == collapsed && lastInlays_ == sortedInlays;
+        if (sameText && sameStandIns && lastFontRuns_ == fontRuns) {
+            impl.lastBuilt = 0;   // nothing was laid out this time
             return true;
         }
 
@@ -363,12 +371,7 @@ namespace newui::text {
             paragraph = Cf<CTParagraphStyleRef>(CTParagraphStyleCreate(settings, 2));
         }
 
-        // Font runs by start, swept alongside the segments (which only move forward).
-        std::vector<const TextFontRun*> sortedRuns;
-        for (const TextFontRun& run : fontRuns) {
-            if (run.length > 0) { sortedRuns.push_back(&run); }
-        }
-        std::sort(sortedRuns.begin(), sortedRuns.end(), [](const TextFontRun* a, const TextFontRun* b) { return a->start < b->start; });
+        const detail::FontRunList sortedRuns = detail::sortedFontRuns(fontRuns);
 
         auto decorationFor = [](CTFontRef f, std::size_t from, std::size_t to, bool underline, bool strike) {
             Impl::Decoration d;
@@ -379,10 +382,12 @@ namespace newui::text {
             return d;
         };
 
-        // Lays out one line (segments / placeholders / text already filled in): its rows, and the runs on it.
-        std::size_t nextRun = 0;
-        std::vector<const TextFontRun*> activeRuns;
-        auto finish = [&](Impl::Line& line, std::vector<Impl::Line>& out) {
+        // Lays out one line (segments / placeholders / text / font runs already filled in): its rows.
+        auto finish = [&](Impl::Line& line) {
+            line.rows.clear();
+            line.decorations.clear();
+            line.layoutId = impl.nextLayoutId++;
+            ++impl.lastBuilt;
             const std::size_t n = line.text.size();
             Cf<CFStringRef> str(CFStringCreateWithCharacters(nullptr, reinterpret_cast<const UniChar*>(line.text.data()), static_cast<CFIndex>(n)));
             Cf<CFMutableAttributedStringRef> as(CFAttributedStringCreateMutable(nullptr, 0));
@@ -395,24 +400,15 @@ namespace newui::text {
                 if (font.underlined() || font.strikeThrough()) {
                     line.decorations.push_back(decorationFor(baseFont, 0, n, font.underlined(), font.strikeThrough()));
                 }
-                for (const LayoutSegment& segment : line.segments) {
-                    const std::size_t segEnd = segment.textStart + segment.length;
-                    while (nextRun < sortedRuns.size() && sortedRuns[nextRun]->start < segEnd) { activeRuns.push_back(sortedRuns[nextRun++]); }
-                    activeRuns.erase(std::remove_if(activeRuns.begin(), activeRuns.end(), [&](const TextFontRun* run) {
-                        return run->start + run->length <= segment.textStart;
-                    }), activeRuns.end());
-                    for (const TextFontRun* run : activeRuns) {
-                        const std::size_t a = std::max(run->start, segment.textStart);
-                        const std::size_t b = std::min(run->start + run->length, segEnd);
-                        if (b <= a) { continue; }
-                        const std::size_t la = segment.layoutStart + (a - segment.textStart);
-                        const FontKey key{ run->fontName.empty() ? font.name() : run->fontName,
-                            run->fontSize > 0.0f ? run->fontSize : font.size(), font.bold() || run->bold, font.italic() || run->italic };
-                        CTFontRef runFont = impl.fontFor(key);
-                        CFAttributedStringSetAttribute(as.get(), CFRangeMake(la, b - a), kCTFontAttributeName, runFont);
-                        if (run->underline || run->strikethrough) {
-                            line.decorations.push_back(decorationFor(runFont, la, la + (b - a), run->underline, run->strikethrough));
-                        }
+                for (const TextFontRun& run : line.fontRuns) {
+                    const std::size_t la = run.start;
+                    const std::size_t lb = run.start + run.length;
+                    const FontKey key{ run.fontName.empty() ? font.name() : run.fontName,
+                        run.fontSize > 0.0f ? run.fontSize : font.size(), font.bold() || run.bold, font.italic() || run.italic };
+                    CTFontRef runFont = impl.fontFor(key);
+                    CFAttributedStringSetAttribute(as.get(), CFRangeMake(la, lb - la), kCTFontAttributeName, runFont);
+                    if (run.underline || run.strikethrough) {
+                        line.decorations.push_back(decorationFor(runFont, la, lb, run.underline, run.strikethrough));
                     }
                 }
             }
@@ -447,7 +443,6 @@ namespace newui::text {
                 at += count;
             } while (at < n);
             line.height = rowTop;
-            out.push_back(std::move(line));
         };
 
         // Lays out the lines from text offset from (a line's start) until one would start at stopAt or past it, or the text ends.
@@ -456,12 +451,7 @@ namespace newui::text {
                 [](const TextFold& fold, std::size_t offset) { return fold.start < offset; }) - collapsed.begin());
             std::size_t nextInlay = static_cast<std::size_t>(std::lower_bound(sortedInlays.begin(), sortedInlays.end(), from,
                 [](const TextInlay& inlay, std::size_t offset) { return inlay.offset < offset; }) - sortedInlays.begin());
-            nextRun = static_cast<std::size_t>(std::lower_bound(sortedRuns.begin(), sortedRuns.end(), from,
-                [](const TextFontRun* run, std::size_t offset) { return run->start < offset; }) - sortedRuns.begin());
-            activeRuns.clear();
-            for (std::size_t i = 0; i < nextRun; ++i) {
-                if (sortedRuns[i]->start + sortedRuns[i]->length > from) { activeRuns.push_back(sortedRuns[i]); }   // began earlier
-            }
+            detail::FontRunSweep runSweep(sortedRuns);
             std::size_t pos = from;
             bool done = false;
             while (!done && pos < stopAt) {
@@ -508,61 +498,79 @@ namespace newui::text {
                     pos = done ? textSize : lineBreak + breakLength;
                     break;
                 }
-                finish(line, out);
+                runSweep.lineRuns(line.segments, line.fontRuns);
+                finish(line);
+                out.push_back(std::move(line));
             }
         };
 
-        // An edit re-lays out only the lines it touched: the lines wholly before the changed span, and the ones after it
-        // (moved by the edit's delta), are kept - provided nothing else about the layout changed.
-        std::vector<Impl::Line> old = std::move(impl.lines);
-        std::vector<Impl::Line> fresh;
-        std::size_t keepHead = 0, keepTailFrom = old.size();
-        std::ptrdiff_t delta = 0;
-        if (sameShape && lastFontRuns_ == fontRuns && lastFolds_ == collapsed && lastInlays_ == sortedInlays) {
+        impl.lastBuilt = 0;
+        std::vector<Impl::Line> lines = std::move(impl.lines);
+        // Whether lines has the new text's lines, their font runs aside; and what the edit replaced (nothing: no edit).
+        bool keptLines = sameText && sameStandIns;
+        std::size_t editStart = textSize;
+        std::size_t oldEditEnd = textSize;
+        std::size_t newEditEnd = textSize;
+        if (sameShape && !sameText && sameStandIns) {
+            // An edit re-lays out only the lines it touched: the lines wholly before the changed span, and the ones after
+            // it (moved by the edit's delta), are kept.
+            std::vector<Impl::Line> old = std::move(lines);
             const std::size_t oldSize = lastText_.length();
             const std::size_t shorter = std::min(oldSize, textSize);
             const std::size_t prefix = snapshot.commonPrefixLength(lastText_);
             const std::size_t suffix = snapshot.commonSuffixLength(lastText_, shorter - std::min(prefix, shorter));
-            delta = static_cast<std::ptrdiff_t>(textSize) - static_cast<std::ptrdiff_t>(oldSize);
+            const std::ptrdiff_t delta = static_cast<std::ptrdiff_t>(textSize) - static_cast<std::ptrdiff_t>(oldSize);
             // Lines ending (break included) strictly inside the unchanged prefix: a following char is unchanged too, so a
             // "\r" still can't have become half of a new "\r\n".
+            std::size_t keepHead = 0;
+            std::size_t keepTailFrom = old.size();
             while (keepHead < old.size() && old[keepHead].terminator > 0
                     && old[keepHead].end() + old[keepHead].terminator < prefix) {
                 ++keepHead;
             }
             // Lines starting past the unchanged suffix's first char (so the break before them is unchanged as well). Their
-            // text moves by delta, which folds, inlays or runs reaching past the edit would not follow - so those block it.
-            bool movable = delta == 0;
-            if (!movable) {
-                movable = true;
+            // text moves by delta, which folds or inlays reaching past the edit would not follow - so those block it.
+            bool movable = true;
+            if (delta != 0) {
                 for (const TextFold& f : collapsed) { movable = movable && f.start + f.length <= prefix; }
                 for (const TextInlay& i : sortedInlays) { movable = movable && i.offset <= prefix; }
-                for (const TextFontRun& r : fontRuns) { movable = movable && r.start + r.length <= prefix; }
             }
             if (movable) {
-                std::size_t j = old.size();
-                while (j > keepHead && old[j - 1].start > oldSize - suffix) { --j; }
-                keepTailFrom = j;
+                while (keepTailFrom > keepHead && old[keepTailFrom - 1].start > oldSize - suffix) { --keepTailFrom; }
             }
+            lines.clear();
+            lines.reserve(old.size() + 4);
+            for (std::size_t i = 0; i < keepHead; ++i) { lines.push_back(std::move(old[i])); }
+            const std::size_t from = keepHead == 0 ? 0 : lines.back().end() + lines.back().terminator;
+            const std::size_t stopAt = keepTailFrom < old.size()
+                ? static_cast<std::size_t>(static_cast<std::ptrdiff_t>(old[keepTailFrom].start) + delta) : textSize + 1;
+            build(from, stopAt, lines);
+            for (std::size_t i = keepTailFrom; i < old.size(); ++i) {
+                Impl::Line& line = old[i];
+                line.start = static_cast<std::size_t>(static_cast<std::ptrdiff_t>(line.start) + delta);
+                for (LayoutSegment& seg : line.segments) { seg.textStart = static_cast<std::size_t>(static_cast<std::ptrdiff_t>(seg.textStart) + delta); }
+                for (Impl::Placeholder& p : line.placeholders) {
+                    p.foldStart = static_cast<std::size_t>(static_cast<std::ptrdiff_t>(p.foldStart) + delta);
+                    p.foldEnd = static_cast<std::size_t>(static_cast<std::ptrdiff_t>(p.foldEnd) + delta);
+                }
+                lines.push_back(std::move(line));
+            }
+            keptLines = true;
+            editStart = prefix;
+            oldEditEnd = oldSize - suffix;
+            newEditEnd = textSize - suffix;
         }
-        std::vector<Impl::Line> lines;
-        lines.reserve(old.size() + 4);
-        for (std::size_t i = 0; i < keepHead; ++i) { lines.push_back(std::move(old[i])); }
-        const std::size_t from = keepHead == 0 ? 0 : lines.back().end() + lines.back().terminator;
-        const std::size_t stopAt = keepTailFrom < old.size()
-            ? static_cast<std::size_t>(static_cast<std::ptrdiff_t>(old[keepTailFrom].start) + delta) : textSize + 1;
-        build(from, stopAt, fresh);
-        impl.lastBuilt = fresh.size();
-        for (auto& line : fresh) { lines.push_back(std::move(line)); }
-        for (std::size_t i = keepTailFrom; i < old.size(); ++i) {
-            Impl::Line& line = old[i];
-            line.start = static_cast<std::size_t>(static_cast<std::ptrdiff_t>(line.start) + delta);
-            for (LayoutSegment& seg : line.segments) { seg.textStart = static_cast<std::size_t>(static_cast<std::ptrdiff_t>(seg.textStart) + delta); }
-            for (Impl::Placeholder& p : line.placeholders) {
-                p.foldStart = static_cast<std::size_t>(static_cast<std::ptrdiff_t>(p.foldStart) + delta);
-                p.foldEnd = static_cast<std::size_t>(static_cast<std::ptrdiff_t>(p.foldEnd) + delta);
-            }
-            lines.push_back(std::move(line));
+        // Then the lines whose font runs are different now (after an edit: any but the rebuilt ones, which have theirs).
+        if (keptLines) {
+            const std::vector<detail::IndexSpan> changed = detail::changedFontRuns(
+                detail::sortedFontRuns(lastFontRuns_), sortedRuns, editStart, oldEditEnd, newEditEnd);
+            keptLines = detail::refreshFontRuns(lines, sortedRuns, changed, finish);
+        }
+        if (!keptLines) {
+            ++impl.fullLayouts;
+            impl.lastBuilt = 0;
+            lines.clear();
+            build(0, textSize + 1, lines);
         }
 
         // Tops, line numbers and the content's extent, over every line.
@@ -761,6 +769,15 @@ namespace newui::text {
         return line < impl_->lines.size() ? impl_->lines[line].top + impl_->lines[line].rows.front().ascent : 0.0f;
     }
     std::size_t TextLayoutEngine::layoutsBuiltLastUpdate() const { return impl_->lastBuilt; }
+    std::size_t TextLayoutEngine::fullLayouts() const { return impl_->fullLayouts; }
+
+    TextLayoutEngine::LineContent TextLayoutEngine::lineContent(std::size_t line) const {
+        if (line >= impl_->lines.size()) {
+            return LineContent();
+        }
+        const Impl::Line& from = impl_->lines[line];
+        return LineContent{ from.text, from.segments, from.fontRuns, from.layoutId };
+    }
 
     // ---- TextRenderer ----
 

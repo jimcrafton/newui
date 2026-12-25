@@ -72,6 +72,10 @@ namespace newui {
         const Color& lineBackgroundColor() const { return lineBackgroundColor_; }
         void setLineBackgroundColor(const Color& color) { lineBackgroundColor_ = color; }
 
+        // False: a range's annotation isn't drawn after its line (it stays in the range, for a tooltip or a list).
+        bool showsAnnotation() const { return showsAnnotation_; }
+        void setShowsAnnotation(bool shows) { showsAnnotation_ = shows; }
+
         // Null: nothing. Else the text in a range of this style is drawn in this color composited (overlayComposite())
         // over the color it would have had without it - the color of the range's own style, or of another range
         // there, or the control's text color. A translucent background color in SrcOver fades the text toward the
@@ -90,6 +94,7 @@ namespace newui {
         bool italic_ = false;
         bool underline_ = false;
         bool strikethrough_ = false;
+        bool showsAnnotation_ = true;
         Color color_ = Color::null();
         Color backgroundColor_ = Color::null();
         text::TextDecorationKind decoration_ = text::TextDecorationKind::None;

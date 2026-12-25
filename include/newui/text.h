@@ -1089,6 +1089,17 @@ namespace newui::text {
         bool foldAtPoint(const Point& localPoint, std::size_t& outFoldStart) const;
         // How many line layouts the last rebuilding update() created (the rest were reused).
         std::size_t layoutsBuiltLastUpdate() const;
+        // How many update()s laid out the text from scratch, rather than keeping the lines they had: a first layout, a
+        // different font, width, fold or inlay, or font runs that changed on most lines.
+        std::size_t fullLayouts() const;
+        // What a line is laid out from (for tests). id: another one each time the line is laid out again.
+        struct LineContent {
+            std::u16string text;                  // with placeholders
+            std::vector<LayoutSegment> segments;
+            std::vector<TextFontRun> fontRuns;    // in layout positions
+            std::size_t layoutId = 0;
+        };
+        LineContent lineContent(std::size_t line) const;
 
         // The spaces, tabs, stray carriage returns and line endings on lines within [top, bottom)
         // - not in collapsed folds' hidden text.
