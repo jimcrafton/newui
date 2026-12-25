@@ -3,10 +3,12 @@
 // What the platforms' TextLayoutEngines share about font runs: which of them a line shows, and which lines a changed
 // list of them touches (win32/text_win32.cpp, apple/text_apple.cpp, linux/text_linux.cpp).
 
+#include "linelist.h"
 #include "newui/text.h"
 
 #include <algorithm>
 #include <cstddef>
+#include <utility>
 #include <vector>
 
 namespace newui::text::detail {
@@ -142,22 +144,17 @@ namespace newui::text::detail {
 
     // Gives the lines changed touches their font runs again, and calls relayout(line) on each whose runs are different
     // now. If that is more than half the lines, returns false and leaves them alone: laying out the whole text is no
-    // slower. Line: start, segments and fontRuns, sorted by start.
+    // slower. Needs lines.update() after it.
     template <typename Line, typename Relayout>
-    bool refreshFontRuns(std::vector<Line>& lines, const FontRunList& runs, const std::vector<IndexSpan>& changed,
+    bool refreshFontRuns(LineList<Line>& lines, const FontRunList& runs, const std::vector<IndexSpan>& changed,
             Relayout relayout) {
-        const auto lineAt = [&](std::size_t offset) {
-            const auto after = std::upper_bound(lines.begin(), lines.end(), offset,
-                [](std::size_t value, const Line& line) { return value < line.start; });
-            return after == lines.begin() ? 0 : static_cast<std::size_t>(after - lines.begin()) - 1;
-        };
         std::vector<IndexSpan> touched;
         std::size_t next = 0;
         std::size_t count = 0;
         for (const IndexSpan& span : changed) {
-            const std::size_t first = lineAt(span.start);
+            const std::size_t first = lines.forOffset(span.start);
             const std::size_t from = first > next ? first : next;
-            const std::size_t to = lineAt(span.end - 1) + 1;
+            const std::size_t to = lines.forOffset(span.end - 1) + 1;
             if (to > from) {
                 touched.push_back({ from, to });
                 count += to - from;
@@ -173,12 +170,49 @@ namespace newui::text::detail {
             for (std::size_t i = span.start; i < span.end; ++i) {
                 sweep.lineRuns(lines[i].segments, lineRuns);
                 if (lineRuns != lines[i].fontRuns) {
-                    lines[i].fontRuns.swap(lineRuns);
-                    relayout(lines[i]);
+                    Line& line = lines.change(i);
+                    line.fontRuns.swap(lineRuns);
+                    relayout(line);
                 }
             }
         }
         return true;
+    }
+
+    // Gives the lines of the text as it is now the font runs they show, where those are not what they were at the last
+    // layout (before): see refreshFontRuns(). edit: what the text's edits since replaced; its lines have theirs.
+    template <typename Line, typename Relayout>
+    bool updateFontRuns(LineList<Line>& lines, const EditedRuns<TextFontRun>& before, const EditedRuns<TextFontRun>& after,
+            const EditSpan& edit, Relayout relayout) {
+        const bool edited = edit.start != edit.oldEnd || edit.start != edit.newEnd;
+        if (!edited && after.sameAs(before)) {
+            return true;
+        }
+        std::pair<std::size_t, std::size_t> stretch;
+        std::size_t growth = 0;
+        if (after.editedSince(before, stretch, growth) && growth == edit.newEnd - edit.oldEnd) {
+            // They moved along with the text: a line can only differ between where the edits were made and where they show
+            // (a letter typed among others like it shows after them).
+            const std::size_t from = edited && edit.start < stretch.first ? edit.start : stretch.first;
+            std::size_t to = edited && edit.newEnd > stretch.second ? edit.newEnd : stretch.second;
+            // Two runs an edit made start together may have changed order: for as far as both reach.
+            std::size_t longest = 0;
+            std::size_t second = 0;
+            for (const TextFontRun& run : after.touching(from, to + 1)) {
+                if (run.start >= from) {
+                    const std::size_t end = run.start + run.length;
+                    second = end > longest ? longest : end > second ? end : second;
+                    longest = end > longest ? end : longest;
+                }
+            }
+            to = second > to ? second : to;
+            const Line& last = lines[lines.forOffset(to)];
+            const std::size_t lastEnd = last.end();
+            const std::vector<TextFontRun> nearby = after.touching(lines[lines.forOffset(from)].start, lastEnd);
+            return refreshFontRuns(lines, sortedFontRuns(nearby), { { from, to + 1 } }, relayout);
+        }
+        return refreshFontRuns(lines, sortedFontRuns(after.all()),
+            changedFontRuns(sortedFontRuns(before.all()), sortedFontRuns(after.all()), edit.start, edit.oldEnd, edit.newEnd), relayout);
     }
 
 }

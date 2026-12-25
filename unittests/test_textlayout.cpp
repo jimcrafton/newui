@@ -7,10 +7,13 @@
 #include <string>
 #include <vector>
 
+#include "../src/linelist.h"
 #include "newui/text.h"
 #include "newui/font.h"
 #include "newui/fontmanager.h"
 
+using newui::text::EditedRuns;
+using newui::text::TextEdit;
 using newui::text::TextFold;
 using newui::text::TextFontRun;
 using newui::text::TextInlay;
@@ -496,8 +499,231 @@ TEST(TextLayoutEngine, RandomEditsAndFontRunsMatchAFreshLayout) {
             return;
         }
     }
-#ifdef _WIN32
-    // Elsewhere a fold or inlay after an edit is a full layout.
     EXPECT_LT(engine.fullLayouts(), updates / 4);
-#endif
+}
+
+// ---- texts of more than one block of lines (LineList) ----
+
+namespace {
+    struct PlainLine {
+        struct Stand {
+            std::size_t foldStart = 0;
+            std::size_t foldEnd = 0;
+        };
+        std::size_t start = 0;
+        std::size_t length = 0;
+        std::size_t terminator = 1;
+        std::size_t textLine = 0;
+        std::size_t textLines = 1;
+        float top = 0.0f;
+        float height = 0.0f;
+        float width = 0.0f;
+        std::vector<newui::text::LayoutSegment> segments;
+        std::vector<Stand> placeholders;
+    };
+}
+
+TEST(LineList, ReplacingLinesMatchesAPlainList) {
+    std::mt19937 random(20261226);
+    const auto pick = [&](std::size_t below) { return static_cast<std::size_t>(random() % below); };
+    const auto newLines = [&](std::size_t count) {
+        std::vector<PlainLine> lines(count);
+        for (PlainLine& line : lines) {
+            line.start = pick(1000);   // wrong: the list has to place it
+            line.length = pick(40);
+            line.textLines = pick(20) == 0 ? 3 : 1;
+            line.height = pick(5) == 0 ? 21.28f : 15.96f;
+            line.width = static_cast<float>(pick(900));
+            line.segments = { { line.start, 0, 2 }, { line.start + 5, 2, 1 } };
+            line.placeholders = { { line.start + 2, line.start + 5 } };
+        }
+        return lines;
+    };
+    const std::size_t block = newui::text::detail::LineList<PlainLine>::kBlockLines;
+
+    std::vector<PlainLine> plain = newLines(block * 5);
+    newui::text::detail::LineList<PlainLine> list;
+    list.assign(std::vector<PlainLine>(plain));
+    list.update();
+    for (int round = 0; round < 250; ++round) {
+        SCOPED_TRACE("round " + std::to_string(round));
+        const std::size_t first = pick(plain.size());
+        const std::size_t left = plain.size() - first;
+        const std::size_t most = pick(6) == 0 ? block * 3 : pick(3) == 0 ? 60 : 1;
+        const std::size_t last = first + 1 + pick(left < most ? left : most);
+        std::vector<PlainLine> with = newLines(pick(8) == 0 ? 1 + pick(block * 4) : pick(2) == 0 ? last - first : 1 + pick(3));
+        plain.erase(plain.begin() + static_cast<std::ptrdiff_t>(first), plain.begin() + static_cast<std::ptrdiff_t>(last));
+        plain.insert(plain.begin() + static_cast<std::ptrdiff_t>(first), with.begin(), with.end());
+        list.replace(first, last, std::move(with));
+        list.update();
+        const std::size_t changed = pick(plain.size());
+        plain[changed].height = list.change(changed).height = 30.0f;
+        list.update();
+
+        ASSERT_EQ(list.size(), plain.size());
+        std::size_t start = 0;
+        std::size_t textLine = 0;
+        double top = 0.0;
+        float width = 0.0f;
+        for (std::size_t i = 0; i < plain.size(); ++i) {
+            const PlainLine& line = list[i];
+            ASSERT_EQ(line.length, plain[i].length) << i;
+            ASSERT_EQ(line.start, start) << i;
+            ASSERT_EQ(line.textLine, textLine) << i;
+            ASSERT_EQ(line.top, static_cast<float>(top)) << i;
+            ASSERT_EQ(line.segments[0].textStart, start) << i;
+            ASSERT_EQ(line.segments[1].textStart, start + 5) << i;
+            ASSERT_EQ(line.placeholders[0].foldStart, start + 2) << i;
+            ASSERT_EQ(line.placeholders[0].foldEnd, start + 5) << i;
+            start += line.length + line.terminator;
+            textLine += line.textLines;
+            top += line.height;
+            width = line.width > width ? line.width : width;
+        }
+        ASSERT_EQ(list.height(), static_cast<float>(top));
+        ASSERT_EQ(list.width(), width);
+        for (int n = 0; n < 20; ++n) {
+            const std::size_t i = pick(plain.size());
+            const PlainLine line = list[i];
+            ASSERT_EQ(list.forOffset(line.start + pick(line.length + 1)), i);
+            ASSERT_EQ(list.forY(line.top), i);
+            ASSERT_EQ(list.forY(line.top + line.height * 0.5f), i);
+        }
+        ASSERT_EQ(list.forOffset(start + 100), plain.size() - 1);
+        ASSERT_EQ(list.forY(-5.0f), 0u);
+        ASSERT_EQ(list.forY(static_cast<float>(top) + 50.0f), plain.size() - 1);
+    }
+}
+
+TEST(TextLayoutEngine, EditsInALongTextMatchAFreshLayout) {
+    std::u16string lines;
+    for (int i = 0; i < 300; ++i) {
+        lines += tenLines() + u"\n";
+    }
+    std::u16string many;
+    for (int i = 0; i < 1500; ++i) {
+        many += u"new\n";
+    }
+    newui::Font font = testFont();
+    TextStorage storage(lines);
+    TextLayoutEngine engine;
+    ASSERT_TRUE(engine.update(storage, font, 500.0f, 200.0f, false));
+    std::vector<TextFold> folds = { { 25000, 40, u"...", true } };
+    ASSERT_TRUE(engine.update(storage, font, 500.0f, 200.0f, false, {}, folds));
+    ASSERT_EQ(engine.fullLayouts(), 2u);
+
+    const auto edit = [&](std::size_t at, std::size_t removed, const std::u16string& inserted) {
+        storage.replace(TextRange(at, removed), inserted);
+        folds[0].start = folds[0].start - (at < folds[0].start ? removed : 0) + (at < folds[0].start ? inserted.size() : 0);
+        ASSERT_TRUE(engine.update(storage, font, 500.0f, 200.0f, false, {}, folds));
+        EXPECT_EQ(engine.fullLayouts(), 2u);
+        expectSameAsFresh(engine, storage, font, {}, folds);
+    };
+    edit(3, 0, u"x");
+    EXPECT_EQ(engine.layoutsBuiltLastUpdate(), 1u);
+    edit(3, 0, u"\n");
+    EXPECT_EQ(engine.layoutsBuiltLastUpdate(), 2u);
+    edit(5120, 0, many);
+    edit(4000, 9000, u"y");
+    edit(storage.length(), 0, u"the end is wider than any other line is");
+    edit(0, 1, u"");
+    edit(storage.length() - 30, 30, u"");
+}
+
+// ---- ranges that follow the text's edits ----
+
+TEST(EditedRuns, TouchingAnswersLikeTheMovedRuns) {
+    std::mt19937 random(20261227);
+    const auto pick = [&](std::size_t below) { return static_cast<std::size_t>(random() % below); };
+    std::size_t size = 60000;
+    std::vector<TextFontRun> plain;
+    for (int i = 0; i < 5000; ++i) {
+        plain.push_back(boldRun(pick(size), pick(200) == 0 ? pick(5000) : 1 + pick(12)));
+        plain.back().fontSize = static_cast<float>(i);   // tells them apart
+    }
+    std::sort(plain.begin(), plain.begin() + 4000, [](const TextFontRun& a, const TextFontRun& b) { return a.start < b.start; });
+    EditedRuns<TextFontRun> runs;
+    runs.set(plain);
+    std::size_t at = 0;
+    for (int round = 0; round < 600; ++round) {
+        SCOPED_TRACE("round " + std::to_string(round));
+        const EditedRuns<TextFontRun> earlier = runs;
+        const std::vector<TextFontRun> plainEarlier = plain;
+        at = pick(4) == 0 ? pick(size + 1) : at;   // else it goes on where it was, as typing does
+        const std::size_t left = size - at;
+        const TextEdit edit{ at, pick(3) == 0 ? pick((left < 30 ? left : 30) + 1) : 0, pick(4) };
+        at += edit.inserted;
+        size = size - edit.removed + edit.inserted;
+        runs.edit(edit);
+        newui::text::adjustForEdit(plain, edit);
+
+        const std::size_t from = pick(3) == 0 ? edit.start : pick(size);
+        const std::size_t to = from + 1 + pick(400);
+        std::vector<TextFontRun> expected;
+        for (const TextFontRun& run : plain) {
+            if (run.start < to && run.start + run.length > from) {
+                expected.push_back(run);
+            }
+        }
+        ASSERT_EQ(runs.touching(from, to), expected);
+        std::pair<std::size_t, std::size_t> stretch;
+        std::size_t growth = 0;
+        EXPECT_FALSE(runs.sameAs(earlier));
+        if (runs.editedSince(earlier, stretch, growth)) {
+            EXPECT_LE(stretch.first, edit.start);
+            EXPECT_GE(stretch.second, edit.start + edit.inserted);
+            EXPECT_EQ(growth, edit.inserted - edit.removed);
+        }
+        if (round % 97 == 0) {
+            ASSERT_EQ(runs.all(), plain);
+            ASSERT_EQ(earlier.all(), plainEarlier) << "a copy keeps its own";
+        }
+    }
+    ASSERT_EQ(runs.all(), plain);
+}
+
+TEST(TextLayoutEngine, FontRunsMovedWithTheTextMatchAFreshLayout) {
+    std::mt19937 random(20261228);
+    const auto pick = [&](std::size_t below) { return static_cast<std::size_t>(random() % below); };
+    // Lines that look alike, so where an edit shows in the text is not where it was made.
+    const std::u16string inserts[] = { u"a", u"a\n", u"\n", u"\n\n", u"ab\nab\n", u"\r", u"" };
+    std::u16string text;
+    for (int i = 0; i < 60; ++i) {
+        text += i % 3 == 0 ? u"a\n" : i % 3 == 1 ? u"\n" : u"ab\nab\n";
+    }
+    newui::Font font = testFont();
+    TextStorage storage(text);
+    EditedRuns<TextFontRun> runs;
+    const auto newRuns = [&]() {
+        std::vector<TextFontRun> made;
+        for (int i = 0; i < 25; ++i) {
+            made.push_back(boldRun(pick(storage.length()), 1 + pick(pick(5) == 0 ? 40 : 5)));
+            made.back().fontSize = static_cast<float>(10 + i % 3);
+        }
+        runs.set(std::move(made));
+    };
+    newRuns();
+    TextLayoutEngine engine;
+    std::size_t updates = 0;
+    for (int round = 0; round < 1000; ++round) {
+        SCOPED_TRACE("round " + std::to_string(round));
+        for (std::size_t n = 1 + pick(3); n > 0; --n) {   // some of them between two layouts
+            const std::size_t at = pick(storage.length() + 1);
+            const std::size_t left = storage.length() - at;
+            const std::size_t removed = pick(2) == 0 ? pick((left < 5 ? left : 5) + 1) : 0;
+            const std::u16string& inserted = inserts[pick(7)];
+            storage.replace(TextRange(at, removed), inserted);
+            runs.edit({ at, removed, inserted.size() });
+        }
+        if (pick(20) == 0) {
+            newRuns();
+        }
+        ASSERT_TRUE(engine.update(storage, runs, font, 500.0f, 200.0f, false, {}, 4, {}));
+        ++updates;
+        expectSameAsFresh(engine, storage, font, runs.all());
+        if (::testing::Test::HasFailure()) {
+            return;
+        }
+    }
+    EXPECT_LT(engine.fullLayouts(), updates / 3);
 }

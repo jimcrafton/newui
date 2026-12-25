@@ -2624,6 +2624,7 @@ namespace newui {
         modelConnections_.push_back(model->onBeforeRangeChanged.add(this, &TextController::handleModelBeforeRangeChanged));
         modelConnections_.push_back(model->onAfterChar.add(this, &TextController::handleModelAfterChar));
         modelConnections_.push_back(model->onAfterRangeChanged.add(this, &TextController::handleModelAfterRangeChanged));
+        fontRuns_.set(fontRuns_.all());   // set again: not moved here from the old text by edits
         modelAttached(*model);
         control_.style().markDirty();
     }
@@ -2754,13 +2755,13 @@ namespace newui {
 
     void TextController::ensureLayoutUpToDate() {
         Rect clientBounds = textArea();
-        layoutEngine_.update(model().storage(), resolvedFont(), clientBounds.width(), clientBounds.height(),
-            multiline_ && wordWrap_, fontRuns_, layoutFolds(), tabWidth_, inlays_);
+        layoutEngine_.update(model().storage(), fontRuns_, resolvedFont(), clientBounds.width(), clientBounds.height(),
+            multiline_ && wordWrap_, layoutFolds(), tabWidth_, inlays_);
         if (!multiline_ && (textAlignment_ != TextAlignment::Left || verticalTextAlignment_ != VerticalTextAlignment::Top)) {
             // The shift came from the previous layout; settle it on this one.
             clientBounds = textArea();
-            layoutEngine_.update(model().storage(), resolvedFont(), clientBounds.width(), clientBounds.height(),
-                false, fontRuns_, layoutFolds(), tabWidth_, inlays_);
+            layoutEngine_.update(model().storage(), fontRuns_, resolvedFont(), clientBounds.width(), clientBounds.height(),
+                false, layoutFolds(), tabWidth_, inlays_);
         }
     }
 
@@ -2897,9 +2898,10 @@ namespace newui {
             return;
         }
         const std::size_t textLength = model().length();
+        const text::TextRange visible = visibleText(textArea().height());
         ctx.save();
         ctx.translate(0.0f, -scrollOffsetY_);
-        for (const text::TextDecoration& decoration : decorations_) {
+        for (const text::TextDecoration& decoration : decorations_.touching(visible.start(), visible.end())) {
             if ((decoration.kind == text::TextDecorationKind::Background) != backgrounds
                 || decoration.length == 0 || decoration.start >= textLength) {
                 continue;
@@ -3205,71 +3207,42 @@ namespace newui {
         }
     }
 
-    namespace {
-        // Moves each item's [start, start + length) through an edit (see adjustRunsForEdit()),
-        // dropping any left empty.
-        template <typename Item>
-        void adjustForEdit(std::vector<Item>& items, std::size_t start, std::size_t removed, std::size_t inserted) {
-            const std::size_t editEnd = start + removed;
-            auto moveStart = [&](std::size_t p) { return p < start ? p : p >= editEnd ? p - removed + inserted : start + inserted; };
-            auto moveEnd = [&](std::size_t p) { return p <= start ? p : p >= editEnd ? p - removed + inserted : start; };
-            std::size_t kept = 0;
-            for (Item& item : items) {
-                const std::size_t from = moveStart(item.start);
-                const std::size_t to = moveEnd(item.start + item.length);
-                if (to > from) {
-                    item.start = from;
-                    item.length = to - from;
-                    items[kept++] = std::move(item);
-                }
-            }
-            items.resize(kept);
-        }
-    }
-
     void TextController::adjustRunsForEdit(std::size_t start, std::size_t removed, std::size_t inserted) {
-        adjustForEdit(colorRuns_, start, removed, inserted);
-        adjustForEdit(overlayRuns_, start, removed, inserted);
-        adjustForEdit(fontRuns_, start, removed, inserted);
-        adjustForEdit(decorations_, start, removed, inserted);
+        const text::TextEdit edit{ start, removed, inserted };
+        colorRuns_.edit(edit);
+        overlayRuns_.edit(edit);
+        fontRuns_.edit(edit);
+        decorations_.edit(edit);
         // An annotation is a point, not a range: it moves with the text and is never dropped.
-        const std::size_t editEnd = start + removed;
         for (text::LineAnnotation& annotation : lineAnnotations_) {
-            const std::size_t p = annotation.offset;
-            annotation.offset = p < start ? p : p >= editEnd ? p - removed + inserted : start + inserted;
+            annotation.offset = edit.moved(annotation.offset);
         }
         // Extra cursors move with someone else's edit the same way (editAtCursors() places them itself).
         if (!editingAtCursors_ && !extraCursors_.empty()) {
-            auto shifted = [&](std::size_t p) { return p < start ? p : p >= editEnd ? p - removed + inserted : start + inserted; };
             for (text::TextCursor& cursor : extraCursors_) {
-                cursor.anchor = shifted(cursor.anchor);
-                cursor.caret = shifted(cursor.caret);
+                cursor.anchor = edit.moved(cursor.anchor);
+                cursor.caret = edit.moved(cursor.caret);
             }
         }
         onRunsAdjusted(*this, start, removed, inserted);
     }
 
-    std::vector<text::TextColorRun> TextController::visibleColorRuns(float visibleHeight) const {
-        std::vector<text::TextColorRun> runs;
+    text::TextRange TextController::visibleText(float visibleHeight) const {
         if (layoutEngine_.lineCount() == 0) {
-            return runs;
+            return text::TextRange(0, 0);
         }
         const std::size_t last = layoutEngine_.lineAtY(scrollOffsetY_ + visibleHeight);
         const std::size_t from = layoutEngine_.lineStart(layoutEngine_.lineAtY(scrollOffsetY_));
-        const std::size_t to = layoutEngine_.lineStart(last) + layoutEngine_.lineLength(last) + 1;
-        auto visible = [&](const auto& run) { return run.length != 0 && run.start < to && run.start + run.length > from; };
-        for (const text::TextColorRun& run : colorRuns_) {
-            if (visible(run)) {
-                runs.push_back(run);
-            }
+        return text::TextRange(from, layoutEngine_.lineStart(last) + layoutEngine_.lineLength(last) + 1 - from);
+    }
+
+    std::vector<text::TextColorRun> TextController::visibleColorRuns(float visibleHeight) const {
+        const text::TextRange visible = visibleText(visibleHeight);
+        std::vector<text::TextColorRun> runs = colorRuns_.touching(visible.start(), visible.end());
+        const std::vector<text::TextOverlayRun> overlays = overlayRuns_.touching(visible.start(), visible.end());
+        if (!overlays.empty()) {
+            text::composeOverlays(runs, overlays, textColor_);
         }
-        std::vector<text::TextOverlayRun> overlays;
-        for (const text::TextOverlayRun& overlay : overlayRuns_) {
-            if (visible(overlay)) {
-                overlays.push_back(overlay);
-            }
-        }
-        text::composeOverlays(runs, overlays, textColor_);
         return runs;
     }
 
@@ -3816,8 +3789,8 @@ namespace newui {
 
     void TextController::handleEditKey(detail::TextEditKey edit, bool extend) {
         using detail::TextEditKey;
-        const std::u16string& chars = model().text();
-        const std::size_t length = chars.size();
+        const text::TextStorage& chars = model().storage();
+        const std::size_t length = chars.length();
         const std::size_t at = caret_.position().isValid() ? caret_.position().offset() : 0;
 
         const auto lineStart = [&] {
@@ -3841,21 +3814,21 @@ namespace newui {
             // Already at the paragraph's edge: on to the next one's.
             case TextEditKey::ParagraphStart:
                 target = at > 0 ? at - 1 : 0;
-                while (target > 0 && chars[target - 1] != u'\n') --target;
+                while (target > 0 && chars.at(target - 1) != u'\n') --target;
                 break;
             case TextEditKey::ParagraphEnd:
                 target = at < length ? at + 1 : length;
-                while (target < length && chars[target] != u'\n') ++target;
+                while (target < length && chars.at(target) != u'\n') ++target;
                 break;
             case TextEditKey::ThisParagraphStart:
-                while (target > 0 && chars[target - 1] != u'\n') --target;
+                while (target > 0 && chars.at(target - 1) != u'\n') --target;
                 break;
             case TextEditKey::ThisParagraphEnd:
             case TextEditKey::DeleteToParagraphEnd:
-                while (target < length && chars[target] != u'\n' && chars[target] != u'\r') ++target;
+                while (target < length && chars.at(target) != u'\n' && chars.at(target) != u'\r') ++target;
                 // Nothing left to delete on this line: take the line break.
                 if (edit == TextEditKey::DeleteToParagraphEnd && target == at && at < length) {
-                    target += chars.compare(at, 2, u"\r\n") == 0 ? 2 : 1;
+                    target += chars.at(at) == u'\r' && chars.at(at + 1) == u'\n' ? 2 : 1;
                 }
                 break;
             case TextEditKey::DocumentStart: target = 0; break;
@@ -4533,7 +4506,7 @@ namespace newui {
         if (live) {
             controller_->drawSelection(ctx);
         }
-        if (controller_->model().text().empty() && !placeholder_.empty()) {
+        if (controller_->model().length() == 0 && !placeholder_.empty()) {
             renderer_.render(ctx, static_cast<int>(clientBounds.width()), static_cast<int>(clientBounds.height()),
                 utf8ToUtf16(placeholder_), controller_->resolvedFont(), UIColorManager::colorFor(UIColorRole::DisabledText),
                 0.0f, /*wordWrap=*/false);
@@ -4652,18 +4625,11 @@ namespace newui {
         const bool lastUnseen = !styleEdits_.empty() && std::all_of(styleLayers_.begin(), styleLayers_.end(),
             [this](const StyleLayer& layer) { return layer.editsSeen < editLogEnd(); });
         if (lastUnseen) {
-            StyleEdit& last = styleEdits_.back();
-            if (removed == 0 && last.removed == 0 && start == last.start + last.inserted) {
-                last.inserted += inserted;
-                return SyncReturn::Ignored;
-            }
-            if (inserted == 0 && last.inserted == 0 && start + removed == last.start) {
-                last.start = start;
-                last.removed += removed;
+            if (styleEdits_.back().join({ start, removed, inserted })) {
                 return SyncReturn::Ignored;
             }
         }
-        styleEdits_.push_back(StyleEdit{ start, removed, inserted });
+        styleEdits_.push_back({ start, removed, inserted });
         if (styleEdits_.size() > kMaxLoggedEdits) {
             for (StyleLayer& layer : styleLayers_) {
                 catchUp(layer);
@@ -4675,18 +4641,16 @@ namespace newui {
 
     void TextControl::catchUp(StyleLayer& layer) const {
         for (std::size_t i = layer.editsSeen; i < editLogEnd(); ++i) {
-            const StyleEdit& edit = styleEdits_[i - styleEditsBase_];
-            adjustForEdit(layer.ranges, edit.start, edit.removed, edit.inserted);   // keeps their order
+            const text::TextEdit& edit = styleEdits_[i - styleEditsBase_];
+            text::adjustForEdit(layer.ranges, edit);   // keeps their order
             layer.longest += edit.inserted;
-            adjustForEdit(layer.expanded.colorRuns, edit.start, edit.removed, edit.inserted);
-            adjustForEdit(layer.expanded.overlays, edit.start, edit.removed, edit.inserted);
-            adjustForEdit(layer.expanded.fontRuns, edit.start, edit.removed, edit.inserted);
-            adjustForEdit(layer.expanded.decorations, edit.start, edit.removed, edit.inserted);
+            text::adjustForEdit(layer.expanded.colorRuns, edit);
+            text::adjustForEdit(layer.expanded.overlays, edit);
+            text::adjustForEdit(layer.expanded.fontRuns, edit);
+            text::adjustForEdit(layer.expanded.decorations, edit);
             // Points, as in TextController::adjustRunsForEdit(): moved, never dropped.
-            const std::size_t editEnd = edit.start + edit.removed;
             for (text::LineAnnotation& annotation : layer.expanded.annotations) {
-                const std::size_t p = annotation.offset;
-                annotation.offset = p < edit.start ? p : p >= editEnd ? p - edit.removed + edit.inserted : edit.start + edit.inserted;
+                annotation.offset = edit.moved(annotation.offset);
             }
         }
         layer.editsSeen = editLogEnd();
@@ -4761,7 +4725,7 @@ namespace newui {
         std::size_t low = offset;
         std::size_t high = offset;
         for (std::size_t i = styleEdits_.size(); i-- > firstEdit;) {
-            const StyleEdit& edit = styleEdits_[i];
+            const text::TextEdit& edit = styleEdits_[i];
             const std::size_t end = edit.start + edit.inserted;
             low = low < edit.start ? low : low >= end ? low - edit.inserted + edit.removed : edit.start;
             high = high < edit.start ? high : high >= end ? high - edit.inserted + edit.removed : edit.start + edit.removed;
@@ -4782,7 +4746,7 @@ namespace newui {
             }
             one.assign(1, *at);
             for (std::size_t i = firstEdit; i < styleEdits_.size() && !one.empty(); ++i) {
-                adjustForEdit(one, styleEdits_[i].start, styleEdits_[i].removed, styleEdits_[i].inserted);
+                text::adjustForEdit(one, styleEdits_[i]);
             }
             if (!one.empty() && one[0].start <= offset && offset < one[0].start + one[0].length) {
                 found.push_back(one[0]);
@@ -4922,20 +4886,14 @@ namespace newui {
         if (live) {
             controller_->drawSelection(ctx);
         }
-        // Overlays are composited here, for the visible lines only.
-        std::vector<text::TextColorRun> composed;
-        const std::vector<text::TextColorRun>* runs = &TextController::kNoColorRuns;
+        std::vector<text::TextColorRun> runs;
         if (live) {
-            runs = &controller_->colorRuns();
-            if (!controller_->overlayRuns().empty()) {
-                composed = controller_->visibleColorRuns(clientBounds.height());
-                runs = &composed;
-            }
+            runs = controller_->visibleColorRuns(clientBounds.height());
         }
         renderer_.render(ctx, static_cast<int>(clientBounds.width() + controller_->scrollOffsetX()),
             static_cast<int>(clientBounds.height()),
             controller_->layoutEngine(), live ? controller_->textColor() : UIColorManager::colorFor(UIColorRole::DisabledText),
-            controller_->scrollOffsetY(), *runs);
+            controller_->scrollOffsetY(), runs);
         controller_->drawDecorations(ctx, /*backgrounds=*/false);
         controller_->drawLineAnnotations(ctx, clientBounds.width(), clientBounds.height());
         controller_->drawWhitespace(ctx, clientBounds.height());

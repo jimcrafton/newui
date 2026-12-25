@@ -635,27 +635,13 @@ namespace newui::text {
             }
         };
 
-        std::vector<Line> lines;
+        detail::LineList<Line> lines;
         TextFormatCache textFormat;
         IDWriteTextFormat* lastFormat = nullptr;
         std::size_t lastBuilt = 0;
         std::size_t fullLayouts = 0;
         std::size_t nextLayoutId = 1;
         float digitWidth = 0.0f;   // lastFormat's - tab stops are counted in it
-
-        // The line holding offset (the last one starting at or before it).
-        std::size_t lineForOffset(std::size_t offset) const {
-            auto it = std::upper_bound(lines.begin(), lines.end(), offset,
-                [](std::size_t value, const Line& line) { return value < line.start; });
-            return it == lines.begin() ? 0 : static_cast<std::size_t>(it - lines.begin()) - 1;
-        }
-
-        // The line at y (clamped to the first / last).
-        std::size_t lineForY(float y) const {
-            auto it = std::upper_bound(lines.begin(), lines.end(), y,
-                [](float value, const Line& line) { return value < line.top + line.height; });
-            return it == lines.end() ? lines.size() - 1 : static_cast<std::size_t>(it - lines.begin());
-        }
 
         static void appendRangeRects(const Line& line, std::size_t layoutStart, std::size_t length, std::vector<Rect>& out) {
             UINT32 count = 0;
@@ -686,7 +672,7 @@ namespace newui::text {
             return;
         }
         std::vector<LayoutPiece> pieces;
-        for (std::size_t i = layout.impl_->lineForY(scrollOffsetY);
+        for (std::size_t i = layout.impl_->lines.forY(scrollOffsetY);
                 i < lines.size() && lines[i].top < scrollOffsetY + static_cast<float>(height); ++i) {
             LayoutPiece piece{ lines[i].layout.GetInterfacePtr(), lines[i].top, lines[i].text.size(), lines[i].segments, {} };
             for (const TextLayoutEngine::Impl::Placeholder& placeholder : lines[i].placeholders) {
@@ -702,36 +688,8 @@ namespace newui::text {
         drawLayouts(ctx, width, height, pieces, textColor, scrollOffsetY, colorRuns, foldColor);
     }
 
-    namespace {
-        // Inlays at offsets in [from, to), relative to from.
-        std::vector<TextInlay> inlaysWithin(const std::vector<TextInlay>& inlays, std::size_t from, std::size_t to) {
-            std::vector<TextInlay> out;
-            for (const TextInlay& inlay : inlays) {
-                if (inlay.offset >= from && inlay.offset < to) {
-                    TextInlay relative = inlay;
-                    relative.offset -= from;
-                    out.push_back(relative);
-                }
-            }
-            return out;
-        }
-
-        // Collapsed folds starting in [from, to), relative to from.
-        std::vector<TextFold> foldsWithin(const std::vector<TextFold>& folds, std::size_t from, std::size_t to) {
-            std::vector<TextFold> out;
-            for (const TextFold& fold : folds) {
-                if (fold.start >= from && fold.start < to) {
-                    TextFold relative = fold;
-                    relative.start -= from;
-                    out.push_back(relative);
-                }
-            }
-            return out;
-        }
-    }
-
-    bool TextLayoutEngine::update(const TextStorage& storage, const Font& font, float maxWidth, float maxHeight, bool wordWrap,
-            const std::vector<TextFontRun>& fontRuns, const std::vector<TextFold>& folds, std::size_t tabWidth,
+    bool TextLayoutEngine::update(const TextStorage& storage, const EditedRuns<TextFontRun>& fontRuns, const Font& font, float maxWidth,
+            float maxHeight, bool wordWrap, const std::vector<TextFold>& folds, std::size_t tabWidth,
             const std::vector<TextInlay>& inlays) {
         IDWriteTextFormat* format = impl_->textFormat.resolve(font);
         if (format == nullptr) {
@@ -770,20 +728,93 @@ namespace newui::text {
         const bool canKeepLines = sameShape && !impl_->lines.empty();
         const bool sameText = canKeepLines && snapshot.equals(lastText_);
         const bool sameStandIns = lastFolds_ == collapsed && lastInlays_ == sortedInlays;
-        if (sameText && sameStandIns && lastFontRuns_ == fontRuns) {
+        if (sameText && sameStandIns && fontRuns.sameAs(lastFontRuns_)) {
             impl_->lastBuilt = 0;   // nothing was laid out this time
             return true;
         }
 
-        const detail::FontRunList sortedRuns = detail::sortedFontRuns(fontRuns);
+        if (format != impl_->lastFormat || impl_->digitWidth <= 0.0f) {
+            impl_->digitWidth = 0.0f;
+            IDWriteTextLayoutPtr digits;
+            if (SUCCEEDED(DirectWriteResources::dwriteFactory().CreateTextLayout(L"0000", 4, format, 10000.0f, 1000.0f, &digits))) {
+                DWRITE_TEXT_METRICS metrics{};
+                if (SUCCEEDED(digits->GetMetrics(&metrics))) {
+                    impl_->digitWidth = metrics.widthIncludingTrailingWhitespace / 4.0f;
+                }
+            }
+        }
+        const float tabStop = tabWidth > 0 ? static_cast<float>(tabWidth) * impl_->digitWidth : 0.0f;
 
-        // Lays out lines (no DirectWrite yet - see below) from text offset from, a line's start,
+        impl_->lastBuilt = 0;
+        // A line's DirectWrite layout, from its text and font runs.
+        bool failed = false;
+        float emptyLineHeight = 0.0f;   // an empty layout can report 0 - use one space's line height
+        auto layOut = [&](Impl::Line& line) {
+            IDWriteTextLayoutPtr layout;
+            if (FAILED(DirectWriteResources::dwriteFactory().CreateTextLayout(
+                    toWide(line.text), static_cast<UINT32>(line.text.size()), format, maxWidth, maxHeight, &layout))) {
+                failed = true;
+                return;
+            }
+            layout->SetWordWrapping(wordWrap ? DWRITE_WORD_WRAPPING_WRAP : DWRITE_WORD_WRAPPING_NO_WRAP);
+            if (tabStop > 0.0f) {
+                layout->SetIncrementalTabStop(tabStop);
+            }
+            for (const TextFontRun& run : line.fontRuns) {
+                const DWRITE_TEXT_RANGE range{ static_cast<UINT32>(run.start), static_cast<UINT32>(run.length) };
+                if (run.bold) {
+                    layout->SetFontWeight(DWRITE_FONT_WEIGHT_BOLD, range);
+                }
+                if (run.italic) {
+                    layout->SetFontStyle(DWRITE_FONT_STYLE_ITALIC, range);
+                }
+                if (run.underline) {
+                    layout->SetUnderline(TRUE, range);
+                }
+                if (run.strikethrough) {
+                    layout->SetStrikethrough(TRUE, range);
+                }
+                if (!run.fontName.empty()) {
+                    layout->SetFontFamilyName(utf8ToWide(run.fontName).c_str(), range);
+                }
+                if (run.fontSize > 0.0f) {
+                    layout->SetFontSize(run.fontSize, range);
+                }
+            }
+            DWRITE_TEXT_METRICS metrics{};
+            layout->GetMetrics(&metrics);
+            line.height = metrics.height;
+            line.width = metrics.widthIncludingTrailingWhitespace;
+            if (line.height <= 0.0f) {
+                if (emptyLineHeight <= 0.0f) {
+                    IDWriteTextLayoutPtr space;
+                    if (SUCCEEDED(DirectWriteResources::dwriteFactory().CreateTextLayout(
+                            L" ", 1, format, maxWidth, maxHeight, &space))) {
+                        DWRITE_TEXT_METRICS spaceMetrics{};
+                        space->GetMetrics(&spaceMetrics);
+                        emptyLineHeight = spaceMetrics.height;
+                    }
+                }
+                line.height = emptyLineHeight;
+            }
+            DWRITE_LINE_METRICS firstRow{};
+            UINT32 rowCount = 0;
+            layout->GetLineMetrics(&firstRow, 1, &rowCount);
+            line.baseline = rowCount > 0 && firstRow.baseline > 0.0f ? firstRow.baseline : line.height * 0.8f;
+            line.layout = layout;
+            line.layoutId = impl_->nextLayoutId++;
+            ++impl_->lastBuilt;
+        };
+
+        // Builds lines (no DirectWrite yet) from text offset from, a line's start,
         // until one would start at stopAt or past it, or the text ends. Returns where it stopped.
         auto build = [&](std::size_t from, std::size_t stopAt, std::vector<Impl::Line>& out) {
             std::size_t nextFold = static_cast<std::size_t>(std::lower_bound(collapsed.begin(), collapsed.end(), from,
                 [](const TextFold& fold, std::size_t offset) { return fold.start < offset; }) - collapsed.begin());
             std::size_t nextInlay = static_cast<std::size_t>(std::lower_bound(sortedInlays.begin(), sortedInlays.end(), from,
                 [](const TextInlay& inlay, std::size_t offset) { return inlay.offset < offset; }) - sortedInlays.begin());
+            const std::vector<TextFontRun> runs = fontRuns.touching(from, stopAt);
+            const detail::FontRunList sortedRuns = detail::sortedFontRuns(runs);
             detail::FontRunSweep runSweep(sortedRuns);
             std::size_t pos = from;
             bool done = false;
@@ -842,75 +873,22 @@ namespace newui::text {
             return pos;
         };
 
-        std::vector<Impl::Line>& lines = impl_->lines;
-        // Whether lines has the new text's lines, their font runs aside; and what the edit replaced (nothing: no edit).
+        // An edit: only the lines it touched. Then the lines whose font runs are different now (after an edit: any but the
+        // rebuilt ones, which have theirs).
+        detail::LineList<Impl::Line>& lines = impl_->lines;
+        detail::EditSpan edit{ textSize, textSize, textSize };
         bool keptLines = sameText && sameStandIns;
-        std::size_t editStart = textSize;
-        std::size_t oldEditEnd = textSize;
-        std::size_t newEditEnd = textSize;
         if (canKeepLines && !sameText) {
-            // An edit: rebuild only the lines it touched. The text before it (prefix) and after it
-            // (suffix) is unchanged, so are their lines - moved along by the edit's length -
-            // provided their folds and inlays are too. Otherwise, the full path below.
-            const std::size_t oldSize = lastText_.length();
-            const std::size_t shorter = oldSize < textSize ? oldSize : textSize;
-            const std::size_t prefix = snapshot.commonPrefixLength(lastText_);
-            const std::size_t suffix = snapshot.commonSuffixLength(lastText_, shorter - prefix);
-            // An edit right after a '\r' can turn it into half of a "\r\n" - the line it ends is
-            // touched too.
-            const std::size_t first = impl_->lineForOffset(prefix > 0 && storage.at(prefix - 1) == u'\r' ? prefix - 1 : prefix);
-            // The first line after the edit whose preceding break is unchanged too.
-            const std::size_t oldSuffixStart = oldSize - suffix;
-            std::size_t keep = static_cast<std::size_t>(std::upper_bound(lines.begin(), lines.end(), oldSuffixStart,
-                [](std::size_t offset, const Impl::Line& line) { return offset < line.start; }) - lines.begin());
-            keep = keep > first + 1 ? keep : first + 1;
-            const std::size_t from = lines[first].start;
-            const std::size_t oldStop = keep < lines.size() ? lines[keep].start : oldSize;
-            const std::size_t newStop = keep < lines.size() ? oldStop - oldSize + textSize : std::u16string::npos;
-            const std::size_t newSuffixStart = keep < lines.size() ? newStop : textSize;
-
-            const bool sameAround = foldsWithin(lastFolds_, 0, from) == foldsWithin(collapsed, 0, from)
-                && foldsWithin(lastFolds_, oldStop, oldSize) == foldsWithin(collapsed, newSuffixStart, textSize)
-                && inlaysWithin(lastInlays_, 0, from) == inlaysWithin(sortedInlays, 0, from)
-                && inlaysWithin(lastInlays_, oldStop, oldSize + 1) == inlaysWithin(sortedInlays, newSuffixStart, textSize + 1);
-            if (sameAround) {
-                std::vector<Impl::Line> rebuilt;
-                const std::size_t reached = build(from, newStop, rebuilt);
-                if (keep >= lines.size() || reached == newStop) {
-                    for (std::size_t i = keep; i < lines.size(); ++i) {
-                        Impl::Line& line = lines[i];
-                        line.start = line.start - oldSize + textSize;
-                        for (LayoutSegment& segment : line.segments) {
-                            segment.textStart = segment.textStart - oldSize + textSize;
-                        }
-                        for (Impl::Placeholder& placeholder : line.placeholders) {
-                            placeholder.foldStart = placeholder.foldStart - oldSize + textSize;
-                            placeholder.foldEnd = placeholder.foldEnd - oldSize + textSize;
-                        }
-                    }
-                    // Over the old ones, so the lines after them only move when the count changes: typing in
-                    // a line leaves the rest of a long text where it is.
-                    const std::size_t replaced = std::min(keep - first, rebuilt.size());
-                    const auto at = std::move(rebuilt.begin(), rebuilt.begin() + static_cast<std::ptrdiff_t>(replaced),
-                        lines.begin() + static_cast<std::ptrdiff_t>(first));
-                    if (keep - first > replaced) {
-                        lines.erase(at, lines.begin() + static_cast<std::ptrdiff_t>(keep));
-                    } else {
-                        lines.insert(at, std::make_move_iterator(rebuilt.begin() + static_cast<std::ptrdiff_t>(replaced)),
-                            std::make_move_iterator(rebuilt.end()));
-                    }
-                    keptLines = true;
-                    editStart = prefix;
-                    oldEditEnd = oldSuffixStart;
-                    newEditEnd = textSize - suffix;
-                }
-            }
+            const auto buildAndLayOut = [&](std::size_t from, std::size_t stopAt, std::vector<Impl::Line>& out) {
+                const std::size_t reached = build(from, stopAt, out);
+                std::for_each(out.begin(), out.end(), layOut);
+                return reached;
+            };
+            keptLines = detail::replaceEditedLines(lines, lastText_, { lastFolds_, lastInlays_ },
+                snapshot, { collapsed, sortedInlays }, buildAndLayOut, edit);
         }
-        // Then the lines whose font runs are different now (after an edit: any but the rebuilt ones, which have theirs).
         if (keptLines) {
-            const std::vector<detail::IndexSpan> changed = detail::changedFontRuns(
-                detail::sortedFontRuns(lastFontRuns_), sortedRuns, editStart, oldEditEnd, newEditEnd);
-            keptLines = detail::refreshFontRuns(lines, sortedRuns, changed, [](Impl::Line& line) { line.layout = nullptr; });
+            keptLines = detail::updateFontRuns(lines, lastFontRuns_, fontRuns, edit, layOut);
         }
 
         if (!keptLines) {
@@ -922,7 +900,7 @@ namespace newui::text {
 
             // Keep the layouts of unchanged lines (same laid-out text and styling), matched from
             // the front and the back.
-            std::vector<Impl::Line>& old = lines;
+            const detail::LineList<Impl::Line>& old = lines;
             auto unchanged = [](const Impl::Line& a, const Impl::Line& b) { return a.text == b.text && a.fontRuns == b.fontRuns; };
             auto reuse = [](Impl::Line& into, const Impl::Line& from) {
                 into.layout = from.layout;
@@ -944,89 +922,19 @@ namespace newui::text {
                     ++suffix;
                 }
             }
-            lines = std::move(fresh);
-        }
-
-        if (format != impl_->lastFormat || impl_->digitWidth <= 0.0f) {
-            impl_->digitWidth = 0.0f;
-            IDWriteTextLayoutPtr digits;
-            if (SUCCEEDED(DirectWriteResources::dwriteFactory().CreateTextLayout(L"0000", 4, format, 10000.0f, 1000.0f, &digits))) {
-                DWRITE_TEXT_METRICS metrics{};
-                if (SUCCEEDED(digits->GetMetrics(&metrics))) {
-                    impl_->digitWidth = metrics.widthIncludingTrailingWhitespace / 4.0f;
+            for (Impl::Line& line : fresh) {
+                if (line.layout == nullptr) {
+                    layOut(line);
                 }
             }
+            lines.assign(std::move(fresh));
         }
-        const float tabStop = tabWidth > 0 ? static_cast<float>(tabWidth) * impl_->digitWidth : 0.0f;
-
-        // DirectWrite layouts for the lines that need one, then everyone's position.
-        impl_->lastBuilt = 0;
-        float emptyLineHeight = 0.0f;   // an empty layout can report 0 - use one space's line height
-        float top = 0.0f;
-        std::size_t textLine = 0;
-        for (Impl::Line& line : lines) {
-            if (line.layout == nullptr) {
-                IDWriteTextLayoutPtr layout;
-                if (FAILED(DirectWriteResources::dwriteFactory().CreateTextLayout(
-                        toWide(line.text), static_cast<UINT32>(line.text.size()), format, maxWidth, maxHeight, &layout))) {
-                    lines.clear();
-                    lastText_.clear();
-                    return false;
-                }
-                layout->SetWordWrapping(wordWrap ? DWRITE_WORD_WRAPPING_WRAP : DWRITE_WORD_WRAPPING_NO_WRAP);
-                if (tabStop > 0.0f) {
-                    layout->SetIncrementalTabStop(tabStop);
-                }
-                for (const TextFontRun& run : line.fontRuns) {
-                    const DWRITE_TEXT_RANGE range{ static_cast<UINT32>(run.start), static_cast<UINT32>(run.length) };
-                    if (run.bold) {
-                        layout->SetFontWeight(DWRITE_FONT_WEIGHT_BOLD, range);
-                    }
-                    if (run.italic) {
-                        layout->SetFontStyle(DWRITE_FONT_STYLE_ITALIC, range);
-                    }
-                    if (run.underline) {
-                        layout->SetUnderline(TRUE, range);
-                    }
-                    if (run.strikethrough) {
-                        layout->SetStrikethrough(TRUE, range);
-                    }
-                    if (!run.fontName.empty()) {
-                        layout->SetFontFamilyName(utf8ToWide(run.fontName).c_str(), range);
-                    }
-                    if (run.fontSize > 0.0f) {
-                        layout->SetFontSize(run.fontSize, range);
-                    }
-                }
-                DWRITE_TEXT_METRICS metrics{};
-                layout->GetMetrics(&metrics);
-                line.height = metrics.height;
-                line.width = metrics.widthIncludingTrailingWhitespace;
-                if (line.height <= 0.0f) {
-                    if (emptyLineHeight <= 0.0f) {
-                        IDWriteTextLayoutPtr space;
-                        if (SUCCEEDED(DirectWriteResources::dwriteFactory().CreateTextLayout(
-                                L" ", 1, format, maxWidth, maxHeight, &space))) {
-                            DWRITE_TEXT_METRICS spaceMetrics{};
-                            space->GetMetrics(&spaceMetrics);
-                            emptyLineHeight = spaceMetrics.height;
-                        }
-                    }
-                    line.height = emptyLineHeight;
-                }
-                DWRITE_LINE_METRICS firstRow{};
-                UINT32 rowCount = 0;
-                layout->GetLineMetrics(&firstRow, 1, &rowCount);
-                line.baseline = rowCount > 0 && firstRow.baseline > 0.0f ? firstRow.baseline : line.height * 0.8f;
-                line.layout = layout;
-                line.layoutId = impl_->nextLayoutId++;
-                ++impl_->lastBuilt;
-            }
-            line.top = top;
-            top += line.height;
-            line.textLine = textLine;
-            textLine += line.textLines;
+        if (failed) {
+            lines.clear();
+            lastText_.clear();
+            return false;
         }
+        lines.update();
 
         impl_->lastFormat = format;
         lastText_ = snapshot;
@@ -1046,7 +954,7 @@ namespace newui::text {
         if (lines.empty() || range.length() == 0) {
             return result;
         }
-        for (std::size_t i = impl_->lineForOffset(range.start()); i < lines.size() && lines[i].start < range.end(); ++i) {
+        for (std::size_t i = impl_->lines.forOffset(range.start()); i < lines.size() && lines[i].start < range.end(); ++i) {
             const Impl::Line& line = lines[i];
             for (const LayoutSegment& segment : line.segments) {
                 const std::size_t segmentEnd = segment.textStart + segment.length;
@@ -1082,7 +990,7 @@ namespace newui::text {
         if (impl_->lines.empty() || !position.isValid()) {
             return;
         }
-        const Impl::Line& line = impl_->lines[impl_->lineForOffset(position.offset())];
+        const Impl::Line& line = impl_->lines[impl_->lines.forOffset(position.offset())];
         FLOAT pointX = 0.0f;
         FLOAT pointY = 0.0f;
         DWRITE_HIT_TEST_METRICS metrics{};
@@ -1098,7 +1006,7 @@ namespace newui::text {
         if (impl_->lines.empty()) {
             return TextPosition();
         }
-        const Impl::Line& line = impl_->lines[impl_->lineForY(localPoint.y)];
+        const Impl::Line& line = impl_->lines[impl_->lines.forY(localPoint.y)];
         BOOL isTrailingHit = FALSE;
         BOOL isInside = FALSE;
         DWRITE_HIT_TEST_METRICS metrics{};
@@ -1116,7 +1024,7 @@ namespace newui::text {
         if (impl_->lines.empty() || !position.isValid()) {
             return TextRange();
         }
-        const Impl::Line& line = impl_->lines[impl_->lineForOffset(position.offset())];
+        const Impl::Line& line = impl_->lines[impl_->lines.forOffset(position.offset())];
         const std::size_t local = line.toLayout(position.offset());
 
         // The wrapped row within the line - what Home/End move across.
@@ -1140,15 +1048,11 @@ namespace newui::text {
     }
 
     float TextLayoutEngine::contentHeight() const {
-        return impl_->lines.empty() ? 0.0f : impl_->lines.back().top + impl_->lines.back().height;
+        return impl_->lines.height();
     }
 
     float TextLayoutEngine::contentWidth() const {
-        float widest = 0.0f;
-        for (const Impl::Line& line : impl_->lines) {
-            widest = line.width > widest ? line.width : widest;
-        }
-        return widest;
+        return impl_->lines.width();
     }
 
     std::vector<Rect> TextLayoutEngine::placeholderRects(float top, float bottom) const {
@@ -1157,7 +1061,7 @@ namespace newui::text {
         if (lines.empty()) {
             return result;
         }
-        for (std::size_t i = impl_->lineForY(top); i < lines.size() && lines[i].top < bottom; ++i) {
+        for (std::size_t i = impl_->lines.forY(top); i < lines.size() && lines[i].top < bottom; ++i) {
             for (const Impl::Placeholder& placeholder : lines[i].placeholders) {
                 if (placeholder.length > 0 && !placeholder.inlay) {
                     Impl::appendRangeRects(lines[i], placeholder.layoutStart, placeholder.length, result);
@@ -1174,7 +1078,7 @@ namespace newui::text {
             return result;
         }
         std::vector<Rect> rects;
-        for (std::size_t i = impl_->lineForY(top); i < lines.size() && lines[i].top < bottom; ++i) {
+        for (std::size_t i = impl_->lines.forY(top); i < lines.size() && lines[i].top < bottom; ++i) {
             for (const Impl::Placeholder& placeholder : lines[i].placeholders) {
                 if (!placeholder.inlay) {
                     continue;
@@ -1193,7 +1097,7 @@ namespace newui::text {
         if (impl_->lines.empty()) {
             return false;
         }
-        const Impl::Line& line = impl_->lines[impl_->lineForY(localPoint.y)];
+        const Impl::Line& line = impl_->lines[impl_->lines.forY(localPoint.y)];
         if (line.placeholders.empty() || localPoint.y < line.top || localPoint.y >= line.top + line.height) {
             return false;
         }
@@ -1221,8 +1125,8 @@ namespace newui::text {
     std::size_t TextLayoutEngine::lineLength(std::size_t line) const { return line < impl_->lines.size() ? impl_->lines[line].length : 0; }
     float TextLayoutEngine::lineTop(std::size_t line) const { return line < impl_->lines.size() ? impl_->lines[line].top : 0.0f; }
     float TextLayoutEngine::lineHeight(std::size_t line) const { return line < impl_->lines.size() ? impl_->lines[line].height : 0.0f; }
-    std::size_t TextLayoutEngine::lineAt(std::size_t offset) const { return impl_->lines.empty() ? 0 : impl_->lineForOffset(offset); }
-    std::size_t TextLayoutEngine::lineAtY(float y) const { return impl_->lines.empty() ? 0 : impl_->lineForY(y); }
+    std::size_t TextLayoutEngine::lineAt(std::size_t offset) const { return impl_->lines.empty() ? 0 : impl_->lines.forOffset(offset); }
+    std::size_t TextLayoutEngine::lineAtY(float y) const { return impl_->lines.empty() ? 0 : impl_->lines.forY(y); }
     std::size_t TextLayoutEngine::lineNumber(std::size_t line) const { return line < impl_->lines.size() ? impl_->lines[line].textLine : 0; }
     float TextLayoutEngine::lineBaseline(std::size_t line) const { return line < impl_->lines.size() ? impl_->lines[line].baseline : 0.0f; }
     std::size_t TextLayoutEngine::layoutsBuiltLastUpdate() const { return impl_->lastBuilt; }
@@ -1250,7 +1154,7 @@ namespace newui::text {
                 marks.push_back({ kind, Rect(x, line.top + y, zeroWidth ? 0.0f : metrics.width, metrics.height) });
             }
         };
-        for (std::size_t i = impl_->lineForY(top); i < lines.size() && lines[i].top < bottom; ++i) {
+        for (std::size_t i = impl_->lines.forY(top); i < lines.size() && lines[i].top < bottom; ++i) {
             const Impl::Line& line = lines[i];
             for (const LayoutSegment& segment : line.segments) {   // placeholders aren't text
                 for (std::size_t k = 0; k < segment.length; ++k) {

@@ -2,6 +2,7 @@
 
 #include "newui/color.h"
 #include "newui/delegate.h"
+#include "newui/editedruns.h"
 #include "newui/font.h"
 #include "newui/geometry.h"
 #include "newui/models.h"
@@ -1011,6 +1012,10 @@ namespace newui::text {
         bool update(const TextStorage& storage, const Font& font, float maxWidth, float maxHeight, bool wordWrap = true,
             const std::vector<TextFontRun>& fontRuns = {}, const std::vector<TextFold>& folds = {}, std::size_t tabWidth = 4,
             const std::vector<TextInlay>& inlays = {});
+        // The same, for runs that were moved along with the text's edits since the last update(): then an edit's cost
+        // does not grow with their number.
+        bool update(const TextStorage& storage, const EditedRuns<TextFontRun>& fontRuns, const Font& font, float maxWidth,
+            float maxHeight, bool wordWrap, const std::vector<TextFold>& folds, std::size_t tabWidth, const std::vector<TextInlay>& inlays);
 
         // One highlight rect per contiguous visual run range covers (a
         // multi-line selection spans more than one line, hence possibly
@@ -1119,7 +1124,7 @@ namespace newui::text {
         float lastMaxWidth_ = 0.0f;
         float lastMaxHeight_ = 0.0f;
         bool lastWordWrap_ = true;
-        std::vector<TextFontRun> lastFontRuns_;
+        EditedRuns<TextFontRun> lastFontRuns_;
         std::vector<TextFold> lastFolds_;   // the collapsed ones, sorted
         std::vector<TextInlay> lastInlays_;   // non-empty ones, sorted by offset
         std::size_t lastTabWidth_ = 4;

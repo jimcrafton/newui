@@ -1548,32 +1548,36 @@ namespace newui {
         // characters until the caller next sets them - e.g. a highlighter that re-runs after typing
         // pauses.
         //@reflect ignore=true
-        const std::vector<text::TextColorRun>& colorRuns() const { return colorRuns_; }
+        const std::vector<text::TextColorRun>& colorRuns() const { return colorRuns_.all(); }
         // What a disabled control draws with, without copying colorRuns().
         //@reflect ignore=true
         static inline const std::vector<text::TextColorRun> kNoColorRuns;
         //@reflect ignore=true
-        void setColorRuns(std::vector<text::TextColorRun> runs) { colorRuns_ = std::move(runs); control_.style().markDirty(); }
+        void setColorRuns(std::vector<text::TextColorRun> runs) { colorRuns_.set(std::move(runs)); control_.style().markDirty(); }
 
         // Colors laid over the color runs (text::composeOverlays()) when drawn, for the visible lines
         // only, so a large text's overlays cost nothing until they're on screen. Same keep-in-step
         // contract as setColorRuns().
         //@reflect ignore=true
-        const std::vector<text::TextOverlayRun>& overlayRuns() const { return overlayRuns_; }
+        const std::vector<text::TextOverlayRun>& overlayRuns() const { return overlayRuns_.all(); }
         //@reflect ignore=true
-        void setOverlayRuns(std::vector<text::TextOverlayRun> runs) { overlayRuns_ = std::move(runs); control_.style().markDirty(); }
+        void setOverlayRuns(std::vector<text::TextOverlayRun> runs) { overlayRuns_.set(std::move(runs)); control_.style().markDirty(); }
         // The color runs reaching the lines visible in `visibleHeight` from the scroll offset, with
-        // the overlays there composited over them - what to draw. Up to date layout assumed.
+        // the overlays there composited over them - what to draw. Up to date layout assumed. Unlike
+        // colorRuns(), cheap right after an edit.
         //@reflect ignore=true
         std::vector<text::TextColorRun> visibleColorRuns(float visibleHeight) const;
+        // The text from the first to past the last of those lines.
+        //@reflect ignore=true
+        text::TextRange visibleText(float visibleHeight) const;
 
         // Bold / italic / underline / strikethrough ranges (text::TextFontRun) - applied to the
         // one layout that's both drawn and hit-tested, so the caret stays on the glyphs. Same
         // keep-in-step contract as setColorRuns(); bold can change the content size.
         //@reflect ignore=true
-        const std::vector<text::TextFontRun>& fontRuns() const { return fontRuns_; }
+        const std::vector<text::TextFontRun>& fontRuns() const { return fontRuns_.all(); }
         //@reflect ignore=true
-        void setFontRuns(std::vector<text::TextFontRun> runs) { fontRuns_ = std::move(runs); control_.style().markDirty(); }
+        void setFontRuns(std::vector<text::TextFontRun> runs) { fontRuns_.set(std::move(runs)); control_.style().markDirty(); }
 
         // The layout this controller draws and hit-tests against - current as of the last
         // ensureLayoutUpToDate().
@@ -1583,9 +1587,9 @@ namespace newui {
         // Squiggles, underlines, boxes and background fills over ranges of the text
         // (text::TextDecoration) - same keep-in-step contract as setColorRuns().
         //@reflect ignore=true
-        const std::vector<text::TextDecoration>& decorations() const { return decorations_; }
+        const std::vector<text::TextDecoration>& decorations() const { return decorations_.all(); }
         //@reflect ignore=true
-        void setDecorations(std::vector<text::TextDecoration> decorations) { decorations_ = std::move(decorations); control_.style().markDirty(); }
+        void setDecorations(std::vector<text::TextDecoration> decorations) { decorations_.set(std::move(decorations)); control_.style().markDirty(); }
 
         // Messages after, and tints behind, the lines holding each one's offset (text::LineAnnotation)
         // - same keep-in-step contract as setDecorations(): the offsets move with edits. One of each is
@@ -1963,10 +1967,10 @@ namespace newui {
         Color textColor_;
         std::string textRole_;
         bool textColorFromRole_ = true;   // false once setTextColor() gave it a color of its own
-        std::vector<text::TextColorRun> colorRuns_;
-        std::vector<text::TextOverlayRun> overlayRuns_;
-        std::vector<text::TextFontRun> fontRuns_;
-        std::vector<text::TextDecoration> decorations_;
+        text::EditedRuns<text::TextColorRun> colorRuns_;
+        text::EditedRuns<text::TextOverlayRun> overlayRuns_;
+        text::EditedRuns<text::TextFontRun> fontRuns_;
+        text::EditedRuns<text::TextDecoration> decorations_;
         std::vector<text::LineAnnotation> lineAnnotations_;
         // Indices into lineAnnotations_ by offset; edits shift offsets in order, so it stays sorted.
         std::vector<std::size_t> annotationOrder_;
@@ -2422,11 +2426,6 @@ namespace newui {
         // Moves the style layers through an edit, lazily: logged here, applied when a layer is next read.
         SyncReturn handleRunsAdjusted(TextController& sender, std::size_t start, std::size_t removed, std::size_t inserted);
 
-        struct StyleEdit {
-            std::size_t start;
-            std::size_t removed;
-            std::size_t inserted;
-        };
         struct StyleLayer {
             std::vector<text::TextStyleRange> ranges;
             text::ExpandedStyleLayer expanded;
@@ -2454,7 +2453,7 @@ namespace newui {
 
         TextStyleSheet* styleSheet_ = nullptr;
         mutable std::vector<StyleLayer> styleLayers_;
-        mutable std::vector<StyleEdit> styleEdits_;
+        mutable std::vector<text::TextEdit> styleEdits_;
         mutable std::size_t styleEditsBase_ = 0;
         text::TextRenderer renderer_;
         ThemedEditStyle* editStyle_ = nullptr;

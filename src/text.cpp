@@ -472,4 +472,14 @@ namespace newui::text {
         ctx.restore();
     }
 
+    bool TextLayoutEngine::update(const TextStorage& storage, const Font& font, float maxWidth, float maxHeight, bool wordWrap,
+            const std::vector<TextFontRun>& fontRuns, const std::vector<TextFold>& folds, std::size_t tabWidth,
+            const std::vector<TextInlay>& inlays) {
+        EditedRuns<TextFontRun> runs = lastFontRuns_;
+        if (runs.all() != fontRuns || !storage.snapshot().equals(lastText_)) {
+            runs.set(fontRuns);
+        }
+        return update(storage, runs, font, maxWidth, maxHeight, wordWrap, folds, tabWidth, inlays);
+    }
+
 }
