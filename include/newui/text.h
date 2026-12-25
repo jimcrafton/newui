@@ -916,6 +916,12 @@ namespace newui::text {
         int opaqueHeight_ = 0;
     };
 
+    // The code point starting at offset (half a surrogate pair on its own is returned as it is).
+    char32_t codePointAt(const TextStorage& storage, std::size_t offset);
+    // The offsets one code point after and before offset, within the text.
+    std::size_t nextCodePoint(const TextStorage& storage, std::size_t offset);
+    std::size_t previousCodePoint(const TextStorage& storage, std::size_t offset);
+
     // Owns a persistent IDWriteTextLayout for one TextStorage's current
     // content, kept around across paint() calls - unlike TextRenderer,
     // which builds and discards a fresh IDWriteTextLayout every render()
@@ -992,6 +998,13 @@ namespace newui::text {
         // TextRange() (invalid) if no layout has been built yet or
         // position is invalid.
         TextRange lineRange(const TextPosition& position) const;
+
+        // The next and previous place a caret can stand from offset, by what the reader sees as one character
+        // (DirectWrite's clusters: a letter with its combining marks, an emoji sequence, a surrogate pair). A line break,
+        // "\r\n" included, is one step; a ligature of plain letters (fi) is one per letter. By code point while no layout of
+        // storage's current text exists, and in text hidden by a fold.
+        std::size_t nextCluster(const TextStorage& storage, std::size_t offset) const;
+        std::size_t previousCluster(const TextStorage& storage, std::size_t offset) const;
 
         // The full height every line of text actually needs at the
         // current maxWidth (from the last update() call), regardless of

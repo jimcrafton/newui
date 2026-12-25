@@ -2,7 +2,7 @@
 
 // Only for the POINT/RECT conversions below - safe to pull in here (this
 // whole toolkit is Win32-only throughout, see newui.h) via newui.h itself
-// rather than a raw <windows.h>, so NOMINMAX/UNICODE are already defined
+// rather than a raw <windows.h>, so NOMINMAX is already defined
 // before windows.h is reached even if this header happens to be the first
 // one included in some translation unit - see the std::min/max hazard
 // documented against utils.h (feedback_no_std_minmax memory/HANDOFF.md

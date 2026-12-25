@@ -79,14 +79,14 @@ int main() {
     okButton->onClick.add(std::function<newui::SyncReturn(newui::Control&)>(
         [&frame](newui::Control&) -> newui::SyncReturn {
             printf("OK pressed.\n");
-            ::PostMessage(frame.frameHandle(), WM_CLOSE, 0, 0);
+            ::PostMessageW(frame.frameHandle(), WM_CLOSE, 0, 0);
             return newui::SyncReturn::Handled;
         }));
 
     cancelButton->onClick.add(std::function<newui::SyncReturn(newui::Control&)>(
         [&frame](newui::Control&) -> newui::SyncReturn {
             printf("Cancel pressed.\n");
-            ::PostMessage(frame.frameHandle(), WM_CLOSE, 0, 0);
+            ::PostMessageW(frame.frameHandle(), WM_CLOSE, 0, 0);
             return newui::SyncReturn::Handled;
         }));
 

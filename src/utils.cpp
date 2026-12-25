@@ -650,7 +650,7 @@ namespace newui {
 			outInfo.isExtendedKey = (lParam & KB_IS_EXTENDED_KEY) != 0;
 			outInfo.character = 0;
 
-			outInfo.VKeyCode = MapVirtualKey(outInfo.scanCode, 1);
+			outInfo.VKeyCode = MapVirtualKeyW(outInfo.scanCode, 1);
 
 		}
 

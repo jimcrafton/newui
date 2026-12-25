@@ -81,7 +81,7 @@ int main() {
 
     auto closeDialog = [&frame](const char* which) {
         printf("%s pressed.\n", which);
-        ::PostMessage(frame.frameHandle(), WM_CLOSE, 0, 0);
+        ::PostMessageW(frame.frameHandle(), WM_CLOSE, 0, 0);
         return newui::SyncReturn::Handled;
     };
     closeBtn->onClick.add(std::function<newui::SyncReturn(newui::Control&)>(

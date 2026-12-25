@@ -483,7 +483,7 @@ namespace {
 // Destroying a Frame's window posts WM_QUIT, which later tests must not see.
 void drainQuitMessages() {
     MSG quit;
-    while (::PeekMessage(&quit, nullptr, WM_QUIT, WM_QUIT, PM_REMOVE)) {
+    while (::PeekMessageW(&quit, nullptr, WM_QUIT, WM_QUIT, PM_REMOVE)) {
     }
 }
 

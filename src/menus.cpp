@@ -9,6 +9,7 @@
 #include "newui/uicolormanager.h"
 #include "newui/uiinputmanager.h"
 #include "newui/graphics.h"
+#include "newui/utils.h"
 
 #include <algorithm>
 
@@ -35,16 +36,17 @@ newui::Size defaultMenuItemMeasure(const newui::MenuItem& item) {
 
     HDC hdc = ::GetDC(nullptr);
 
-    NONCLIENTMETRICSA ncm = {};
+    NONCLIENTMETRICSW ncm = {};
     ncm.cbSize = sizeof(ncm);
     HFONT font = nullptr;
-    if (::SystemParametersInfoA(SPI_GETNONCLIENTMETRICS, sizeof(ncm), &ncm, 0)) {
-        font = ::CreateFontIndirectA(&ncm.lfMenuFont);
+    if (::SystemParametersInfoW(SPI_GETNONCLIENTMETRICS, sizeof(ncm), &ncm, 0)) {
+        font = ::CreateFontIndirectW(&ncm.lfMenuFont);
     }
     HGDIOBJ oldFont = (font != nullptr) ? ::SelectObject(hdc, font) : nullptr;
 
     SIZE extent = {};
-    ::GetTextExtentPoint32A(hdc, label.c_str(), static_cast<int>(label.size()), &extent);
+    const std::wstring wideLabel = newui::utf8ToWide(label);
+    ::GetTextExtentPoint32W(hdc, wideLabel.c_str(), static_cast<int>(wideLabel.size()), &extent);
 
     if (font != nullptr) {
         ::SelectObject(hdc, oldFont);
@@ -301,13 +303,13 @@ void ContextMenu::buildMenuLevel(HMENU hmenu, MenuItem& parentItem) {
             item.state().setEnabled(item.action()->enabled());
         }
 
-        MENUITEMINFOA mii = {};
+        MENUITEMINFOW mii = {};
         mii.cbSize = sizeof(mii);
         mii.fMask = MIIM_FTYPE | MIIM_STATE;
         mii.fState = (item.state().isEnabled() ? MFS_ENABLED : MFS_DISABLED)
             | (item.isChecked() ? MFS_CHECKED : MFS_UNCHECKED);
 
-        std::string label;  // must outlive the InsertMenuItemA() call below
+        std::wstring label;  // must outlive the InsertMenuItemW() call below
 
         if (item.isSeparator()) {
             mii.fType = MFT_SEPARATOR;
@@ -319,9 +321,9 @@ void ContextMenu::buildMenuLevel(HMENU hmenu, MenuItem& parentItem) {
                 mii.fMask |= MIIM_DATA;
                 mii.dwItemData = reinterpret_cast<ULONG_PTR>(&item);
             } else {
-                label = item.shortcutText().empty() ? item.text() : item.text() + "\t" + item.shortcutText();
+                label = utf8ToWide(item.shortcutText().empty() ? item.text() : item.text() + "\t" + item.shortcutText());
                 mii.fMask |= MIIM_STRING;
-                mii.dwTypeData = const_cast<char*>(label.c_str());
+                mii.dwTypeData = label.data();
                 mii.cch = static_cast<UINT>(label.size());
 
                 if (item.bitmap() != nullptr) {
@@ -341,7 +343,7 @@ void ContextMenu::buildMenuLevel(HMENU hmenu, MenuItem& parentItem) {
             }
         }
 
-        ::InsertMenuItemA(hmenu, static_cast<UINT>(position), TRUE, &mii);
+        ::InsertMenuItemW(hmenu, static_cast<UINT>(position), TRUE, &mii);
 
         if (!item.isSeparator() && item.hasChildren()) {
             buildMenuLevel(mii.hSubMenu, item);
@@ -378,7 +380,7 @@ bool ContextMenu::show(HWND owner, MenuItem& parentItem, int screenX, int screen
         screenX, screenY, owner, nullptr));
     // Documented MSDN workaround: without this, the popup can reappear on
     // the user's very next click into owner.
-    ::PostMessage(owner, WM_NULL, 0, 0);
+    ::PostMessageW(owner, WM_NULL, 0, 0);
 
     bool clicked = (id != 0) && dispatchCommand(id);
 

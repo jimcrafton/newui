@@ -3362,9 +3362,94 @@ namespace newui {
     }
 
     namespace {
-        bool isTextEditingWordChar(wchar_t ch) {
-            return std::iswalnum(static_cast<wint_t>(ch)) != 0 || ch == L'_';
+        enum class CharacterKind { Space, Word, Other };
+
+        CharacterKind characterKind(char32_t ch) {
+            if (ch >= 0x10000) {
+                return ch >= 0x1F000 && ch < 0x20000 ? CharacterKind::Other : CharacterKind::Word;   // emoji and symbols, or letters
+            }
+            if (std::iswspace(static_cast<wint_t>(ch)) != 0) {
+                return CharacterKind::Space;
+            }
+            return std::iswalnum(static_cast<wint_t>(ch)) != 0 || ch == U'_' ? CharacterKind::Word : CharacterKind::Other;
         }
+
+        // Half a surrogate pair is no character: empty.
+        std::wstring codePointToWide(int ch) {
+            if (ch < 0 || ch > 0x10FFFF || (ch >= 0xD800 && ch <= 0xDFFF)) {
+                return std::wstring();
+            }
+            if (ch < 0x10000) {
+                return std::wstring(1, static_cast<wchar_t>(ch));
+            }
+            const int offset = ch - 0x10000;
+            return { static_cast<wchar_t>(0xD800 + (offset >> 10)), static_cast<wchar_t>(0xDC00 + (offset & 0x3FF)) };
+        }
+
+        // An emoji, a character shown as one (variation selector 16) or a keycap.
+        bool isEmojiCodePoint(char32_t ch) {
+            return (ch >= 0x1F000 && ch < 0x20000) || ch == 0xFE0F || ch == 0x20E3;
+        }
+    }
+
+    std::size_t TextController::nextCharacter(std::size_t offset) {
+        ensureLayoutUpToDate();
+        return layoutEngine_.nextCluster(model().storage(), offset);
+    }
+
+    std::size_t TextController::previousCharacter(std::size_t offset) {
+        ensureLayoutUpToDate();
+        return layoutEngine_.previousCluster(model().storage(), offset);
+    }
+
+    std::size_t TextController::nextWord(std::size_t offset) {
+        ensureLayoutUpToDate();
+        const text::TextStorage& chars = model().storage();
+        const std::size_t length = chars.length();
+        if (offset >= length) {
+            return length;
+        }
+        const CharacterKind kind = characterKind(text::codePointAt(chars, offset));
+        while (offset < length && kind != CharacterKind::Space && characterKind(text::codePointAt(chars, offset)) == kind) {
+            offset = layoutEngine_.nextCluster(chars, offset);
+        }
+        while (offset < length && characterKind(text::codePointAt(chars, offset)) == CharacterKind::Space) {
+            offset = layoutEngine_.nextCluster(chars, offset);
+        }
+        return offset;
+    }
+
+    std::size_t TextController::previousWord(std::size_t offset) {
+        ensureLayoutUpToDate();
+        const text::TextStorage& chars = model().storage();
+        std::size_t before = layoutEngine_.previousCluster(chars, offset);
+        while (before > 0 && characterKind(text::codePointAt(chars, before)) == CharacterKind::Space) {
+            before = layoutEngine_.previousCluster(chars, before);
+        }
+        if (chars.empty()) {
+            return 0;
+        }
+        const CharacterKind kind = characterKind(text::codePointAt(chars, before));
+        while (before > 0) {
+            const std::size_t earlier = layoutEngine_.previousCluster(chars, before);
+            if (characterKind(text::codePointAt(chars, earlier)) != kind) {
+                break;
+            }
+            before = earlier;
+        }
+        return before;
+    }
+
+    std::size_t TextController::backspaceStart(std::size_t offset) {
+        const text::TextStorage& chars = model().storage();
+        const std::size_t start = previousCharacter(offset);
+        for (std::size_t at = start; at < offset; at = text::nextCodePoint(chars, at)) {
+            if (isEmojiCodePoint(text::codePointAt(chars, at))) {
+                return start;
+            }
+        }
+        const std::size_t last = text::previousCodePoint(chars, offset);
+        return start < last && chars.at(start) != L'\r' ? last : start;
     }
 
     void TextController::selectWordAt(const Point& localPt) {
@@ -3381,8 +3466,9 @@ namespace newui {
             return;
         }
 
-        size_t offset = (hitPos.offset() < chars.length()) ? hitPos.offset() : (chars.length() - 1);
-        if (!isTextEditingWordChar(chars.at(offset))) {
+        size_t offset = (hitPos.offset() < chars.length()) ? hitPos.offset() : previousCharacter(chars.length());
+        const auto isWord = [&chars](size_t at) { return characterKind(text::codePointAt(chars, at)) == CharacterKind::Word; };
+        if (!isWord(offset)) {
             clearSelection();
             caret_.setPosition(hitPos);
             control_.style().markDirty();
@@ -3390,12 +3476,12 @@ namespace newui {
         }
 
         size_t start = offset;
-        while (start > 0 && isTextEditingWordChar(chars.at(start - 1))) {
-            --start;
+        while (start > 0 && isWord(previousCharacter(start))) {
+            start = previousCharacter(start);
         }
         size_t end = offset;
-        while (end < chars.length() && isTextEditingWordChar(chars.at(end))) {
-            ++end;
+        while (end < chars.length() && isWord(end)) {
+            end = nextCharacter(end);
         }
 
         selectionAnchor_ = text::TextPosition(start);
@@ -3503,32 +3589,36 @@ namespace newui {
     }
 
     SyncReturn TextController::handleKeyPress(std::uint32_t keyMask, int keyCharVal, int repeatCount, std::uint32_t VKeyCode) {
-        wchar_t ch = static_cast<wchar_t>(keyCharVal);
+        const std::wstring typed = codePointToWide(keyCharVal);
         // Control characters (Backspace/Tab/Enter/Escape/etc.) arrive
         // here too via WM_CHAR - handleKeyDown() (VKeyCode-driven) is
         // where those are actually handled, not this insertion path.
         // A tab is typed like any character in a multi-line control - it only arrives at all when
         // the owner wantsTabKey() (RootView moves focus on Tab otherwise).
-        if ((ch < 0x20 && !(ch == L'\t' && multiline_)) || ch == 0x7F) {
+        if (typed.empty() || (keyCharVal < 0x20 && !(keyCharVal == L'\t' && multiline_)) || keyCharVal == 0x7F) {
             return SyncReturn::Ignored;
         }
 
+        const text::PieceTree before = model().snapshot();
         size_t insertAt;
         if (!selection_.isEmpty()) {
             text::TextRange range = selection_.ranges()[0];
             clearSelection();
-            model().replace(range, std::wstring(1, ch));
-            insertAt = range.start() + 1;
+            model().replace(range, typed);
+            insertAt = range.start();
         } else {
             insertAt = caret_.position().isValid() ? caret_.position().offset() : model().length();
             const text::TextStorage& storage = model().storage();
             if (overwriteMode_ && insertAt < storage.length() && storage.at(insertAt) != L'\n' && storage.at(insertAt) != L'\r') {
-                model().replace(text::TextRange(insertAt, 1), std::wstring(1, ch));
+                model().replace(text::TextRange(insertAt, nextCharacter(insertAt) - insertAt), typed);
             } else {
-                model().insert(insertAt, std::wstring(1, ch));
+                model().insert(insertAt, typed);
             }
-            insertAt += 1;
         }
+        if (model().snapshot().sameAs(before)) {
+            return SyncReturn::Handled;   // a listener vetoed it (read-only, max length)
+        }
+        insertAt += typed.size();
         caret_.setPosition(text::TextPosition(insertAt));
         return SyncReturn::Handled;
     }
@@ -3549,8 +3639,8 @@ namespace newui {
                     model().remove(range);
                     caret_.setPosition(text::TextPosition(range.start()));
                 } else if (caret_.position().isValid() && caret_.position().offset() > 0) {
-                    size_t pos = caret_.position().offset() - 1;
-                    model().remove(text::TextRange(pos, 1));
+                    const size_t pos = backspaceStart(caret_.position().offset());
+                    model().remove(text::TextRange(pos, caret_.position().offset() - pos));
                     caret_.setPosition(text::TextPosition(pos));
                 }
                 return SyncReturn::Handled;
@@ -3565,18 +3655,19 @@ namespace newui {
                     model().remove(range);
                     caret_.setPosition(text::TextPosition(range.start()));
                 } else if (caret_.position().isValid() && caret_.position().offset() < model().length()) {
-                    model().remove(text::TextRange(caret_.position().offset(), 1));
+                    const size_t at = caret_.position().offset();
+                    model().remove(text::TextRange(at, nextCharacter(at) - at));
                 }
                 return SyncReturn::Handled;
             }
             case vkLeftArrow: {
                 size_t current = caret_.position().isValid() ? caret_.position().offset() : 0;
-                moveCaret(current > 0 ? current - 1 : current, extend);
+                moveCaret((keyMask & kmCtrl) != 0 ? previousWord(current) : previousCharacter(current), extend);
                 return SyncReturn::Handled;
             }
             case vkRightArrow: {
                 size_t current = caret_.position().isValid() ? caret_.position().offset() : model().length();
-                moveCaret(current < model().length() ? current + 1 : current, extend);
+                moveCaret((keyMask & kmCtrl) != 0 ? nextWord(current) : nextCharacter(current), extend);
                 return SyncReturn::Handled;
             }
             case vkUpArrow: {
@@ -5997,7 +6088,7 @@ namespace newui {
         HMONITOR monitor = ::MonitorFromWindow(ownerHwnd, MONITOR_DEFAULTTONEAREST);
         MONITORINFO monitorInfo = {};
         monitorInfo.cbSize = sizeof(monitorInfo);
-        if (monitor != nullptr && ::GetMonitorInfo(monitor, &monitorInfo)) {
+        if (monitor != nullptr && ::GetMonitorInfoW(monitor, &monitorInfo)) {
             float spaceBelow = float(monitorInfo.rcWork.bottom) - screenPt.y;
             float spaceAbove = controlTopLeftScreen.y - float(monitorInfo.rcWork.top);
             if (popupHeight > spaceBelow && popupHeight <= spaceAbove) {

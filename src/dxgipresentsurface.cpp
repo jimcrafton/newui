@@ -1,4 +1,5 @@
 #include "newui/dxgipresentsurface.h"
+#include "newui/utils.h"
 
 #include <cmath>
 #include <cstdint>
@@ -233,7 +234,7 @@ namespace newui {
 	void DxgiPresentSurface::fallBackToGdi(const std::string& reason) {
 		fallbackReason_ = reason;
 		const std::string message = "newui: DXGI presentation unavailable (" + reason + ") - using GDI\n";
-		::OutputDebugStringA(message.c_str());
+		::OutputDebugStringW(utf8ToWide(message).c_str());
 
 		auto gdi = std::make_unique<GdiPresentSurface>();
 		gdi->setWindow(window());

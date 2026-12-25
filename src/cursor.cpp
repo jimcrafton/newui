@@ -1,4 +1,5 @@
 #include "newui/cursor.h"
+#include "newui/utils.h"
 #include "newui/bundle.h"
 #include "newui/svgimage.h"
 
@@ -158,15 +159,15 @@ namespace {
     HCURSOR loadCursorFromFile(const std::string& path, int hotspotX, int hotspotY, int maxSize) {
         // The literal path if it exists, else the Bundle-relative Resources/Cursors/ one.
         std::string resolved = path;
-        if (!std::filesystem::exists(resolved)) {
+        if (!std::filesystem::exists(newui::utf8ToWide(resolved))) {
             resolved = newui::Bundle::instance().resourcePath("Cursors/" + path);
-            if (resolved.empty() || !std::filesystem::exists(resolved)) {
+            if (resolved.empty() || !std::filesystem::exists(newui::utf8ToWide(resolved))) {
                 return nullptr;
             }
         }
 
         BLImage image;
-        std::string extension = std::filesystem::path(resolved).extension().string();
+        std::string extension = std::filesystem::path(newui::utf8ToWide(resolved)).extension().u8string();
         std::transform(extension.begin(), extension.end(), extension.begin(), ::tolower);
         if (extension == ".svg") {
             // Blend2D can't decode SVG - rasterize it at the cursor's size instead.

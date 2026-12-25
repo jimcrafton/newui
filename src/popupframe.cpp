@@ -27,8 +27,8 @@ namespace newui {
     bool PopupFrame::initialize(HWND owner) {
         owner_ = owner;
 
-        WNDCLASSEXA wcex = {};
-        std::string className = "PopupFrame";
+        WNDCLASSEXW wcex = {};
+        const std::wstring className = L"PopupFrame";
         wcex.cbSize = sizeof(wcex);
         // CS_DROPSHADOW - a real dropdown/flyout's own subtle shadow,
         // matching the user's own spec for this class. CS_HREDRAW/
@@ -38,12 +38,12 @@ namespace newui {
         wcex.lpfnWndProc = &Frame::WndProc;
         wcex.hInstance = Application::instance().instanceHandle();
         wcex.lpszClassName = className.c_str();
-        ::RegisterClassExA(&wcex);
+        ::RegisterClassExW(&wcex);
 
         const Rect& b = getBounds();
-        HWND hwnd = ::CreateWindowExA(
+        HWND hwnd = ::CreateWindowExW(
             WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
-            className.c_str(), "", WS_POPUP | WS_BORDER,
+            className.c_str(), L"", WS_POPUP | WS_BORDER,
             b.left(), b.top(), b.size().width, b.size().height,
             owner_, NULL,
             Application::instance().instanceHandle(),
@@ -112,7 +112,7 @@ namespace newui {
         // same process (not a separate DLL injected into others). See
         // mouseHook_'s own doc comment (popupframe.h) for why a plain
         // (thread-scoped) WH_MOUSE hook isn't enough here.
-        mouseHook_ = ::SetWindowsHookExA(WH_MOUSE_LL, &PopupFrame::MouseHookProc, NULL, 0);
+        mouseHook_ = ::SetWindowsHookExW(WH_MOUSE_LL, &PopupFrame::MouseHookProc, NULL, 0);
     }
 
     void PopupFrame::removeOutsideClickHook() {
@@ -148,7 +148,7 @@ namespace newui {
                             // popup's own WndProc instead, same "keep the
                             // hook itself minimal" reasoning as this file's
                             // own class comment.
-                            ::PostMessage(popupHwnd, PopupFrame::kDismissMessage, 0, 0);
+                            ::PostMessageW(popupHwnd, PopupFrame::kDismissMessage, 0, 0);
 
                             // Swallow this one click - return non-zero
                             // instead of falling through to

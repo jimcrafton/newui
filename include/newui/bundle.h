@@ -46,7 +46,7 @@ namespace newui {
         Bundle& operator=(const Bundle&) = delete;
 
         // Directory containing the running .exe (no trailing slash),
-        // computed once via GetModuleFileNameA() and cached - unless
+        // computed once via GetModuleFileNameW() and cached - unless
         // overridden, see setExecutableDirOverride() below.
         const std::string& executableDir() const {
             return executableDir_;

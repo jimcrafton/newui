@@ -10,6 +10,11 @@ namespace newui::text {
             return c == L'\r' || c == L'\n';
         }
 
+        // One typed character: a code unit, or a surrogate pair.
+        bool isOneCharacter(const std::wstring& text) {
+            return text.size() == 1 || (text.size() == 2 && IS_SURROGATE_PAIR(text[0], text[1]));
+        }
+
         // A typing run continues while the characters stay in one class.
         int charClass(wchar_t c) {
             if (c == L'_' || std::iswalnum(static_cast<wint_t>(c)) != 0) {
@@ -105,14 +110,15 @@ namespace newui::text {
         }
         Item item;
         item.steps.push_back({ before, std::move(after), start, removed, inserted.size() });
-        item.lastTyped = removed == 0 && inserted.size() == 1 ? inserted[0] : L'\0';
+        const bool typedOne = removed == 0 && isOneCharacter(inserted);
+        const bool removedOne = inserted.empty() && removed <= 2 && isOneCharacter(before.substring(start, removed));
+        item.lastTyped = typedOne ? inserted[0] : L'\0';
         push(std::move(item));
         // What can be continued: one typed character (not a break), or one removed.
-        mergeable_ = (removed == 0 && inserted.size() == 1 && !isLineBreak(inserted[0]))
-            || (removed == 1 && inserted.empty());
+        mergeable_ = (typedOne && !isLineBreak(inserted[0])) || removedOne;
     }
 
-    bool HistoryTextModel::tryMerge(const PieceTree& /*before*/, const PieceTree& after, size_t start, size_t removed,
+    bool HistoryTextModel::tryMerge(const PieceTree& before, const PieceTree& after, size_t start, size_t removed,
             const std::wstring& inserted) {
         if (undo_.empty() || undo_.back().steps.size() != 1) {
             return false;
@@ -120,21 +126,21 @@ namespace newui::text {
         Item& item = undo_.back();
         Step& top = item.steps[0];
 
-        if (removed == 0 && inserted.size() == 1 && !isLineBreak(inserted[0])) {
+        if (removed == 0 && isOneCharacter(inserted) && !isLineBreak(inserted[0])) {
             // Typing on the end of a typed run of the same kind.
             if (top.removed == 0 && top.inserted > 0 && start == top.start + top.inserted
                     && (item.lastTyped == L'\0' || charClass(item.lastTyped) == charClass(inserted[0]))) {
-                ++top.inserted;
+                top.inserted += inserted.size();
                 top.after = after;
                 item.lastTyped = inserted[0];
                 return true;
             }
             return false;
         }
-        if (removed == 1 && inserted.empty()) {
+        if (inserted.empty() && removed <= 2 && isOneCharacter(before.substring(start, removed))) {
             // Backspace over the last character just typed.
-            if (top.removed == 0 && top.inserted > 0 && start == top.start + top.inserted - 1) {
-                --top.inserted;
+            if (top.removed == 0 && top.inserted >= removed && start == top.start + top.inserted - removed) {
+                top.inserted -= removed;
                 item.lastTyped = L'\0';
                 if (top.inserted == 0) {
                     undo_.pop_back();   // typed and taken back: nothing left to undo
@@ -145,11 +151,11 @@ namespace newui::text {
                 return true;
             }
             // More Backspace (one to the left of what's gone) or Delete (at the same place).
-            if (top.inserted == 0 && top.removed > 0 && (start == top.start || (top.start > 0 && start == top.start - 1))) {
+            if (top.inserted == 0 && top.removed > 0 && (start == top.start || (top.start >= removed && start == top.start - removed))) {
                 if (start != top.start) {
                     top.start = start;
                 }
-                ++top.removed;
+                top.removed += removed;
                 top.after = after;
                 return true;
             }

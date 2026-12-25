@@ -5,6 +5,7 @@
 
 #include "newui/dxgipresentsurface.h"
 #include "newui/gdipresentsurface.h"
+#include "newui/utils.h"
 
 namespace {
 
@@ -12,11 +13,11 @@ namespace {
 	std::atomic<int> g_defaultOverride{ -1 };
 
 	newui::PresentBackend readEnvironmentBackend() {
-		char buffer[32] = {};
-		const DWORD length = ::GetEnvironmentVariableA("NEWUI_PRESENT", buffer, DWORD(sizeof(buffer)));
+		wchar_t buffer[32] = {};
+		const DWORD length = ::GetEnvironmentVariableW(L"NEWUI_PRESENT", buffer, DWORD(std::size(buffer)));
 		newui::PresentBackend backend = newui::PresentBackend::Gdi;
-		if (length > 0 && length < sizeof(buffer)) {
-			newui::parsePresentBackend(buffer, backend);
+		if (length > 0 && length < std::size(buffer)) {
+			newui::parsePresentBackend(newui::wideToUtf8(buffer), backend);
 		}
 		return backend;
 	}

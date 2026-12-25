@@ -158,7 +158,7 @@ newui::SyncReturn ExitClicked(newui::MenuItem& item) {
     printf("Menu item clicked: \"%s\" - closing the window\n", item.text().c_str());
     fflush(stdout);
     if (g_demoFrame != nullptr && g_demoFrame->frameHandle() != nullptr) {
-        ::SendMessage(g_demoFrame->frameHandle(), WM_CLOSE, 0, 0);
+        ::SendMessageW(g_demoFrame->frameHandle(), WM_CLOSE, 0, 0);
     }
     return newui::SyncReturn::Handled;
 }

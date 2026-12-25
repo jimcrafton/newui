@@ -8,6 +8,7 @@
 #include "newui/rootview.h"
 #include "newui/rootviewproxy.h"
 #include "newui/svgimage.h"
+#include "newui/utils.h"
 #include "newui/view.h"
 #include "newui/viewpath.h"
 #include "newui/viewstyle.h"
@@ -27,19 +28,19 @@
 
 namespace {
 
-    // GetModuleFileNameA's buffer-too-small signal is "returned length ==
+    // GetModuleFileNameW's buffer-too-small signal is "returned length ==
     // buffer size" (and, since Vista, ERROR_INSUFFICIENT_BUFFER) - grow
     // and retry rather than guessing a size upfront.
     std::string getExecutablePath() {
-        std::vector<char> buffer(MAX_PATH);
+        std::vector<wchar_t> buffer(MAX_PATH);
 
         for (;;) {
-            DWORD len = ::GetModuleFileNameA(nullptr, buffer.data(), DWORD(buffer.size()));
+            DWORD len = ::GetModuleFileNameW(nullptr, buffer.data(), DWORD(buffer.size()));
             if (len == 0) {
                 return std::string();
             }
             if (len < buffer.size()) {
-                return std::string(buffer.data(), len);
+                return newui::wideToUtf8(std::wstring(buffer.data(), len));
             }
             if (buffer.size() > 32768) {
                 return std::string();  // pathological - bail rather than growing forever
@@ -54,7 +55,7 @@ namespace {
     }
 
     bool fileExists(const std::string& path) {
-        DWORD attrs = ::GetFileAttributesA(path.c_str());
+        DWORD attrs = ::GetFileAttributesW(newui::utf8ToWide(path).c_str());
         return attrs != INVALID_FILE_ATTRIBUTES && !(attrs & FILE_ATTRIBUTE_DIRECTORY);
     }
 
@@ -62,7 +63,7 @@ namespace {
     // resourcesDir()/bundleName resolution. Shared by the *FromFile()/
     // *ToFile() family below.
     bool readTextFileAtPath(const std::string& path, std::string& outText) {
-        std::ifstream file(path, std::ios::binary);
+        std::ifstream file(newui::utf8ToWide(path), std::ios::binary);
         if (!file) {
             return false;
         }
@@ -73,7 +74,7 @@ namespace {
     }
 
     bool writeTextFileAtPath(const std::string& path, const std::string& contents) {
-        std::ofstream file(path, std::ios::binary | std::ios::trunc);
+        std::ofstream file(newui::utf8ToWide(path), std::ios::binary | std::ios::trunc);
         if (!file) {
             return false;
         }
@@ -563,7 +564,7 @@ namespace newui {
 
     std::size_t Bundle::loadFonts(const std::string& relativeDir) const {
         const std::string directory = resourcesDir_ + "\\" + relativeDir;
-        const DWORD attrs = ::GetFileAttributesA(directory.c_str());
+        const DWORD attrs = ::GetFileAttributesW(utf8ToWide(directory).c_str());
         if (attrs == INVALID_FILE_ATTRIBUTES || !(attrs & FILE_ATTRIBUTE_DIRECTORY)) {
             return 0;
         }
@@ -614,7 +615,7 @@ namespace newui {
             return std::string();
         }
 
-        std::ifstream file(path, std::ios::binary);
+        std::ifstream file(utf8ToWide(path), std::ios::binary);
         if (!file) {
             return std::string();
         }
@@ -802,9 +803,9 @@ namespace newui {
     }
 
     bool Bundle::writeTextFile(const std::string& relativePath, const std::string& contents) const {
-        ::CreateDirectoryA(resourcesDir_.c_str(), nullptr);  // idempotent - already-exists is fine, checked next via the actual write
+        ::CreateDirectoryW(utf8ToWide(resourcesDir_).c_str(), nullptr);  // idempotent - already-exists is fine, checked next via the actual write
 
-        std::ofstream file(resourcesDir_ + "\\" + relativePath, std::ios::binary | std::ios::trunc);
+        std::ofstream file(utf8ToWide(resourcesDir_ + "\\" + relativePath), std::ios::binary | std::ios::trunc);
         if (!file) {
             return false;
         }
@@ -982,7 +983,8 @@ namespace newui {
         infoLoaded_ = true;
 
         json5::document doc;
-        if (json5::from_file(executableDir_ + "\\Info.json", doc)) {
+        std::string info;
+        if (!readTextFileAtPath(executableDir_ + "\\Info.json", info) || json5::from_string(info, doc)) {
             return;  // missing or unparseable - appName_/appVersion_ stay ""
         }
 

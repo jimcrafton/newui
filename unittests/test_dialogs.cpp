@@ -92,7 +92,7 @@ TEST(Dialog, ChildTreeSurvivesWindowDestruction) {
     HWND hwnd = dialog.dialogHandle();
     ASSERT_NE(hwnd, nullptr);
 
-    ::SendMessage(hwnd, WM_CLOSE, 0, 0);
+    ::SendMessageW(hwnd, WM_CLOSE, 0, 0);
 
     EXPECT_TRUE(dialog.isClosed());
     EXPECT_EQ(dialog.dialogHandle(), nullptr);
@@ -115,7 +115,7 @@ TEST(Dialog, AStackDialogKeepsItselfAfterClosingAndFreesItsViewsAtTheEndOfItsSco
         root = &dialog.rootView();
         ASSERT_TRUE(dialog.show());
 
-        ::SendMessage(dialog.dialogHandle(), WM_CLOSE, 0, 0);
+        ::SendMessageW(dialog.dialogHandle(), WM_CLOSE, 0, 0);
 
         EXPECT_TRUE(dialog.isClosed());
         EXPECT_EQ(dialog.owner(), nullptr);

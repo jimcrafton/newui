@@ -468,7 +468,7 @@ namespace {
 // uses it); off them it falls back to grayscale over a transparent bitmap.
 TEST(TextRendererClearType, OpaqueOnWholePixelsGrayscaleOtherwise) {
     UINT smoothing = 0;
-    ::SystemParametersInfo(SPI_GETFONTSMOOTHINGTYPE, 0, &smoothing, 0);
+    ::SystemParametersInfoW(SPI_GETFONTSMOOTHINGTYPE, 0, &smoothing, 0);
     if (smoothing != FE_FONTSMOOTHINGCLEARTYPE) {
         GTEST_SKIP() << "ClearType is off on this machine";
     }

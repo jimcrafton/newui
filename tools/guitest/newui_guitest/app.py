@@ -468,11 +468,17 @@ class App:
                     self._mouse(w.MOUSEEVENTF_LEFTDOWN), self._mouse(w.MOUSEEVENTF_LEFTUP)])
         self.wait_idle()
 
+    @staticmethod
+    def _utf16_units(text: str) -> List[str]:
+        """What SendInput sends one at a time: a character past U+FFFF (an emoji) is two."""
+        data = text.encode("utf-16-le", "surrogatepass")
+        return [chr(int.from_bytes(data[i:i + 2], "little")) for i in range(0, len(data), 2)]
+
     def type(self, text: str):
-        """Types characters (layout independent: one Unicode key event pair per character)."""
+        """Types characters (layout independent: one Unicode key event pair per UTF-16 unit)."""
         self.bring_to_front()
-        for c in text:
-            self._send([self._key(0, unicode_char=c), self._key(0, up=True, unicode_char=c)])
+        for unit in self._utf16_units(text):
+            self._send([self._key(0, unicode_char=unit), self._key(0, up=True, unicode_char=unit)])
         self.wait_idle()
 
     def key(self, keys):
@@ -632,9 +638,9 @@ class App:
         foreground window belongs to the app."""
         self._wait_quiet()
         self._require_ours_in_front(self.FOREGROUND_TIMEOUT)
-        for c in text:
+        for unit in self._utf16_units(text):
             self._require_ours_in_front()
-            self._send([self._key(0, unicode_char=c), self._key(0, up=True, unicode_char=c)])
+            self._send([self._key(0, unicode_char=unit), self._key(0, up=True, unicode_char=unit)])
             time.sleep(0.01)
 
     def key_raw(self, keys):

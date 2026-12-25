@@ -193,6 +193,20 @@ add_dependencies(newui newui_version)
 # deliberately - see reflection.md's "Automatic CMake integration".
 newui_add_reflectgen_output(newui)
 
+# Win32 calls name their W form (tools/checkWin32Wide.py); this catches any generic one that slips by. Private: apps choose for themselves.
+target_compile_definitions(newui PRIVATE UNICODE _UNICODE)
+
+set(NEWUI_WIDE_CHECK_STAMP ${CMAKE_CURRENT_BINARY_DIR}/checkWin32Wide.stamp)
+file(GLOB_RECURSE NEWUI_WIDE_CHECK_FILES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/include/*.h ${CMAKE_CURRENT_SOURCE_DIR}/include/*.in
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/*.h ${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp)
+add_custom_command(OUTPUT ${NEWUI_WIDE_CHECK_STAMP}
+    COMMAND ${NEWUI_REFLECTGEN_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/tools/checkWin32Wide.py --stamp ${NEWUI_WIDE_CHECK_STAMP}
+    DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/tools/checkWin32Wide.py ${CMAKE_CURRENT_SOURCE_DIR}/tools/win32WideNames.txt ${NEWUI_WIDE_CHECK_FILES}
+    COMMENT "Checking that Win32 calls name their W form"
+    VERBATIM)
+add_custom_target(checkWin32Wide DEPENDS ${NEWUI_WIDE_CHECK_STAMP})
+add_dependencies(newui checkWin32Wide)
+
 target_include_directories(newui PUBLIC
     include
     ${CMAKE_CURRENT_BINARY_DIR}/include
@@ -268,6 +282,7 @@ add_executable(newui_app
  "src/runloop.cpp" "include/newui/keyboard_constants.h" "include/newui/utils.h" "src/utils.cpp" "src/view.cpp" "include/newui/mouse_constants.h" "include/newui/color_constants.h" "include/newui/custom_message_constants.h" "src/viewstyle.cpp" "include/newui/reflectionio.h")
 
 target_link_libraries(newui_app PRIVATE newui)
+target_compile_definitions(newui_app PRIVATE UNICODE _UNICODE)
 
 add_subdirectory(examples)
 add_subdirectory(demos)
@@ -286,5 +301,6 @@ enable_testing()
 # Opt-in GUI-test automation (see include/newui/automation.h): only test builds link this.
 add_library(newui_automation STATIC include/newui/automation.h src/automation.cpp)
 target_link_libraries(newui_automation PUBLIC newui)
+target_compile_definitions(newui_automation PRIVATE UNICODE _UNICODE)
 
 add_subdirectory(unittests)

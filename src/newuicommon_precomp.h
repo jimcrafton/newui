@@ -4,7 +4,7 @@
 //
 // Only stable, externally-owned headers belong here: standard library,
 // vendored 3rdparty deps, and newui/newui.h (unchanged since the initial
-// commit, and the header that sets WIN32_LEAN_AND_MEAN/NOMINMAX/UNICODE
+// commit, and the header that sets WIN32_LEAN_AND_MEAN/NOMINMAX
 // before <windows.h> is pulled in). Actively-developed local headers
 // (view.h, subview.h, rootview.h, application.h, viewstyle.h, controls.h,
 // reflection.h, frame.h, ...) are deliberately excluded - putting them

@@ -235,7 +235,7 @@ int main() {
     fileMenu->addChild(new newui::MenuItem("Exit"))->onClick.add(
         [](newui::MenuItem&) {
             if (g_demoFrame != nullptr && g_demoFrame->frameHandle() != nullptr) {
-                ::SendMessage(g_demoFrame->frameHandle(), WM_CLOSE, 0, 0);
+                ::SendMessageW(g_demoFrame->frameHandle(), WM_CLOSE, 0, 0);
             }
             return newui::SyncReturn::Handled;
         });

@@ -93,11 +93,11 @@ protected:
 bool takeQuit() {
     bool found = false;
     MSG message;
-    while (::PeekMessage(&message, nullptr, 0, 0, PM_REMOVE)) {
+    while (::PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
         if (message.message == WM_QUIT) {
             found = true;
         } else {
-            ::DispatchMessage(&message);
+            ::DispatchMessageW(&message);
         }
     }
     return found;
@@ -320,7 +320,7 @@ TEST_F(FrameOwnership, FreeingAndClosingTakeAFrameApartInTheSameOrder) {
     g_events.clear();
     LoopThread loop;
     loop.run([&]() {
-        ::SendMessage(make()->frameHandle(), WM_CLOSE, 0, 0);
+        ::SendMessageW(make()->frameHandle(), WM_CLOSE, 0, 0);
         takeQuit();
     });
     loop.run([&]() { EXPECT_EQ(withoutTheFrame(), expected); });
@@ -364,7 +364,7 @@ TEST_F(FrameOwnership, AClosedDialogFreesItsViewsBeforeItsOtherComponents) {
     dialog->rootView().addChild(new ProbeView("field"));
     dialog->createOwned<Probe<newui::Controller>>("controller");
     ASSERT_TRUE(dialog->show());
-    ::SendMessage(dialog->frameHandle(), WM_CLOSE, 0, 0);
+    ::SendMessageW(dialog->frameHandle(), WM_CLOSE, 0, 0);
     takeQuit();
     ASSERT_EQ(countOf("deleted field"), 0u);
 
@@ -399,7 +399,7 @@ TEST_F(FrameOwnership, ClosingTheMainWindowQuitsOnceAndOwnedFramesStillGoOnce) {
         auto* made = main->createOwned<Probe<ToolFrame>>("tool");
         made->initialize(main->frameHandle());
         tool = made;
-        ::SendMessage(main->frameHandle(), WM_CLOSE, 0, 0);
+        ::SendMessageW(main->frameHandle(), WM_CLOSE, 0, 0);
         EXPECT_TRUE(takeQuit());
         EXPECT_FALSE(takeQuit());
     });
@@ -424,7 +424,7 @@ TEST_F(FrameOwnership, AClosedWindowIsGoneBeforeItsFrameOwnedControllerIsFreed) 
             EXPECT_EQ(main->frameHandle(), nullptr);
             EXPECT_EQ(countOf("deleted main view"), 1u);
         };
-        ::SendMessage(main->frameHandle(), WM_CLOSE, 0, 0);
+        ::SendMessageW(main->frameHandle(), WM_CLOSE, 0, 0);
         EXPECT_EQ(countOf("deleted main view"), 1u);
         EXPECT_EQ(countOf("before controller"), 0u) << "freed on a later turn, not inside WM_DESTROY";
         takeQuit();
@@ -442,10 +442,10 @@ TEST_F(FrameOwnership, ASecondFrameClosingDoesNotQuit) {
     Frame second;
     showHidden(second);
 
-    ::SendMessage(second.frameHandle(), WM_CLOSE, 0, 0);
+    ::SendMessageW(second.frameHandle(), WM_CLOSE, 0, 0);
     EXPECT_FALSE(takeQuit());
 
-    ::SendMessage(main.frameHandle(), WM_CLOSE, 0, 0);
+    ::SendMessageW(main.frameHandle(), WM_CLOSE, 0, 0);
     EXPECT_TRUE(takeQuit());
 }
 
@@ -486,7 +486,7 @@ TEST_F(FrameOwnership, AToolFrameWhoseWindowIsDestroyedFromItsClosedHandlerGoesO
         tool = made;
         made->show();
 
-        ::SendMessage(toolWindow, WM_CLOSE, 0, 0);
+        ::SendMessageW(toolWindow, WM_CLOSE, 0, 0);
 
         EXPECT_EQ(closed, 1);
         EXPECT_TRUE(tool) << "the frame waits for the loop to turn";
@@ -510,7 +510,7 @@ TEST_F(FrameOwnership, ClosingAToolFrameOnlyHidesIt) {
     auto* tool = keeper->createOwned<Probe<ToolFrame>>("tool");
     ASSERT_TRUE(tool->initialize(main.frameHandle()));
 
-    ::SendMessage(tool->frameHandle(), WM_CLOSE, 0, 0);
+    ::SendMessageW(tool->frameHandle(), WM_CLOSE, 0, 0);
 
     EXPECT_NE(tool->frameHandle(), nullptr);
     EXPECT_FALSE(tool->isDestroying());
@@ -616,10 +616,10 @@ TEST_F(FrameOwnership, ClosingAFrameFromItsOwnViewsEventWithAPostedCloseIsSafe) 
         frame->rootView().addChild(view);
         view->setBounds(Rect(0, 0, 100, 100));
         view->onMouseDown.add([frame](newui::View&, const newui::Point&, int, int) {
-            ::PostMessage(frame->frameHandle(), WM_CLOSE, 0, 0);
+            ::PostMessageW(frame->frameHandle(), WM_CLOSE, 0, 0);
             return SyncReturn::Handled;
         });
-        ::SendMessage(frame->rootView().windowHandle(), WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(10, 10));
+        ::SendMessageW(frame->rootView().windowHandle(), WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(10, 10));
         EXPECT_TRUE(reference);
         EXPECT_EQ(countOf("deleted view"), 0u);
     });
@@ -652,7 +652,7 @@ TEST(FrameOwnershipDeathTest, FreeingAFrameFromItsOwnEventHandlerAsserts) {
                     sender.free();
                     return SyncReturn::Handled;
                 });
-                ::SendMessage(frame->frameHandle(), WM_CLOSE, 0, 0);
+                ::SendMessageW(frame->frameHandle(), WM_CLOSE, 0, 0);
             }
         },
         "");
@@ -672,7 +672,7 @@ TEST(FrameOwnershipDeathTest, FreeingAFrameFromItsViewsEventHandlerAsserts) {
                     frame->free();
                     return SyncReturn::Handled;
                 });
-                ::SendMessage(frame->rootView().windowHandle(), WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(10, 10));
+                ::SendMessageW(frame->rootView().windowHandle(), WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(10, 10));
             }
         },
         "");
@@ -709,7 +709,7 @@ TEST_F(FrameOwnership, AnOwnedDialogKeepsItsViewsUntilItIsFreed) {
         made->rootView().addChild(new ProbeView("field"));
         made->show();
         dialog = made;
-        ::SendMessage(made->frameHandle(), WM_CLOSE, 0, 0);
+        ::SendMessageW(made->frameHandle(), WM_CLOSE, 0, 0);
     });
     loop.run([&]() {
         ASSERT_TRUE(dialog);

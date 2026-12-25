@@ -1,4 +1,5 @@
 #include "newui/svgimage.h"
+#include "newui/utils.h"
 
 #include "svg.h"
 #include "render_blend2d.h"
@@ -107,7 +108,7 @@ bool renderSvgFile(const std::string& path, int width, int height, BLImage& outI
         return false;
     }
 
-    std::ifstream file(path, std::ios::binary | std::ios::ate);
+    std::ifstream file(utf8ToWide(path), std::ios::binary | std::ios::ate);
     if (!file) {
         return false;
     }

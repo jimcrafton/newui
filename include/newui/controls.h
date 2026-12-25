@@ -1916,8 +1916,18 @@ namespace newui {
         // directly.
         void clearSelection();
 
+        // The caret's steps: over one character as the reader sees it (TextLayoutEngine::nextCluster()), or over a word and
+        // the spaces after it.
+        std::size_t nextCharacter(std::size_t offset);
+        std::size_t previousCharacter(std::size_t offset);
+        std::size_t nextWord(std::size_t offset);
+        std::size_t previousWord(std::size_t offset);
+        // Where the text Backspace removes at offset starts: a whole emoji sequence, otherwise the last code point only
+        // (an accent goes before its letter).
+        std::size_t backspaceStart(std::size_t offset);
+
         // handleMouseDblClick()'s own behavior - selects the word under
-        // localPt (a contiguous run of alnum/underscore characters), or
+        // localPt (a contiguous run of letters, digits and underscores), or
         // just repositions the caret there with no selection if localPt
         // lands on a non-word character.
         void selectWordAt(const Point& localPt);

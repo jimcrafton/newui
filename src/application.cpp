@@ -5,6 +5,7 @@
 #include "newui/runloop.h"
 #include "newui/themedata.h"
 #include "newui/uicolormanager.h"
+#include "newui/utils.h"
 
 #include <uxtheme.h>
 
@@ -132,11 +133,11 @@ LRESULT CALLBACK Application::DummyWndProc(HWND hWnd, UINT message, WPARAM wPara
 
 			if (changeStyle) {
 
-				LONG_PTR style = ::GetWindowLongPtr(Application::instance().dummyWindowHandle(), GWL_STYLE);
+				LONG_PTR style = ::GetWindowLongPtrW(Application::instance().dummyWindowHandle(), GWL_STYLE);
 				if (style & WS_POPUP) {
 					style &= ~WS_POPUP;
 					style |= WS_CHILD;
-					::SetWindowLongPtr(Application::instance().dummyWindowHandle(), GWL_STYLE, style);
+					::SetWindowLongPtrW(Application::instance().dummyWindowHandle(), GWL_STYLE, style);
 					::SetWindowPos(Application::instance().dummyWindowHandle(), NULL, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED | SWP_NOACTIVATE);
 				}
 			}
@@ -163,7 +164,7 @@ LRESULT CALLBACK Application::DummyWndProc(HWND hWnd, UINT message, WPARAM wPara
 		break;
 
 		case WM_DESTROY: {
-			result = DefWindowProcA(hWnd, message, wParam, lParam);			
+			result = DefWindowProcW(hWnd, message, wParam, lParam);			
 		}
 		break;
 
@@ -190,7 +191,7 @@ LRESULT CALLBACK Application::DummyWndProc(HWND hWnd, UINT message, WPARAM wPara
 		case WM_COMMAND: {
 			HWND hwndCtl = (HWND)lParam;		
 			
-			result = DefWindowProcA(hWnd, message, wParam, lParam);
+			result = DefWindowProcW(hWnd, message, wParam, lParam);
 		}
 		break;
 
@@ -205,7 +206,7 @@ LRESULT CALLBACK Application::DummyWndProc(HWND hWnd, UINT message, WPARAM wPara
 			else {				
 				
 			}
-			result = DefWindowProcA(hWnd, message, wParam, lParam);
+			result = DefWindowProcW(hWnd, message, wParam, lParam);
 		}
 		break;
 
@@ -214,17 +215,17 @@ LRESULT CALLBACK Application::DummyWndProc(HWND hWnd, UINT message, WPARAM wPara
 			if (ODT_COMBOBOX == measureItem->CtlType) {
 				HWND hwndCtl = GetDlgItem(hWnd, measureItem->CtlID);
 
-				result = DefWindowProcA(hWnd, message, wParam, lParam);
+				result = DefWindowProcW(hWnd, message, wParam, lParam);
 			}
 			else {
-				result = DefWindowProcA(hWnd, message, wParam, lParam);
+				result = DefWindowProcW(hWnd, message, wParam, lParam);
 			}
 		}
 		break;
 		default: {
 			//post event?
 
-			result = DefWindowProcA(hWnd, message, wParam, lParam);
+			result = DefWindowProcW(hWnd, message, wParam, lParam);
 		}
 		break;
 	}
@@ -252,13 +253,13 @@ void Application::run() {
     }
     
 	try {
-		instanceHandle_ = ::GetModuleHandle(NULL);
+		instanceHandle_ = ::GetModuleHandleW(NULL);
 
 		// Declares this process per-monitor-v2 DPI aware, so Windows stops
 		// bitmap-stretching our windows on a non-96-DPI display (a
 		// DPI-unaware process renders blurry and wrong-sized there
 		// instead). Has to run before any window class is registered or
-		// any window created - RegisterClassExA/CreateWindowA below read
+		// any window created - RegisterClassExW/CreateWindowExW below read
 		// the calling thread's current DPI awareness context. Not fatal
 		// if it fails (e.g. pre-Windows 10 1703) - same "degrade, don't
 		// throw" convention as BufferedPaintInit() just below. This only
@@ -312,8 +313,8 @@ void Application::run() {
 		HWND parent = ::GetDesktopWindow();
 
 		//RegisterWin32ToolKitClass(::GetModuleHandleW(NULL));
-		WNDCLASSEXA wcex;
-		std::string className = "Application-dummy-" + name_;
+		WNDCLASSEXW wcex;
+		const std::wstring className = L"Application-dummy-" + utf8ToWide(name_);
 
 		wcex.cbSize = sizeof(wcex);
 
@@ -329,10 +330,10 @@ void Application::run() {
 		wcex.lpszClassName = className.c_str();
 		wcex.hIconSm = NULL;
 
-		::RegisterClassExA(&wcex);
+		::RegisterClassExW(&wcex);
 
 
-		dummyWindowHandle_ = ::CreateWindowA(className.c_str(), NULL, WS_POPUP, 0, 0, 0, 0, parent, NULL, instanceHandle_, NULL);
+		dummyWindowHandle_ = ::CreateWindowExW(0, className.c_str(), NULL, WS_POPUP, 0, 0, 0, 0, parent, NULL, instanceHandle_, NULL);
 
 
 		if (!frame_->initialize()) {

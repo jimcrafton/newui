@@ -1,6 +1,7 @@
 #include "newui/toolframe.h"
 
 #include "newui/application.h"
+#include "newui/utils.h"
 
 namespace newui {
 
@@ -21,20 +22,20 @@ namespace newui {
         }
         owner_ = owner;
 
-        WNDCLASSEXA wcex = {};
-        std::string className = "ToolFrame";
+        WNDCLASSEXW wcex = {};
+        const std::wstring className = L"ToolFrame";
         wcex.cbSize = sizeof(wcex);
         // No CS_DROPSHADOW (PopupFrame's): a captioned, sized window already gets the system's own shadow, and the class shadow doubles it.
         wcex.style = CS_HREDRAW | CS_VREDRAW | CS_DBLCLKS;
         wcex.lpfnWndProc = &Frame::WndProc;
         wcex.hInstance = Application::instance().instanceHandle();
         wcex.lpszClassName = className.c_str();
-        ::RegisterClassExA(&wcex);
+        ::RegisterClassExW(&wcex);
 
         const Rect& b = getBounds();
-        HWND hwnd = ::CreateWindowExA(
+        HWND hwnd = ::CreateWindowExW(
             activatesOnClick_ ? WS_EX_TOOLWINDOW : (WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE),
-            className.c_str(), title_.c_str(), WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME | WS_CLIPCHILDREN,
+            className.c_str(), utf8ToWide(title_).c_str(), WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME | WS_CLIPCHILDREN,
             b.left(), b.top(), b.size().width, b.size().height,
             owner_, NULL,
             Application::instance().instanceHandle(),
@@ -51,9 +52,9 @@ namespace newui {
         if (frameHandle() == nullptr) {
             return;
         }
-        LONG_PTR style = ::GetWindowLongPtr(frameHandle(), GWL_EXSTYLE);
+        LONG_PTR style = ::GetWindowLongPtrW(frameHandle(), GWL_EXSTYLE);
         style = activates ? (style & ~LONG_PTR(WS_EX_NOACTIVATE)) : (style | WS_EX_NOACTIVATE);
-        ::SetWindowLongPtr(frameHandle(), GWL_EXSTYLE, style);
+        ::SetWindowLongPtrW(frameHandle(), GWL_EXSTYLE, style);
     }
 
     void ToolFrame::moveTo(const Rect& screenBounds) {

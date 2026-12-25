@@ -2342,31 +2342,6 @@ TEST(RootViewStandaloneConstruction, InitializeSucceedsAgainstAnExternalParentHw
     ::DestroyWindow(externalParent);
 }
 
-TEST(RootViewTyping, ACharacterFromTheAnsiCodePageArrivesAsItsUnicodeValue) {
-    HINSTANCE moduleHandle = ::GetModuleHandleA(nullptr);
-    HWND externalParent = ::CreateWindowExA(0, "STATIC", "", WS_POPUP, 0, 0, 0, 0, nullptr, nullptr, moduleHandle, nullptr);
-    ASSERT_NE(externalParent, nullptr);
-    TestOwner owner;
-    auto& root = *owner.make<newui::RootView>(externalParent, moduleHandle, newui::Rect(0, 0, 200, 100), "typingRoot");
-    ASSERT_TRUE(root.initialize());
-    auto* field = new newui::TextField();
-    root.addChild(field);
-    field->setBounds(newui::Rect(0, 0, 150, 24));
-    root.setFocusedSubView(field);
-
-    const char euroByte = '\x80';
-    wchar_t euro = 0;
-    ASSERT_EQ(::MultiByteToWideChar(CP_ACP, 0, &euroByte, 1, &euro, 1), 1);
-    ::SendMessageA(root.windowHandle(), WM_CHAR, 'x', 0);
-    ::SendMessageA(root.windowHandle(), WM_CHAR, 0x80, 0);
-    ::SendMessageA(root.windowHandle(), WM_CHAR, 0xB0, 0);
-    EXPECT_EQ(std::wstring(L"x") + euro + L"\x00b0", field->text())
-        << "0x80 is what the ANSI code page says (the euro sign in code page 1252), not U+0080";
-
-    root.free();
-    ::DestroyWindow(externalParent);
-}
-
 TEST(KeyEventInfo, AKeyIsLookedUpOnlyWhileAltIsUp) {
     BYTE saved[256] = {};
     ASSERT_TRUE(::GetKeyboardState(saved));

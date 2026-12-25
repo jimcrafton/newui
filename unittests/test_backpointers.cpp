@@ -213,9 +213,9 @@ TEST(BackPointers, ADropDownListOpensAgainAfterItsPopupWindowWasDestroyed) {
     EXPECT_TRUE(list->isOpen());
     ::DestroyWindow(frame.frameHandle());
     MSG message;
-    while (::PeekMessage(&message, nullptr, 0, 0, PM_REMOVE)) {
+    while (::PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
         if (message.message != WM_QUIT) {
-            ::DispatchMessage(&message);
+            ::DispatchMessageW(&message);
         }
     }
 }

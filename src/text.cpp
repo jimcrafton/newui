@@ -25,6 +25,11 @@
 namespace newui::text {
 
     namespace {
+        // A letter of an alphabet where a font may draw several as one glyph (fi), and each is still a character.
+        bool isPlainLetter(wchar_t ch) {
+            return ch < 0x300 || (ch >= 0x370 && ch < 0x530 && (ch < 0x483 || ch > 0x489)) || (ch >= 0x1E00 && ch < 0x2000);
+        }
+
 
         // MSVC's own COM smart pointer (_com_ptr_t, <comip.h>) rather
         // than hand-written Release() calls - AddRef/Release are handled
@@ -184,7 +189,7 @@ namespace newui::text {
 
     UINT Caret::systemCaretWidth() {
         UINT width = 1;
-        ::SystemParametersInfo(SPI_GETCARETWIDTH, 0, &width, 0);
+        ::SystemParametersInfoW(SPI_GETCARETWIDTH, 0, &width, 0);
         return width;
     }
 
@@ -341,6 +346,28 @@ namespace newui::text {
     void TextStorage::replace(const TextRange& range, const std::wstring& replacement) {
         tree_.replace(range.start(), range.length(), replacement);
         flatValid_ = false;
+    }
+
+    char32_t codePointAt(const TextStorage& storage, std::size_t offset) {
+        const wchar_t first = storage.at(offset);
+        if (IS_HIGH_SURROGATE(first) && offset + 1 < storage.length() && IS_LOW_SURROGATE(storage.at(offset + 1))) {
+            return 0x10000 + ((char32_t(first) - 0xD800) << 10) + (char32_t(storage.at(offset + 1)) - 0xDC00);
+        }
+        return first;
+    }
+
+    std::size_t nextCodePoint(const TextStorage& storage, std::size_t offset) {
+        if (offset >= storage.length()) {
+            return storage.length();
+        }
+        return offset + (codePointAt(storage, offset) >= 0x10000 ? 2 : 1);
+    }
+
+    std::size_t previousCodePoint(const TextStorage& storage, std::size_t offset) {
+        if (offset == 0) {
+            return 0;
+        }
+        return offset >= 2 && codePointAt(storage, offset - 2) >= 0x10000 ? offset - 2 : offset - 1;
     }
 
     bool TextModel::fireBeforeChar(size_t offset, wchar_t ch, CharChangeKind kind) {
@@ -899,7 +926,7 @@ namespace newui::text {
         }
         // ClearType only if the user has it on (Control Panel's ClearType Tuner), grayscale if not.
         UINT smoothing = 0;
-        ::SystemParametersInfo(SPI_GETFONTSMOOTHINGTYPE, 0, &smoothing, 0);
+        ::SystemParametersInfoW(SPI_GETFONTSMOOTHINGTYPE, 0, &smoothing, 0);
         renderTarget->SetTextAntialiasMode(smoothing == FE_FONTSMOOTHINGCLEARTYPE
             ? D2D1_TEXT_ANTIALIAS_MODE_CLEARTYPE : D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
         impl_->opaqueBitmap = bitmap;
@@ -938,8 +965,33 @@ namespace newui::text {
             std::vector<Placeholder> placeholders;
             std::vector<TextFontRun> runs;   // in layout positions
             IDWriteTextLayoutPtr layout;
+            mutable std::vector<std::size_t> clusterStarts;   // layout positions, worked out when first asked for
 
             std::size_t end() const { return start + length; }
+
+            const std::vector<std::size_t>& clusters() const {
+                if (!clusterStarts.empty() || text.empty() || layout == nullptr) {
+                    return clusterStarts;
+                }
+                UINT32 count = 0;
+                layout->GetClusterMetrics(nullptr, 0, &count);
+                std::vector<DWRITE_CLUSTER_METRICS> metrics(count);
+                if (count == 0 || FAILED(layout->GetClusterMetrics(metrics.data(), count, &count))) {
+                    return clusterStarts;
+                }
+                std::size_t at = 0;
+                for (UINT32 i = 0; i < count; ++i) {
+                    const std::size_t clusterEnd = at + metrics[i].length;
+                    clusterStarts.push_back(at);
+                    for (++at; at < clusterEnd && at < text.size(); ++at) {
+                        if (isPlainLetter(text[at - 1]) && isPlainLetter(text[at])) {
+                            clusterStarts.push_back(at);
+                        }
+                    }
+                    at = clusterEnd;
+                }
+                return clusterStarts;
+            }
 
             // A text offset's layout position; hidden text maps to the start of its placeholder.
             std::size_t toLayout(std::size_t offset) const {
@@ -1248,6 +1300,7 @@ namespace newui::text {
                 into.layout = from.layout;
                 into.height = from.height;
                 into.baseline = from.baseline;
+                into.clusterStarts = from.clusterStarts;
             };
             if (sameShape) {
                 std::size_t prefix = 0;
@@ -1453,6 +1506,67 @@ namespace newui::text {
             rowStart = rowEnd;
         }
         return TextRange(line.start, line.length);
+    }
+
+    std::size_t TextLayoutEngine::nextCluster(const TextStorage& storage, std::size_t offset) const {
+        const std::size_t length = storage.length();
+        if (offset >= length) {
+            return length;
+        }
+        if (impl_->lines.empty() || lastText_.length() != length) {
+            return nextCodePoint(storage, offset);
+        }
+        const Impl::Line& line = impl_->lines[impl_->lineForOffset(offset)];
+        if (offset >= line.end()) {
+            const std::size_t lineBreakEnd = line.end() + line.terminator;
+            return lineBreakEnd > offset ? lineBreakEnd : nextCodePoint(storage, offset);
+        }
+        for (const LayoutSegment& segment : line.segments) {
+            if (offset < segment.textStart || offset >= segment.textStart + segment.length) {
+                continue;
+            }
+            const std::vector<std::size_t>& starts = line.clusters();
+            if (starts.empty()) {
+                break;
+            }
+            const std::size_t segmentEnd = segment.layoutStart + segment.length;
+            const auto next = std::upper_bound(starts.begin(), starts.end(), segment.layoutStart + (offset - segment.textStart));
+            const std::size_t to = next == starts.end() || *next > segmentEnd ? segmentEnd : *next;
+            return segment.textStart + (to - segment.layoutStart);
+        }
+        return nextCodePoint(storage, offset);
+    }
+
+    std::size_t TextLayoutEngine::previousCluster(const TextStorage& storage, std::size_t offset) const {
+        const std::size_t length = storage.length();
+        offset = offset < length ? offset : length;
+        if (offset == 0) {
+            return 0;
+        }
+        if (impl_->lines.empty() || lastText_.length() != length) {
+            return previousCodePoint(storage, offset);
+        }
+        const std::size_t index = impl_->lineForOffset(offset);
+        const Impl::Line& line = impl_->lines[index];
+        if (offset == line.start && index > 0) {
+            return impl_->lines[index - 1].end();
+        }
+        if (offset > line.end()) {
+            return line.end();
+        }
+        for (const LayoutSegment& segment : line.segments) {
+            if (offset <= segment.textStart || offset > segment.textStart + segment.length) {
+                continue;
+            }
+            const std::vector<std::size_t>& starts = line.clusters();
+            const auto at = std::lower_bound(starts.begin(), starts.end(), segment.layoutStart + (offset - segment.textStart));
+            if (at == starts.begin()) {
+                break;
+            }
+            const std::size_t from = *(at - 1) < segment.layoutStart ? segment.layoutStart : *(at - 1);
+            return segment.textStart + (from - segment.layoutStart);
+        }
+        return previousCodePoint(storage, offset);
     }
 
     float TextLayoutEngine::contentHeight() const {
