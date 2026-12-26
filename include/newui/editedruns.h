@@ -50,7 +50,10 @@ namespace newui::text {
             if (to > from) {
                 item.start = from;
                 item.length = to - from;
-                items[kept++] = std::move(item);
+                if (&items[kept] != &item) {   // a self-move may empty the item's strings (libc++ does)
+                    items[kept] = std::move(item);
+                }
+                ++kept;
             }
         }
         items.resize(kept);
