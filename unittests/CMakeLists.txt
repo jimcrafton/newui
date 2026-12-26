@@ -33,6 +33,7 @@ if(NOT WIN32)
         test_table.cpp
         test_textfolding.cpp
         test_stylegallery.cpp
+        test_system.cpp
     )
     if(APPLE)
         target_sources(newui_tests PRIVATE test_bundle_apple.cpp)
@@ -132,6 +133,8 @@ add_executable(newui_tests
     test_filewatcher.cpp
     test_filelock.cpp
     test_utils.cpp
+    test_system.cpp
+    test_system_win32.cpp
     test_reflection.cpp
     test_reflectionio.cpp
     test_reflection_defaults.cpp

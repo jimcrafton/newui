@@ -3,6 +3,7 @@
 #include "newui/application.h"
 #include "newui/win32/nativehandles.h"
 #include "../application_platform.h"
+#include "../rootview_platform.h"
 
 #include "newui/frame.h"
 #include "newui/newui.h"
@@ -199,6 +200,13 @@ void startPlatform(const std::string& appName, NativeInstanceHandle& instanceHan
 	// follow-up task, not attempted here.
 	if (!::SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)) {
 		printf("newui::Application: SetProcessDpiAwarenessContext failed - window may render blurry on a scaled display\n");
+	}
+
+	if (::GetACP() != CP_UTF8) {
+		const char* warning = "newui::Application: the process code page is not UTF-8 (cmake/utf8CodePage.manifest needs Windows 10 1903 or "
+			"later) - files whose names have characters outside it may not open or save\n";
+		printf("%s", warning);
+		debugOutput(warning);
 	}
 
 	// Opts this process into following the system Light/Dark mode

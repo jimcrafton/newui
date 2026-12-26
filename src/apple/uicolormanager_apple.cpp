@@ -1,5 +1,5 @@
 // The Apple half of UIColorManager: the macOS system palette, light and dark.
-// TODO(macport): the system accent color (Phase 3). The Mac's systemIsDarkMode() is in src/macos/appearance_macos.mm.
+// TODO(macport): the system accent color (Phase 3). The Mac's systemDarkMode() is in src/macos/appearance_macos.mm.
 #include "newui/uicolormanager.h"
 #include "../uicolormanager_platform.h"
 #include "newui/themedata.h"
@@ -11,7 +11,7 @@ namespace newui {
     namespace detail {
 
 #if TARGET_OS_IPHONE
-        bool systemIsDarkMode() { return false; }  // TODO(macport): UITraitCollection
+        std::optional<bool> systemDarkMode() { return std::nullopt; }  // TODO(macport): UITraitCollection
 #endif
 
         void darkModeChanged() {

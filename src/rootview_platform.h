@@ -19,6 +19,9 @@ namespace newui {
         // Moves/resizes the native window that hosts a RootView (Windows: SetWindowPos on the child window).
         void applyNativeBounds(NativeWindowHandle window, const Rect& bounds);
 
+        // Puts what was painted but is still waiting to be shown on the screen (Windows: UpdateWindow).
+        void flushNativePaint(NativeWindowHandle window);
+
         // Makes cursor the one the pointer shows right now.
         void applyCursor(const Cursor& cursor);
 

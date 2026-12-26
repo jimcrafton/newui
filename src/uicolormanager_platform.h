@@ -7,8 +7,8 @@
 namespace newui {
 namespace detail {
 
-    // The system's own Light/Dark setting (an override is handled by the caller).
-    bool systemIsDarkMode();
+    // The system's own Light/Dark setting, if it has one (an override is handled by the caller).
+    std::optional<bool> systemDarkMode();
 
     // The color for role when the host hasn't overridden it, already adjusted for UIColorManager::isDarkMode().
     Color platformColorFor(UIColorRole role);

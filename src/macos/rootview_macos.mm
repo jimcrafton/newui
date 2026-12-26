@@ -603,6 +603,10 @@ namespace newui {
                                     bounds.size().width / scale, bounds.size().height / scale);
         }
 
+        void flushNativePaint(NativeWindowHandle handle) {
+            [(__bridge NSView*)handle displayIfNeeded];
+        }
+
         void applyCursor(const Cursor& cursor) {
             [nativeCursor(cursor) set];
         }

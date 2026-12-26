@@ -16,6 +16,7 @@ namespace newui {
     namespace detail {
 
         void applyNativeBounds(NativeWindowHandle, const Rect&) {}
+        void flushNativePaint(NativeWindowHandle) {}
 
         void applyCursor(const Cursor& cursor) {
             if (WaylandConnection* connection = WaylandConnection::get()) {

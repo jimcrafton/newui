@@ -69,6 +69,25 @@ namespace newui {
 		}
 	}
 
+	bool Frame::isMaximized() const {
+		return frameHandle_ != nullptr && detail::nativeIsMaximized(frameHandle_);
+	}
+
+	void Frame::maximize() {
+		if (frameHandle_ != nullptr) {
+			detail::maximizeNative(frameHandle_);
+		}
+	}
+
+	Rect Frame::normalRect() const {
+		Rect rect;
+		return frameHandle_ != nullptr && detail::nativeRestoredRect(frameHandle_, rect) ? rect : windowRect();
+	}
+
+	std::string Frame::screenName() const {
+		return frameHandle_ != nullptr ? detail::nativeScreenName(frameHandle_) : std::string();
+	}
+
 	Frame::~Frame()
 	{
 		if (freeLoop_ != nullptr) {

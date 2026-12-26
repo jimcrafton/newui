@@ -8,7 +8,7 @@
 namespace newui {
 namespace detail {
 
-    bool systemIsDarkMode() {
+    std::optional<bool> systemDarkMode() {
         // AppKit is for the main thread; elsewhere, the last answer it gave.
         static std::atomic<bool> dark{ false };
         if (NSThread.isMainThread) {
@@ -16,7 +16,7 @@ namespace detail {
             NSAppearanceName name = [appearance bestMatchFromAppearancesWithNames:@[ NSAppearanceNameAqua, NSAppearanceNameDarkAqua ]];
             dark = [name isEqualToString:NSAppearanceNameDarkAqua];
         }
-        return dark;
+        return dark.load();
     }
 
 }

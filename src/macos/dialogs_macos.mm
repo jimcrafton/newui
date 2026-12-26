@@ -435,6 +435,13 @@ namespace newui {
         }
     }
 
+    Size Dialog::chromeSize() {
+        const NSSize extra = [NSPanel frameRectForContentRect:NSZeroRect
+                                                    styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable].size;
+        const CGFloat scale = detail::scaleOf(nil);
+        return Size(float(extra.width * scale), float(extra.height * scale));
+    }
+
     bool Dialog::initialize() {
         if (NSApp == nil) {
             return false;

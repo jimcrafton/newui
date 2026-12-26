@@ -357,6 +357,19 @@ bool Dialog::showBrowseForFolder(NativeWindowHandle ownerNative, const FileDialo
     return result;
 }
 
+namespace {
+    // The styles a dialog's title bar and borders come from.
+    constexpr DWORD kDialogBorderStyle = WS_POPUPWINDOW | WS_CAPTION;
+    constexpr DWORD kDialogBorderExStyle = WS_EX_DLGMODALFRAME | WS_EX_WINDOWEDGE;
+}
+
+Size Dialog::chromeSize()
+{
+    RECT outer = {};
+    ::AdjustWindowRectEx(&outer, kDialogBorderStyle, FALSE, kDialogBorderExStyle);
+    return Size(float(outer.right - outer.left), float(outer.bottom - outer.top));
+}
+
 bool Dialog::initialize()
 {
     bool result = true;
@@ -379,8 +392,8 @@ bool Dialog::initialize()
     RegisterClassExW(&wcex);
 
 
-    DWORD dialogStyle = WS_POPUPWINDOW | WS_CAPTION | WS_CLIPSIBLINGS | DS_MODALFRAME;
-    DWORD dwExStyle = WS_EX_DLGMODALFRAME | WS_EX_WINDOWEDGE | WS_EX_CONTROLPARENT;
+    DWORD dialogStyle = kDialogBorderStyle | WS_CLIPSIBLINGS | DS_MODALFRAME;
+    DWORD dwExStyle = kDialogBorderExStyle | WS_EX_CONTROLPARENT;
 
     // Modal over an owner: placed by position() (centered on the owner by default, kept on its monitor),
     // not wherever the layout file put it.

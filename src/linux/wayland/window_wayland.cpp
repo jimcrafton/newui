@@ -1973,6 +1973,12 @@ namespace newui {
             return count;
         }
 
+        void WaylandWindow::maximize() {
+            if (toplevel_ != nullptr) {
+                xdg_toplevel_set_maximized(toplevel_);
+            }
+        }
+
         void WaylandWindow::toggleMaximized() {
             if (maximized_) {
                 xdg_toplevel_unset_maximized(toplevel_);

@@ -9,6 +9,7 @@ namespace newui {
     namespace detail {
 
         void applyNativeBounds(NativeWindowHandle, const Rect&) {}
+        void flushNativePaint(NativeWindowHandle) {}
         void applyCursor(const Cursor&) {}
 
         void startNativeDrag(NativeWindowHandle, std::vector<VirtualFile>&, const std::u16string&, bool, const Point&,

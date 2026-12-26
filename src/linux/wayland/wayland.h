@@ -416,6 +416,9 @@ namespace newui {
             // create() does: applied at once while the window floats; ignored while it is maximized, fullscreen or
             // tiled (the compositor's size), and for popups.
             void requestSize(const Size& size);
+            bool isMaximized() const { return maximized_; }
+            // Asks the compositor to maximize a toplevel; it answers with a configure.
+            void maximize();
             // How much bigger than its client area a toplevel's geometry is at scale (the border and title bar newui
             // draws), in device pixels: for a window made to fit its content (a message box).
             static Size decorationExtent(float scale);

@@ -18,6 +18,8 @@ namespace newui {
 
     bool Dialog::showBrowseForFolder(NativeWindowHandle, const FileDialogOptions&, std::string&) { return false; }
 
+    Size Dialog::chromeSize() { return Size(); }
+
     bool Dialog::initialize() { return false; }
 
     bool Dialog::handleMessage(NativeMessage message, NativeWParam wParam, NativeLParam lParam, NativeLResult& outLRESULT) {

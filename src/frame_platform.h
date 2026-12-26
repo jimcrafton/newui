@@ -21,6 +21,14 @@ namespace newui {
         // while the window is neither maximized, fullscreen nor tiled.
         void setNativeFrameBounds(NativeWindowHandle window, const Rect& bounds);
 
+        // Frame::isMaximized(), maximize() and screenName(), for a window that exists.
+        bool nativeIsMaximized(NativeWindowHandle window);
+        void maximizeNative(NativeWindowHandle window);
+        std::string nativeScreenName(NativeWindowHandle window);
+
+        // Where a maximized or minimized window goes when restored. False when it is neither, or the system doesn't say.
+        bool nativeRestoredRect(NativeWindowHandle window, Rect& out);
+
     }
 
 }

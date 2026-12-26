@@ -144,6 +144,8 @@ namespace newui {
         return true;
     }
 
+    Size Dialog::chromeSize() { return detail::WaylandWindow::decorationExtent(1.0f); }
+
     bool Dialog::initialize() {
         if (detail::WaylandConnection::get() == nullptr) {
             return false;

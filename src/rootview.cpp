@@ -280,6 +280,13 @@ namespace newui {
 		repaint();
 	}
 
+	void RootView::paintNow() {
+		repaintNow();
+		if (viewHandle_ != nullptr) {
+			detail::flushNativePaint(viewHandle_);
+		}
+	}
+
 
 	void RootView::markDirty(const View* fromView, const newui::Rect& rect)
 	{

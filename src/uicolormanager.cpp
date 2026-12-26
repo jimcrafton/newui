@@ -58,7 +58,11 @@ namespace newui {
 		if (forced >= 0) {
 			return forced == 1;
 		}
-		return detail::systemIsDarkMode();
+		return systemDarkMode().value_or(false);
+	}
+
+	std::optional<bool> UIColorManager::systemDarkMode() {
+		return detail::systemDarkMode();
 	}
 
 	Color UIColorManager::colorFor(UIColorRole role) {

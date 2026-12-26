@@ -131,6 +131,7 @@ add_library(newui STATIC
     src/subview.cpp
     "include/newui/keyboard_constants.h"
     "include/newui/utils.h" "src/stringutils.cpp"
+    "include/newui/system.h" "src/system_platform.h" "src/system.cpp"
     "include/newui/displayunit.h" "src/displayunit.cpp"
     "src/compositing.cpp"
     "src/fontmanager.cpp" "src/uicolormanager.cpp"
@@ -216,6 +217,7 @@ add_library(newui STATIC
 if(WIN32)
     target_sources(newui PRIVATE
         "src/win32/application_win32.cpp"
+        "src/win32/system_win32.cpp"
         "src/win32/rootview_win32.cpp" "src/win32/textinput_win32.h" "src/win32/textinput_win32.cpp" "src/win32/frame_win32.cpp" "src/win32/presentsurface_win32.cpp" "src/win32/environment_win32.cpp"
         "include/newui/gdipresentsurface.h" "src/gdipresentsurface.cpp"
         "include/newui/dxgipresentsurface.h" "src/dxgipresentsurface.cpp"
@@ -266,6 +268,7 @@ set(newui_common_sources
     "src/common/graphics_common.cpp"
     "src/common/popuptool_platform.h" "src/common/popuptool_common.cpp")
 set(newui_windowless_sources
+    "src/common/system_stub.cpp"
     "src/common/view_stub.cpp"
     "src/common/displaymetrics_stub.cpp"
     "src/common/rootview_stub.cpp"
@@ -290,6 +293,7 @@ if(APPLE)
         "src/bundle_frames.cpp"
         "src/apple/bundle_apple.cpp"
         "src/apple/specialfolders_apple.cpp"
+        "src/apple/system_apple.cpp"
         "src/apple/stringutils_apple.cpp"
         "src/apple/runloop_apple.cpp"
         "src/apple/text_apple.cpp"
@@ -322,7 +326,8 @@ if(APPLE)
             "src/macos/cursor_macos.mm"
             "src/macos/uiinputmanager_macos.mm"
             "src/macos/dragndrop_macos.mm"
-            "src/macos/appearance_macos.mm")
+            "src/macos/appearance_macos.mm"
+            "src/macos/system_macos.mm")
         target_sources(newui PRIVATE ${newui_macos_sources} "src/filewatcher.cpp" "src/filewatcher_internal.h" "src/macos/filewatcher_macos.cpp")
         set_source_files_properties(${newui_macos_sources} PROPERTIES COMPILE_FLAGS "-fobjc-arc")
         target_link_libraries(newui PUBLIC "-framework CoreServices" "-framework AppKit" "-framework QuartzCore"
@@ -378,6 +383,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
             ${newui_wayland_generated}
             "src/linux/wayland/wayland.h"
             "src/linux/wayland/connection_wayland.cpp"
+            "src/common/system_stub.cpp"
             "src/linux/wayland/window_wayland.cpp"
             "src/linux/wayland/keyboard_wayland.cpp"
             "src/linux/wayland/frame_wayland.cpp"
@@ -423,6 +429,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         "src/linux/textshaping_linux.h" "src/linux/textshaping_linux.cpp" "src/linux/colorglyphs_linux.cpp"
         "src/linux/bundle_linux.cpp"
         "src/linux/specialfolders_linux.cpp"
+        "src/linux/system_linux.cpp"
         "src/linux/uicolormanager_linux.cpp"
         "src/linux/filewatcher_linux.cpp"
         "src/linux/themedstyles_fluent.cpp"

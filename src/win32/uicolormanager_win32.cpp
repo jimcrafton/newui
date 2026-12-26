@@ -165,7 +165,7 @@ namespace newui {
 
 	namespace detail {
 
-	bool systemIsDarkMode() {
+	std::optional<bool> systemDarkMode() {
 		DWORD value = 1;
 		DWORD size = sizeof(value);
 		LONG status = ::RegGetValueW(
@@ -176,7 +176,10 @@ namespace newui {
 			nullptr,
 			&value,
 			&size);
-		return status == ERROR_SUCCESS && value == 0;
+		if (status != ERROR_SUCCESS) {
+			return std::nullopt;
+		}
+		return value == 0;
 	}
 
 	void darkModeChanged() {

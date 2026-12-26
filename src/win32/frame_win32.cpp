@@ -42,6 +42,45 @@ namespace detail {
 		}
 	}
 
+	namespace {
+		bool placementOf(NativeWindowHandle window, WINDOWPLACEMENT& placement) {
+			placement = {};
+			placement.length = sizeof(placement);
+			return ::GetWindowPlacement(newui::win32::toHWND(window), &placement) != FALSE;
+		}
+	}
+
+	bool nativeIsMaximized(NativeWindowHandle window) {
+		WINDOWPLACEMENT placement;
+		return placementOf(window, placement) && (placement.showCmd == SW_SHOWMAXIMIZED ||
+			(placement.showCmd == SW_SHOWMINIMIZED && (placement.flags & WPF_RESTORETOMAXIMIZED) != 0));
+	}
+
+	void maximizeNative(NativeWindowHandle window) {
+		::ShowWindow(newui::win32::toHWND(window), SW_MAXIMIZE);
+	}
+
+	std::string nativeScreenName(NativeWindowHandle window) {
+		MONITORINFOEXW info = {};
+		info.cbSize = sizeof(info);
+		HMONITOR monitor = ::MonitorFromWindow(newui::win32::toHWND(window), MONITOR_DEFAULTTONEAREST);
+		return ::GetMonitorInfoW(monitor, &info) ? wideToUtf8(info.szDevice) : std::string();
+	}
+
+	bool nativeRestoredRect(NativeWindowHandle window, Rect& out) {
+		WINDOWPLACEMENT placement;
+		if (!placementOf(window, placement) || placement.showCmd == SW_SHOWNORMAL) {
+			return false;
+		}
+		// The normal rectangle is in workspace coordinates, relative to the primary work area.
+		RECT work = {};
+		::SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
+		RECT rect = placement.rcNormalPosition;
+		::OffsetRect(&rect, work.left, work.top);
+		out = newui::win32::fromRECT(rect);
+		return true;
+	}
+
 }
 
 Rect Frame::windowRect() const

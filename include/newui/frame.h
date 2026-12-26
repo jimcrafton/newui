@@ -163,6 +163,20 @@ public:
 	//@reflect ignore=true
 	Rect windowRect() const;
 
+	// Whether the window is maximized, or minimized and will be maximized when restored. False without a window.
+	//@reflect ignore=true
+	bool isMaximized() const;
+	// Maximizes the shown window; does nothing before the window exists.
+	//@reflect ignore=true
+	void maximize();
+	// The outer rectangle the window has, or goes back to when it is no longer maximized or minimized, as windowRect() measures: what
+	// setBounds() takes to put it there again. (On the Mac and Wayland, the rectangle it has now.) Empty without a window.
+	//@reflect ignore=true
+	Rect normalRect() const;
+	// The Screen::name (system.h) of the screen most of the window is on; empty when unknown.
+	//@reflect ignore=true
+	std::string screenName() const;
+
 	std::tuple<Frame*, RootView*> getTarget(NativeWindowHandle hwnd) ;
 
 

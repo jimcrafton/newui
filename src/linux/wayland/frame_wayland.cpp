@@ -51,6 +51,21 @@ namespace newui {
             }
         }
 
+        bool nativeIsMaximized(NativeWindowHandle handle) {
+            WaylandWindow* window = windowOf(handle);
+            return window != nullptr && window->isMaximized();
+        }
+
+        void maximizeNative(NativeWindowHandle handle) {
+            if (WaylandWindow* window = windowOf(handle)) {
+                window->maximize();
+            }
+        }
+
+        // Wayland tells neither which screen a window is on nor the size it will be restored to.
+        std::string nativeScreenName(NativeWindowHandle) { return std::string(); }
+        bool nativeRestoredRect(NativeWindowHandle, Rect&) { return false; }
+
         bool nativeClientSize(NativeWindowHandle handle, Size& out) {
             WaylandWindow* window = windowOf(handle);
             if (window == nullptr) {

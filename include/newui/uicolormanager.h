@@ -96,6 +96,10 @@ namespace newui {
         // a system that's never had the setting touched.
         static bool isDarkMode();
 
+        // The system's own setting, whatever setDarkModeOverride() says; std::nullopt when it has none (Windows: the value
+        // above is missing).
+        static std::optional<bool> systemDarkMode();
+
         // Makes isDarkMode() answer `dark` instead of reading the Windows setting, for a host that has a theme of
         // its own (an IDE hosting this toolkit in a pane follows the IDE's theme, not the OS's). std::nullopt goes
         // back to the Windows setting. Any thread. Windows that already exist follow once the host calls

@@ -128,9 +128,13 @@ namespace newui {
         //    importantly Windows' own drag-and-drop loop (DoDragDrop, entered
         //    from a mouse handler): RunLoop idle tasks don't run until it
         //    ends, so markDirty() from a DropTarget::onTextDragOver handler
-        //    would only repaint after the drag is over. Follow with
-        //    ::UpdateWindow(windowHandle()) to also flush the WM_PAINT.
+        //    would only repaint after the drag is over. Use
+        //    paintNow() to also put it on the screen at once.
         void repaintNow();
+
+        // repaintNow(), and on the screen before this returns: for showing something just ahead of work that keeps the
+        // run loop waiting. On Wayland the compositor still shows it at its next frame.
+        void paintNow();
 
         // Drops every ThemedViewStyle's cached HTHEME across this
         // RootView's whole tree (itself plus every descendant SubView) -

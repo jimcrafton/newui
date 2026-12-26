@@ -101,6 +101,25 @@ namespace newui {
             [window setFrame:screenRectFrom(bounds, scaleOf(window)) display:YES];
         }
 
+        bool nativeIsMaximized(NativeWindowHandle handle) {
+            return ((__bridge NSWindow*)handle).zoomed;
+        }
+
+        void maximizeNative(NativeWindowHandle handle) {
+            NSWindow* window = (__bridge NSWindow*)handle;
+            if (!window.zoomed) {
+                [window zoom:nil];
+            }
+        }
+
+        std::string nativeScreenName(NativeWindowHandle handle) {
+            NSScreen* screen = ((__bridge NSWindow*)handle).screen;
+            return screen != nil ? std::string(screen.localizedName.UTF8String) : std::string();
+        }
+
+        // AppKit keeps the size a zoomed window goes back to for itself.
+        bool nativeRestoredRect(NativeWindowHandle, Rect&) { return false; }
+
     }
 
     bool Frame::initialize() {

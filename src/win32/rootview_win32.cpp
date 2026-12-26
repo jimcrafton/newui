@@ -67,6 +67,10 @@ namespace newui {
 				SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_NOZORDER);
 		}
 
+		void flushNativePaint(NativeWindowHandle window) {
+			::UpdateWindow(newui::win32::toHWND(window));
+		}
+
 		void applyCursor(const Cursor& cursor) {
 			::SetCursor(win32::toHCURSOR(cursor.handle()));
 		}

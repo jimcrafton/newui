@@ -44,7 +44,7 @@ namespace newui {
 
         }
 
-        bool systemIsDarkMode() {
+        std::optional<bool> systemDarkMode() {
             ensureRead();
             return systemDark.load();
         }

@@ -151,6 +151,9 @@ namespace newui {
         DialogPosition position() const { return position_; }
         void setPosition(DialogPosition position) { position_ = position; }
 
+        // How much bigger a Dialog's window (its bounds) is than its client area: the title bar and borders.
+        static Size chromeSize();
+
         // ------------------------------------------------------------------
         // Native Common Item Dialog (IFileDialog) pickers - static, not
         // tied to any particular Dialog instance. Each call is self-
