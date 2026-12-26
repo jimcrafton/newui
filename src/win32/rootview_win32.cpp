@@ -18,6 +18,7 @@
 #include "newui/win32/nativehandles.h"
 #include "newui/reflection.h"
 #include "../rootview_platform.h"
+#include "textinput_win32.h"
 
 #include <cmath>
 
@@ -212,6 +213,11 @@ namespace newui {
 	{
 		bool result = false;
 		outLRESULT = 0;
+		// A copy: what an input method types may free this view.
+		const std::shared_ptr<detail::Win32TextInput> textInput = textInput_;
+		if (textInput != nullptr && textInput->handleMessage(message, wParam, lParam, outLRESULT)) {
+			return true;
+		}
 		switch (message) {
 			case WM_CREATE: {
 				viewCreated();
@@ -220,7 +226,7 @@ namespace newui {
 			break;
 
 			case WM_DESTROY: {
-
+				textInput_.reset();
 				result = false;
 			}
 			break;
@@ -742,9 +748,13 @@ namespace newui {
 		if (thisPtr) {
 			LRESULT lres = 0;
 			bool handled = false;
+			const std::shared_ptr<bool> alive = thisPtr->aliveFlag_;
 			{
 				FrameDispatchScope dispatching(thisPtr->parentFrame_);
 				handled = thisPtr->handleMessage(message, wParam, lParam, lres);
+				if (*alive && thisPtr->textInput_ != nullptr) {
+					thisPtr->textInput_->update();
+				}
 			}
 			if (!handled) {
 				return DefWindowProcW(hWnd, message, wParam, lParam);
@@ -843,6 +853,7 @@ namespace newui {
 	void RootView::viewCreated()
 	{
 		refreshDisplayMetrics();
+		textInput_ = std::make_shared<detail::Win32TextInput>(*this, newui::win32::toHWND(viewHandle_));
 
 		onCreated(*this);
 

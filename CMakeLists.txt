@@ -216,7 +216,7 @@ add_library(newui STATIC
 if(WIN32)
     target_sources(newui PRIVATE
         "src/win32/application_win32.cpp"
-        "src/win32/rootview_win32.cpp" "src/win32/frame_win32.cpp" "src/win32/presentsurface_win32.cpp" "src/win32/environment_win32.cpp"
+        "src/win32/rootview_win32.cpp" "src/win32/textinput_win32.h" "src/win32/textinput_win32.cpp" "src/win32/frame_win32.cpp" "src/win32/presentsurface_win32.cpp" "src/win32/environment_win32.cpp"
         "include/newui/gdipresentsurface.h" "src/gdipresentsurface.cpp"
         "include/newui/dxgipresentsurface.h" "src/dxgipresentsurface.cpp"
         "src/win32/fontmanager_win32.cpp"
@@ -552,7 +552,7 @@ target_include_directories(newui PRIVATE
 # to hand Explorer an in-memory CFSTR_FILECONTENTS IStream per virtual file.
 target_link_libraries(newui PUBLIC blend2d::blend2d)
 if(WIN32)
-    target_link_libraries(newui PUBLIC Comctl32.lib Uxtheme.lib Ole32.lib Uuid.lib Shell32.lib Advapi32.lib Dwmapi.lib Shlwapi.lib d3d11.lib dxgi.lib dxguid.lib)
+    target_link_libraries(newui PUBLIC Comctl32.lib Imm32.lib Uxtheme.lib Ole32.lib Uuid.lib Shell32.lib Advapi32.lib Dwmapi.lib Shlwapi.lib d3d11.lib dxgi.lib dxguid.lib)
 endif()
 
 # Precompiled header

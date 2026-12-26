@@ -18,7 +18,7 @@
 
 namespace newui {
     class Frame;
-    namespace detail { struct MacAccess; struct WaylandAccess; }
+    namespace detail { struct MacAccess; struct WaylandAccess; class Win32TextInput; }
 
 	class SubView;
 
@@ -695,6 +695,9 @@ namespace newui {
         // Type-erased so this header needs no COM/WRL: the Windows code in rootview.cpp stores a holder of a ComPtr<COMDropTarget> here.
         std::shared_ptr<void> comDropTarget_;
 
+        // Windows: the input method's side of this window, while it exists (src/win32/textinput_win32.h).
+        std::shared_ptr<detail::Win32TextInput> textInput_;
+
         // Mouse/keyboard routing state - see hoveredSubView()/
         // capturedSubView()/focusedSubView() above for what each means.
         SubView* hoveredSubView_ = nullptr;
@@ -757,10 +760,11 @@ namespace newui {
 
         void viewCreated();
 
-        // The macOS window/view classes (src/macos) and the Wayland backend (src/linux/wayland) feed native events into
-        // the protected entry points above.
+        // The macOS window/view classes (src/macos), the Wayland backend (src/linux/wayland) and Windows' input methods
+        // (src/win32) feed native events into the protected entry points above.
         friend struct detail::MacAccess;
         friend struct detail::WaylandAccess;
+        friend class detail::Win32TextInput;
     };
 
 }
