@@ -261,17 +261,11 @@ namespace newui {
             if (label.empty() || blFont == nullptr) {
                 return;
             }
-            BLGlyphBuffer glyphs;
-            glyphs.set_utf8_text(label.data(), label.size());
-            BLTextMetrics metrics{};
-            if (blFont->shape(glyphs) != BL_SUCCESS || blFont->get_text_metrics(glyphs, metrics) != BL_SUCCESS) {
-                return;
-            }
             // Pixels as the window's own (newui draws in device pixels), so the label is the size of the app's text.
             const int scale = connection.compositorVersion >= 3 ? std::max(1, int(std::lround(window.scale()))) : 1;
             const BLFontMetrics& fm = blFont->metrics();
             const auto roundUp = [scale](double v) { return (int(std::ceil(v)) + scale - 1) / scale * scale; };
-            const int width = roundUp(metrics.advance.x + 16.0), height = roundUp(fm.ascent + fm.descent + 8.0);
+            const int width = roundUp(textWidth(*blFont, label) + 16.0), height = roundUp(fm.ascent + fm.descent + 8.0);
 
             BLImage image(width, height, BL_FORMAT_PRGB32);
             {
@@ -282,8 +276,8 @@ namespace newui {
                 const BLRgba32 border = withAlpha(UIColorManager::colorFor(UIColorRole::WindowText).toBLRgba32(), 60);
                 ctx.fill_round_rect(BLRoundRect(0.5, 0.5, width - 1.0, height - 1.0, 4.0), panel);
                 ctx.stroke_round_rect(BLRoundRect(0.5, 0.5, width - 1.0, height - 1.0, 4.0), border);
-                ctx.fill_glyph_run(BLPoint(8.0, 4.0 + fm.ascent), *blFont, glyphs.glyph_run(),
-                                   UIColorManager::colorFor(UIColorRole::WindowText).toBLRgba32());
+                ctx.set_fill_style(UIColorManager::colorFor(UIColorRole::WindowText).toBLRgba32());
+                fillText(ctx, BLPoint(8.0, 4.0 + fm.ascent), *blFont, label);
             }
 
             const int stride = width * 4;

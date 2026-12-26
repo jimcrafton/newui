@@ -16,6 +16,9 @@ namespace detail {
         bool hidden = false;                // resolvable by name, but left out of listFonts()
     };
 
+    // One face of a font file, memory-mapped.
+    BLResult loadFontFile(BLFontFace& face, const std::string& path, unsigned faceIndex);
+
     // Every installed font the platform knows of. Unloadable entries are filtered out by the caller.
     void enumerateSystemFonts(std::vector<SystemFontCandidate>& candidates);
 

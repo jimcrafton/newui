@@ -134,7 +134,7 @@ add_library(newui STATIC
     "include/newui/system.h" "src/system_platform.h" "src/system.cpp"
     "include/newui/displayunit.h" "src/displayunit.cpp"
     "src/compositing.cpp"
-    "src/fontmanager.cpp" "src/uicolormanager.cpp"
+    "src/fontmanager.cpp" "src/fontfallback_platform.h" "src/fontfallback.cpp" "src/uicolormanager.cpp"
     "include/newui/runloop.h" "src/runloop.cpp"
     "src/presentsurface.cpp"
     "src/rootview.cpp"
@@ -221,7 +221,7 @@ if(WIN32)
         "src/win32/rootview_win32.cpp" "src/win32/textinput_win32.h" "src/win32/textinput_win32.cpp" "src/win32/frame_win32.cpp" "src/win32/presentsurface_win32.cpp" "src/win32/environment_win32.cpp"
         "include/newui/gdipresentsurface.h" "src/gdipresentsurface.cpp"
         "include/newui/dxgipresentsurface.h" "src/dxgipresentsurface.cpp"
-        "src/win32/fontmanager_win32.cpp"
+        "src/win32/fontmanager_win32.cpp" "src/win32/fontfallback_win32.cpp"
         "src/win32/runloop_win32.cpp"
         "src/utils.cpp"
         "src/win32/view_win32.cpp"
@@ -288,7 +288,7 @@ set(newui_windowless_sources
 if(APPLE)
     target_sources(newui PRIVATE
         ${newui_common_sources}
-        "src/apple/fontmanager_apple.cpp"
+        "src/apple/fontmanager_apple.cpp" "src/apple/fontfallback_apple.cpp"
         "src/apple/uicolormanager_apple.cpp"
         "src/bundle_frames.cpp"
         "src/apple/bundle_apple.cpp"
@@ -424,7 +424,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         "src/bundle_frames.cpp"
         "src/filewatcher_platform.h" "src/filewatcher_internal.h" "src/filewatcher.cpp" "src/filewatcher_thread.cpp"
         "src/linux/runloop_linux.cpp"
-        "src/linux/fontmanager_linux.cpp"
+        "src/linux/fontmanager_linux.cpp" "src/linux/fontfallback_linux.cpp"
         "src/linux/text_linux.cpp"
         "src/linux/textshaping_linux.h" "src/linux/textshaping_linux.cpp" "src/linux/colorglyphs_linux.cpp"
         "src/linux/bundle_linux.cpp"

@@ -15,18 +15,6 @@ namespace {
         const ControlSize size = view.effectiveControlSize();
         return FontManager::uiFont(size).controlHeight(size);
     }
-
-    double measureTextWidth(BLFont& font, const std::string& text) {
-        if (text.empty()) {
-            return 0.0;
-        }
-        BLGlyphBuffer glyphBuffer;
-        glyphBuffer.set_utf8_text(text.c_str(), text.size());
-        font.shape(glyphBuffer);
-        BLTextMetrics textMetrics;
-        font.get_text_metrics(glyphBuffer, textMetrics);
-        return textMetrics.advance.x;
-    }
 }
 
 Size SegmentedControl::desiredSize() const {
@@ -97,7 +85,7 @@ float SegmentedControl::segmentWidth(std::size_t index) const {
     if (blFont == nullptr || !blFont->is_valid()) {
         return 0.0f;
     }
-    return static_cast<float>(measureTextWidth(*blFont, labels_[index]) + kHorizontalPadding * 2.0);
+    return static_cast<float>(textWidth(*blFont, labels_[index]) + kHorizontalPadding * 2.0);
 }
 
 float SegmentedControl::segmentLeft(std::size_t index) const {
@@ -191,8 +179,7 @@ void SegmentedControl::paint(BLContext& ctx) {
             ctx.restore();
         }
 
-        double textWidth = measureTextWidth(*blFont, labels_[i]);
-        double x = left + (width - textWidth) * 0.5;
+        double x = left + (width - textWidth(*blFont, labels_[i])) * 0.5;
         double y = bounds.top() + (double(bounds.size().height) - textHeight) * 0.5 + fontMetrics.ascent;
 
         BLRgba32 textColor = !isSegmentEnabled(i) ? disabledText
@@ -201,7 +188,7 @@ void SegmentedControl::paint(BLContext& ctx) {
 
         ctx.save();
         ctx.set_fill_style(textColor);
-        ctx.fill_utf8_text(pixelSnappedText(ctx, BLPoint(x, y)), *blFont, labels_[i].c_str(), labels_[i].size());
+        fillText(ctx, pixelSnappedText(ctx, BLPoint(x, y)), *blFont, labels_[i]);
         ctx.restore();
     }
 

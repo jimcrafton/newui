@@ -282,15 +282,8 @@ namespace newui {
             return;
         }
 
-        BLGlyphBuffer glyphBuffer;
-        glyphBuffer.set_utf8_text(text_.c_str(), text_.size());
-        blFont->shape(glyphBuffer);
-
-        BLTextMetrics textMetrics;
-        blFont->get_text_metrics(glyphBuffer, textMetrics);
-
         const BLFontMetrics& fontMetrics = blFont->metrics();
-        double textWidth = textMetrics.advance.x;
+        double textWidth = newui::textWidth(*blFont, text_);
         double textHeight = fontMetrics.ascent + fontMetrics.descent;
 
         constexpr double kEdgeInset = 6.0;
@@ -321,7 +314,7 @@ namespace newui {
         ctx.set_comp_op( toBLCompOp( style().compositingOp()));
         ctx.set_fill_style(effectiveTextColor);
         ctx.set_fill_alpha(style().opacity());
-        ctx.fill_utf8_text(pixelSnappedText(ctx, BLPoint(x, y)), *blFont, text_.c_str(), text_.size());
+        fillText(ctx, pixelSnappedText(ctx, BLPoint(x, y)), *blFont, text_);
         ctx.restore();
     }
 
@@ -657,15 +650,8 @@ namespace newui {
             return;
         }
 
-        BLGlyphBuffer glyphBuffer;
-        glyphBuffer.set_utf8_text(text_.c_str(), text_.size());
-        blFont->shape(glyphBuffer);
-
-        BLTextMetrics textMetrics;
-        blFont->get_text_metrics(glyphBuffer, textMetrics);
-
         const BLFontMetrics& fontMetrics = blFont->metrics();
-        double textWidth = textMetrics.advance.x;
+        double textWidth = newui::textWidth(*blFont, text_);
         double textHeight = fontMetrics.ascent + fontMetrics.descent;
 
         // A real Win32 GroupBox's caption straddles the top border line
@@ -711,7 +697,7 @@ namespace newui {
         }
 
         ctx.set_fill_style(effectiveTextColor);
-        ctx.fill_utf8_text(pixelSnappedText(ctx, BLPoint(x, y)), *blFont, text_.c_str(), text_.size());
+        fillText(ctx, pixelSnappedText(ctx, BLPoint(x, y)), *blFont, text_);
         ctx.restore();
     }
 
@@ -2331,15 +2317,8 @@ namespace newui {
             blFont = nullptr;
         }
         if (hasText) {
-            BLGlyphBuffer glyphBuffer;
-            glyphBuffer.set_utf8_text(text_.c_str(), text_.size());
-            blFont->shape(glyphBuffer);
-
-            BLTextMetrics textMetrics;
-            blFont->get_text_metrics(glyphBuffer, textMetrics);
-
             const BLFontMetrics& fontMetrics = blFont->metrics();
-            textWidth = textMetrics.advance.x;
+            textWidth = newui::textWidth(*blFont, text_);
             textHeight = fontMetrics.ascent + fontMetrics.descent;
         }
 
@@ -2390,7 +2369,7 @@ namespace newui {
             ctx.set_comp_op( toBLCompOp( style().compositingOp()));
             ctx.set_fill_style(effectiveTextColor);
             ctx.set_fill_alpha(style().opacity());
-            ctx.fill_utf8_text(pixelSnappedText(ctx, BLPoint(x, y)), *blFont, text_.c_str(), text_.size());
+            fillText(ctx, pixelSnappedText(ctx, BLPoint(x, y)), *blFont, text_);
             ctx.restore();
         }
     }
@@ -2510,7 +2489,7 @@ namespace newui {
         ctx.set_comp_op(toBLCompOp(style().compositingOp()));
         ctx.set_fill_style(colorOr(textColor_, UIColorRole::ControlText).toBLRgba32());
         ctx.set_fill_alpha(style().opacity());
-        ctx.fill_utf8_text(pixelSnappedText(ctx, BLPoint(x, y)), *blFont, text_.c_str(), text_.size());
+        fillText(ctx, pixelSnappedText(ctx, BLPoint(x, y)), *blFont, text_);
         ctx.restore();
     }
 
@@ -3024,13 +3003,8 @@ namespace newui {
             }
             const std::size_t newline = annotation.text.find('\n');
             const std::string shown = newline == std::string::npos ? annotation.text : annotation.text.substr(0, newline);
-            BLGlyphBuffer glyphs;
-            glyphs.set_utf8_text(shown.c_str(), shown.size());
-            blFont->shape(glyphs);
-            BLTextMetrics textMetrics;
-            blFont->get_text_metrics(glyphs, textMetrics);
             const double x = topLeft.x + kAnnotationGap;
-            const double width = textMetrics.advance.x;
+            const double width = textWidth(*blFont, shown);
             return pt.x >= x && pt.x < x + width ? i : npos;   // only the line's first is drawn
         }
         return npos;
@@ -3104,8 +3078,7 @@ namespace newui {
             const std::string shown = newline == std::string::npos ? annotation.text : annotation.text.substr(0, newline);
             const Color color = annotation.color.isNull() ? textColor() : annotation.color;
             ctx.set_fill_style(color.toBLRgba32());
-            ctx.fill_utf8_text(pixelSnappedText(ctx, BLPoint(x, topLeft.y + (height - textHeight) * 0.5 + metrics.ascent)), *blFont,
-                               shown.c_str(), shown.size());
+            fillText(ctx, pixelSnappedText(ctx, BLPoint(x, topLeft.y + (height - textHeight) * 0.5 + metrics.ascent)), *blFont, shown);
             drawnLines.push_back(line);
         }
         ctx.restore();
@@ -3191,7 +3164,7 @@ namespace newui {
                     const double boxHeight = labelAscent + 3.0;
                     const double boxTop = std::floor(midY - boxHeight * 0.5) + 0.5;
                     ctx.stroke_round_rect(boxLeft, boxTop, width + 4.0, boxHeight, 2.0);
-                    ctx.fill_utf8_text(pixelSnappedText(ctx, BLPoint(boxLeft + 2.0, boxTop + 1.5 + labelAscent)), *labelBlFont, label);
+                    fillText(ctx, pixelSnappedText(ctx, BLPoint(boxLeft + 2.0, boxTop + 1.5 + labelAscent)), *labelBlFont, label);
                     break;
                 }
             }
@@ -6095,25 +6068,19 @@ namespace newui {
                 return;
             }
 
-            BLGlyphBuffer glyphBuffer;
-            glyphBuffer.set_utf8_text(text.c_str(), text.size());
-            blFont->shape(glyphBuffer);
-
-            BLTextMetrics textMetrics;
-            blFont->get_text_metrics(glyphBuffer, textMetrics);
             const BLFontMetrics& fontMetrics = blFont->metrics();
             double textHeight = fontMetrics.ascent + fontMetrics.descent;
 
             double x = rect.left() + 4.0;
             if (centered) {
-                x = rect.left() + (rect.size().width - textMetrics.advance.x) * 0.5;
+                x = rect.left() + (rect.size().width - textWidth(*blFont, text)) * 0.5;
             }
             double y = rect.top() + (rect.size().height - textHeight) * 0.5 + fontMetrics.ascent;
 
             ctx.save();
             ctx.clip_to_rect(BLRect(rect.left(), rect.top(), rect.size().width, rect.size().height));
             ctx.set_fill_style(color);
-            ctx.fill_utf8_text(pixelSnappedText(ctx, BLPoint(x, y)), *blFont, text.c_str(), text.size());
+            fillText(ctx, pixelSnappedText(ctx, BLPoint(x, y)), *blFont, text);
             ctx.restore();
         }
     }
@@ -6928,10 +6895,6 @@ namespace newui {
                         throw std::runtime_error("DropDownList::paint: font not resolved to a valid BLFont");
                     }
 
-                    BLGlyphBuffer glyphBuffer;
-                    glyphBuffer.set_utf8_text(text.c_str(), text.size());
-                    blFont->shape(glyphBuffer);
-
                     const BLFontMetrics& fontMetrics = blFont->metrics();
                     double textHeight = fontMetrics.ascent + fontMetrics.descent;
                     double x = clientBounds.left();
@@ -6939,7 +6902,7 @@ namespace newui {
 
                     ctx.save();
                     ctx.set_fill_style(UIColorManager::colorFor(isEnabled() ? UIColorRole::ControlText : UIColorRole::DisabledText).toBLRgba32());
-                    ctx.fill_utf8_text(pixelSnappedText(ctx, BLPoint(x, y)), *blFont, text.c_str(), text.size());
+                    fillText(ctx, pixelSnappedText(ctx, BLPoint(x, y)), *blFont, text);
                     ctx.restore();
                 }
             }
@@ -7310,7 +7273,7 @@ public:
 
         const bool live = owner == nullptr || owner->isEnabled();
         ctx.set_fill_style(newui::UIColorManager::colorFor(live ? newui::UIColorRole::ControlText : newui::UIColorRole::DisabledText).toBLRgba32());
-        ctx.fill_utf8_text(newui::pixelSnappedText(ctx, BLPoint(x, baselineY)), *blFont, text.c_str());
+        newui::fillText(ctx, newui::pixelSnappedText(ctx, BLPoint(x, baselineY)), *blFont, text);
     }
 };
 

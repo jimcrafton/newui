@@ -16,6 +16,7 @@ if(NOT WIN32)
         test_delegateserialization.cpp
         test_displayunit.cpp
         test_font.cpp
+        test_fontfallback.cpp
         test_layout.cpp
         test_segmentedcontrol.cpp
         test_splitter.cpp
@@ -107,6 +108,7 @@ add_executable(newui_tests
     test_viewstyle.cpp
     test_fontmanager.cpp
     test_font.cpp
+    test_fontfallback.cpp
     test_controlsize.cpp
     test_property.cpp
     test_animation.cpp

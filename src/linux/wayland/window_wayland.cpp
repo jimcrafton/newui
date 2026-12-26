@@ -1602,9 +1602,8 @@ namespace newui {
                         const double baseline = std::round(bar.y + (bar.h + metrics.ascent - metrics.descent) / 2);
                         ctx.save();
                         ctx.clip_to_rect(BLRect(bar.x, bar.y, std::max(0.0, cellEdge(buttonCount) - bar.x - 8 * s), bar.h));
-                        ctx.fill_utf8_text(BLPoint(bar.x + std::round(12 * s), baseline), font, title_.c_str(), title_.size(),
-                                           dark ? (activated_ ? BLRgba32(0xFFFFFFFF) : BLRgba32(0xFF8A8A8A))
-                                                : (activated_ ? BLRgba32(0xFF1A1A1A) : BLRgba32(0xFF8A8A8A)));
+                        ctx.set_fill_style(!activated_ ? BLRgba32(0xFF8A8A8A) : dark ? BLRgba32(0xFFFFFFFF) : BLRgba32(0xFF1A1A1A));
+                        fillText(ctx, BLPoint(bar.x + std::round(12 * s), baseline), font, title_);
                         ctx.restore();
                     }
                 }

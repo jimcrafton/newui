@@ -42,15 +42,6 @@ struct FontIndex {
 // Fonts are read memory-mapped: only the tables blend2d touches are paged in, so scanning hundreds of files is cheap.
 constexpr BLFileReadFlags kReadFlags = BL_FILE_READ_MMAP_ENABLED;
 
-BLResult loadFace(BLFontFace& face, const std::string& path, unsigned faceIndex) {
-    if (faceIndex == 0) {
-        return face.create_from_file(path.c_str(), kReadFlags);
-    }
-    BLFontData data;
-    const BLResult result = data.create_from_file(path.c_str(), kReadFlags);
-    return result != BL_SUCCESS ? result : face.create_from_data(data, faceIndex);
-}
-
 std::vector<std::string>& registeredFiles() {
     static std::vector<std::string> files;
     return files;
@@ -72,7 +63,7 @@ FontIndex& fontIndex() {
             // The actual TrueType/OpenType filter: only keep entries
             // blend2d can load. See FontManager::listFonts()'s doc comment.
             BLFontFace face;
-            if (loadFace(face, candidate.info.filePath, candidate.info.faceIndex) != BL_SUCCESS) {
+            if (detail::loadFontFile(face, candidate.info.filePath, candidate.info.faceIndex) != BL_SUCCESS) {
                 continue;
             }
 
@@ -109,6 +100,15 @@ bool hasFontExtension(const std::filesystem::path& path) {
 }
 
 }  // namespace
+
+BLResult detail::loadFontFile(BLFontFace& face, const std::string& path, unsigned faceIndex) {
+    if (faceIndex == 0) {
+        return face.create_from_file(path.c_str(), kReadFlags);
+    }
+    BLFontData data;
+    const BLResult result = data.create_from_file(path.c_str(), kReadFlags);
+    return result != BL_SUCCESS ? result : face.create_from_data(data, faceIndex);
+}
 
 bool FontManager::isInstalled(const std::string& name) {
     const FontEntry* entry = findFont(name);
@@ -300,7 +300,7 @@ bool FontManager::createFont(const std::string& nameOrPath, float size, BLFont& 
     const std::string& path = known != nullptr ? known->path() : nameOrPath;
 
     BLFontFace face;
-    if (loadFace(face, path, known != nullptr ? known->faceIndex() : 0) != BL_SUCCESS) {
+    if (detail::loadFontFile(face, path, known != nullptr ? known->faceIndex() : 0) != BL_SUCCESS) {
         // Neither a known system font name nor a directly-loadable path -
         // last resort, try it as a Bundle-relative resource
         // (Resources/Fonts/<nameOrPath>).

@@ -286,12 +286,12 @@ namespace newui::detail {
                     const float baseline = std::round(middle - (line.ascent + line.descent) / 2.0f + line.ascent);
                     const std::string label = stripMnemonics(item.text());
                     ctx.set_fill_style(ink);
-                    ctx.fill_utf8_text(pixelSnappedText(ctx, BLPoint(client.left() + kTextLeft, baseline)), *blFont, label.c_str());
+                    fillText(ctx, pixelSnappedText(ctx, BLPoint(client.left() + kTextLeft, baseline)), *blFont, label);
                     if (!item.shortcutText().empty()) {
                         const float width = font.measureText(item.shortcutText()).width;
                         ctx.set_fill_style(item.state().isEnabled() ? muted : disabled);
-                        ctx.fill_utf8_text(pixelSnappedText(ctx, BLPoint(client.left() + layout_.shortcutRight - width, baseline)),
-                                           *blFont, item.shortcutText().c_str());
+                        fillText(ctx, pixelSnappedText(ctx, BLPoint(client.left() + layout_.shortcutRight - width, baseline)), *blFont,
+                                 item.shortcutText());
                     }
                     if (item.hasChildren()) {
                         const float x = client.right() - kArrowColumn / 2.0f;

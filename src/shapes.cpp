@@ -599,12 +599,7 @@ namespace newui::shapes {
             return;
         }
 
-        BLGlyphBuffer gb;
-        gb.set_utf8_text(text_.c_str(), text_.size());
-        blFont->shape(gb);
-
-        BLMatrix2D m = BLMatrix2D::make_translation(double(x_), double(y_));
-        blFont->get_glyph_run_outlines(gb.glyph_run(), m, path);
+        addTextOutlines(path, BLMatrix2D::make_translation(double(x_), double(y_)), *blFont, text_);
     }
 
     Rect TextOnPath::localBounds() const {
@@ -651,16 +646,7 @@ namespace newui::shapes {
             std::string ch = text_.substr(byteOffset, charLength);
             byteOffset += charLength;
 
-            BLGlyphBuffer gb;
-            gb.set_utf8_text(ch.c_str(), ch.size());
-            blFont->shape(gb);
-            if (gb.size() == 0) {
-                continue;
-            }
-
-            BLTextMetrics tm;
-            blFont->get_text_metrics(gb, tm);
-            float advance = float(tm.advance.x);
+            float advance = float(textWidth(*blFont, ch));
 
             // Placed by this character's own center, not its leading
             // edge - centers a single-character glyph on the curve's
@@ -684,7 +670,7 @@ namespace newui::shapes {
                 m.rotate(double(angleRadians));
                 m.translate(double(-advance) * 0.5, 0.0);
 
-                blFont->get_glyph_run_outlines(gb.glyph_run(), m, path);
+                addTextOutlines(path, m, *blFont, ch);
             }
 
             cursor += advance;

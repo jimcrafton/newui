@@ -126,8 +126,8 @@ namespace {
 
 	// Greedy word-wrap for LabelStyle::paint()'s wordWrap() case - breaks
 	// text into as many lines as needed so each line's *shaped* width
-	// (BLFont::shape()+get_text_metrics(), the same measurement paint()
-	// itself uses to draw, not a monospace character-count guess) fits
+	// (textWidth(), the same measurement paint() itself uses to draw,
+	// not a monospace character-count guess) fits
 	// within maxWidth, breaking only at a space - never mid-word, so a
 	// single word wider than maxWidth on its own is left to overflow that
 	// one line rather than being hyphenated/cut. Always returns at least
@@ -137,15 +137,6 @@ namespace {
 		std::vector<std::string> lines;
 		std::string currentLine;
 		std::string word;
-
-		auto shapedWidth = [&font](const std::string& s) -> double {
-			BLGlyphBuffer glyphBuffer;
-			glyphBuffer.set_utf8_text(s.c_str(), s.size());
-			font.shape(glyphBuffer);
-			BLTextMetrics metrics;
-			font.get_text_metrics(glyphBuffer, metrics);
-			return metrics.advance.x;
-		};
 
 		for (std::size_t i = 0; i <= text.size(); ++i) {
 			bool atBreak = (i == text.size() || text[i] == ' ');
@@ -158,7 +149,7 @@ namespace {
 			}
 
 			std::string candidate = currentLine.empty() ? word : currentLine + " " + word;
-			if (currentLine.empty() || shapedWidth(candidate) <= maxWidth) {
+			if (currentLine.empty() || newui::textWidth(font, candidate) <= maxWidth) {
 				currentLine = candidate;
 			} else {
 				lines.push_back(currentLine);
@@ -791,13 +782,7 @@ namespace newui {
 		double lastLineY = y;
 
 		for (const std::string& line : lines) {
-			BLGlyphBuffer glyphBuffer;
-			glyphBuffer.set_utf8_text(line.c_str(), line.size());
-			blFont->shape(glyphBuffer);
-
-			BLTextMetrics textMetrics;
-			blFont->get_text_metrics(glyphBuffer, textMetrics);
-			double textWidth = textMetrics.advance.x;
+			double textWidth = newui::textWidth(*blFont, line);
 			double x = clientBounds.left();
 			if (textAlignment_ == TextAlignment::Center) {
 				x += (clientBounds.size().width - textWidth) * 0.5;
@@ -805,7 +790,7 @@ namespace newui {
 				x += clientBounds.size().width - textWidth;
 			}
 
-			ctx.fill_utf8_text(pixelSnappedText(ctx, BLPoint(x, y)), *blFont, line.c_str(), line.size());
+			fillText(ctx, pixelSnappedText(ctx, BLPoint(x, y)), *blFont, line);
 
 			lastLineX = x;
 			lastLineWidth = textWidth;

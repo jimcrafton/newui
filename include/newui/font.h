@@ -2,6 +2,7 @@
 
 #include <cmath>
 #include <string>
+#include <vector>
 
 #include <blend2d/blend2d.h>
 
@@ -18,6 +19,32 @@ namespace newui {
         float ascent = 0.0f;
         float descent = 0.0f;
     };
+
+    // ---- Text drawn with Blend2D ----
+    // A BLFont draws a box for each character it doesn't have. These set such characters in the font the system has for them (Chinese,
+    // Arabic, emoji: as outlines in the text colour, in colour on Linux) and the rest in font. Measure and draw text with them, never
+    // with BLContext::fill_utf8_text() or a BLGlyphBuffer, so that what is measured is what is drawn. Text is one line of UTF-8. A
+    // string font has every character of costs no more than Blend2D's own call.
+
+    // How wide the text is.
+    double textWidth(const BLFont& font, const std::string& text);
+
+    // Fills the text in ctx's fill style; origin is its baseline's start.
+    void fillText(BLContext& ctx, const BLPoint& origin, const BLFont& font, const std::string& text);
+
+    // Adds the text's outlines to path, its baseline starting at transform's origin, and returns how wide it is.
+    double addTextOutlines(BLPath& path, const BLMatrix2D& transform, const BLFont& font, const std::string& text);
+
+    // Part of a text that is set in one font.
+    // @reflect ignore=true
+    struct FontRun {
+        BLFont font;
+        std::string text;
+    };
+
+    // The parts the functions above split text into, in its order. A cluster (a letter with its accents, an emoji sequence) is never
+    // split; a character no font has stays in font, which draws one box for it.
+    std::vector<FontRun> fontRuns(const BLFont& font, const std::string& text);
 
     // A font description (name, size, and style flags) that resolves to an
     // actual BLFont lazily, through FontManager, only when blFont() is
@@ -138,8 +165,7 @@ namespace newui {
             return lineHeight() + 2.0f * controlPadding(size);
         }
 
-        // Shapes text against blFont() (BLGlyphBuffer::set_utf8_text() +
-        // BLFont::shape() + BLFont::get_text_metrics()) and returns its
+        // Shapes text against blFont() (textWidth() above) and returns its
         // advance width plus this font's own ascent/descent - a
         // default-constructed (all-zero) TextMetrics if blFont() can't
         // resolve. Used for centering/sizing a drawn label (see
@@ -152,13 +178,7 @@ namespace newui {
                 return result;
             }
 
-            BLGlyphBuffer gb;
-            gb.set_utf8_text(text.c_str());
-            font->shape(gb);
-
-            BLTextMetrics tm;
-            font->get_text_metrics(gb, tm);
-            result.width = float(tm.advance.x);
+            result.width = float(textWidth(*font, text));
 
             const BLFontMetrics& fm = font->metrics();
             result.ascent = fm.ascent;

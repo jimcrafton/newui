@@ -43,10 +43,6 @@ namespace newui {
                 return;
             }
 
-            BLGlyphBuffer glyphBuffer;
-            glyphBuffer.set_utf8_text(text.c_str(), text.size());
-            blFont->shape(glyphBuffer);
-
             const BLFontMetrics& fontMetrics = blFont->metrics();
             double textHeight = fontMetrics.ascent + fontMetrics.descent;
 
@@ -55,7 +51,7 @@ namespace newui {
 
             ctx.save();
             ctx.set_fill_style(color);
-            ctx.fill_utf8_text(pixelSnappedText(ctx, BLPoint(x, y)), *blFont, text.c_str(), text.size());
+            fillText(ctx, pixelSnappedText(ctx, BLPoint(x, y)), *blFont, text);
             ctx.restore();
         }
 

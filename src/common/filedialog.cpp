@@ -172,7 +172,7 @@ namespace newui {
             ctx.save();
             ctx.clip_to_rect(BLRect(clipLeft, top, clipRight - clipLeft, height));
             ctx.set_fill_style(color);
-            ctx.fill_utf8_text(BLPoint(std::round(x), std::round(baseline)), *blFont, text.c_str(), text.size());
+            fillText(ctx, BLPoint(std::round(x), std::round(baseline)), *blFont, text);
             ctx.restore();
         }
 

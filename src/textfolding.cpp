@@ -206,8 +206,7 @@ namespace newui {
             }
             const float baseline = top + engine.lineBaseline(line);
             const std::string number = std::to_string(engine.lineNumber(line) + 1);
-            ctx.fill_utf8_text(pixelSnappedText(ctx, BLPoint(columns.numbersRight - resolvedFont().measureText(number).width, baseline)),
-                *blFont, number.c_str(), number.size());
+            fillText(ctx, pixelSnappedText(ctx, BLPoint(columns.numbersRight - resolvedFont().measureText(number).width, baseline)), *blFont, number);
 
             if (markColumnVisible_) {
                 drawMarks(ctx, engine.lineNumber(line), columns.markLeft, top, baseline, descent);
