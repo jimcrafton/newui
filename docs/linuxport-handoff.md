@@ -185,7 +185,7 @@ and what's open. Claude doesn't commit; changes stay in the working tree.
   `TextLayoutEngine::nextCluster()` / `previousCluster()`, which `controls.cpp` uses, are these on Linux and the Mac;
   on Windows a step also keeps to DirectWrite's clusters.
 * Build: libunibreak is on Linux already (`newui_textlibs`). Elsewhere its grapheme part (`unibreakbase.c`,
-  `unibreakdef.c`, `emojidef.c`, `graphemebreak.c`) is an object library, `newui_graphemes`, compiled into the newui
+  `unibreakdef.c`, `emojidef.c`, `graphemebreak.c`) is an object library, `newui_textparts` (with HarfBuzz and SheenBidi), compiled into the newui
   library itself, so applications link nothing new; no warnings (`/W0` or `-w`), no precompiled header. This is the
   first C in the Windows and Mac builds of newui (`enable_language(C)`).
 * Tests (`test_controls.cpp`, all platforms): `TextStorage.CaretStopsAreGraphemeClusterBoundaries`,

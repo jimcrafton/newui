@@ -135,6 +135,7 @@ add_library(newui STATIC
     "include/newui/displayunit.h" "src/displayunit.cpp"
     "src/compositing.cpp"
     "src/fontmanager.cpp" "src/fontfallback_platform.h" "src/fontfallback.cpp" "src/uicolormanager.cpp"
+    "include/newui/textshaping.h" "src/textshaping.cpp" "src/harfbuzzfont.h" "src/harfbuzzfont.cpp"
     "include/newui/runloop.h" "src/runloop.cpp"
     "src/presentsurface.cpp"
     "src/rootview.cpp"
@@ -481,18 +482,23 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         COMPILE_OPTIONS "$<$<CXX_COMPILER_ID:Clang>:-Wno-c++11-narrowing>")
 endif()
 
-# Grapheme clusters (TextStorage::nextCaretStop(), text.cpp) come from libunibreak (3rdparty/libunibreak/README.md) on
-# every platform. Linux has all of libunibreak in newui_textlibs above; elsewhere its grapheme part is compiled into the
-# newui library itself (an object library: no extra library for applications to link), without newui's warnings or
-# precompiled header.
+# Grapheme clusters (TextStorage::nextCaretStop(), text.cpp) come from libunibreak (3rdparty/libunibreak/README.md) and the
+# text of documents (textshaping.h) is shaped with HarfBuzz and SheenBidi on every platform. Linux has all of them in
+# newui_textlibs above; elsewhere what is used is compiled into the newui library itself (an object library: no extra library
+# for applications to link), without newui's warnings or precompiled header.
 if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
     enable_language(C)
-    add_library(newui_graphemes OBJECT
+    add_library(newui_textparts OBJECT
+        3rdparty/harfbuzz/src/harfbuzz.cc
+        3rdparty/sheenbidi/Source/SheenBidi.c
         3rdparty/libunibreak/src/unibreakbase.c 3rdparty/libunibreak/src/unibreakdef.c
         3rdparty/libunibreak/src/emojidef.c 3rdparty/libunibreak/src/graphemebreak.c)
-    target_compile_options(newui_graphemes PRIVATE "$<IF:$<C_COMPILER_ID:MSVC>,/W0,-w>")
-    target_sources(newui PRIVATE $<TARGET_OBJECTS:newui_graphemes>)
-    target_include_directories(newui SYSTEM PRIVATE 3rdparty/libunibreak/src)
+    target_compile_features(newui_textparts PRIVATE cxx_std_17)
+    target_compile_options(newui_textparts PRIVATE "$<IF:$<C_COMPILER_ID:MSVC>,/W0;/bigobj,-w>")
+    target_compile_definitions(newui_textparts PRIVATE SB_CONFIG_UNITY)
+    target_include_directories(newui_textparts PRIVATE 3rdparty/sheenbidi/Source 3rdparty/sheenbidi/Headers)
+    target_sources(newui PRIVATE $<TARGET_OBJECTS:newui_textparts>)
+    target_include_directories(newui SYSTEM PRIVATE 3rdparty/libunibreak/src 3rdparty/harfbuzz/src 3rdparty/sheenbidi/Headers)
 endif()
 
 add_dependencies(newui newui_version)

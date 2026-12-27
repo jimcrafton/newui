@@ -23,6 +23,44 @@ std::string getFontsDirectory() {
     return dir + "\\Fonts";
 }
 
+// A collection file (.ttc) is one registry entry named after all its fonts ("Cambria & Cambria Math"): adds each by its own name.
+// False when the file is no collection of several.
+bool addCollectionFaces(const std::string& entryName, const std::string& path, std::vector<detail::SystemFontCandidate>& candidates) {
+    BLFontData data;
+    if (entryName.find(" & ") == std::string::npos || data.create_from_file(path.c_str(), BL_FILE_READ_MMAP_ENABLED) != BL_SUCCESS || data.face_count() < 2) {
+        return false;
+    }
+    bool added = false;
+    for (std::uint32_t index = 0; index < data.face_count(); ++index) {
+        BLFontFace face;
+        if (face.create_from_data(data, index) != BL_SUCCESS) {
+            continue;
+        }
+        const std::string family = face.family_name().data();
+        const std::string style = face.subfamily_name().data();
+        std::string name = face.full_name().data();
+        if (name.empty()) {
+            name = family;
+        }
+        if (name.empty()) {
+            continue;
+        }
+        detail::SystemFontCandidate candidate{ SystemFontInfo{ name, path }, {}, false };
+        candidate.info.faceIndex = index;
+        if (!added) {
+            candidate.aliases.push_back(entryName);
+        }
+        if (style.empty() || style == "Regular") {
+            candidate.aliases.push_back(family);
+        } else {
+            candidate.aliases.push_back(family + " " + style);
+        }
+        candidates.push_back(candidate);
+        added = true;
+    }
+    return added;
+}
+
 // Reads name/filename pairs out of the Windows font registry key under
 // rootKey (HKEY_LOCAL_MACHINE for system-wide fonts, HKEY_CURRENT_USER for
 // per-user ones), resolving each filename against fontsDir if it isn't
@@ -68,7 +106,9 @@ void enumerateRegistryFonts(HKEY rootKey, const std::string& fontsDir, std::vect
 
         std::string fullPath = isAbsolutePath(fileName) ? fileName : (fontsDir + "\\" + fileName);
 
-        candidates.push_back(detail::SystemFontCandidate{ SystemFontInfo{properName, fullPath}, {}, false });
+        if (!addCollectionFaces(properName, fullPath, candidates)) {
+            candidates.push_back(detail::SystemFontCandidate{ SystemFontInfo{properName, fullPath}, {}, false });
+        }
     }
 
     ::RegCloseKey(fontsKey);

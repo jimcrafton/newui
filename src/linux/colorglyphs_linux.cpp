@@ -6,6 +6,7 @@
 // Clips: Blend2D clips only to rectangles. A paint fills the innermost clip path with its brush; where clips nest, the
 // rest are applied afterwards as masks (rare: Noto Color Emoji has none).
 #include "textshaping_linux.h"
+#include "../harfbuzzfont.h"
 
 #include <hb-ot.h>
 #include <hb.h>

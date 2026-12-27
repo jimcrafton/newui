@@ -10,8 +10,6 @@
 #include <string>
 #include <vector>
 
-struct hb_font_t;
-
 namespace newui {
 
     namespace detail {
@@ -67,9 +65,6 @@ namespace newui {
         // Whether the grapheme cluster text[from, to) is shown as an emoji: a character shown so by default, or one
         // asked for with U+FE0F, a keycap, skin tone, flag; U+FE0E asks for text instead.
         bool wantsEmoji(const std::u16string& text, std::size_t from, std::size_t to);
-
-        // HarfBuzz's font for font's face (font units), as shapeText uses.
-        hb_font_t* harfBuzzFont(const BLFont& font);
 
         // ---- Analysis ----
 

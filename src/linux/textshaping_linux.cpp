@@ -1,5 +1,6 @@
 // HarfBuzz, SheenBidi and libunibreak for the Linux text engine (textshaping_linux.h).
 #include "textshaping_linux.h"
+#include "../harfbuzzfont.h"
 
 #include <SheenBidi/SheenBidi.h>
 #include <graphemebreak.h>
@@ -7,8 +8,6 @@
 #include <linebreak.h>
 
 #include <algorithm>
-#include <memory>
-#include <unordered_map>
 
 namespace newui {
 
@@ -27,44 +26,6 @@ namespace newui {
                 }
                 length = 1;
                 return c;
-            }
-
-            // HarfBuzz's view of a face Blend2D loaded: the same font file, table by table. In font units; sizes are
-            // applied to what comes out.
-            struct ShapingFont {
-                BLFontFace face;   // keeps the data the tables point into
-                hb_font_t* font = nullptr;
-                float unitsPerEm = 1000.0f;
-
-                static hb_blob_t* table(hb_face_t*, hb_tag_t tag, void* data) {
-                    const auto* face = static_cast<const BLFontFace*>(data);
-                    BLFontTable found{};
-                    if (face->data().get_table(face->face_index(), &found, tag) != 1 || found.size == 0) {
-                        return hb_blob_get_empty();
-                    }
-                    return hb_blob_create(reinterpret_cast<const char*>(found.data), unsigned(found.size),
-                                          HB_MEMORY_MODE_READONLY, nullptr, nullptr);
-                }
-
-                explicit ShapingFont(const BLFontFace& from) : face(from) {
-                    hb_face_t* hbFace = hb_face_create_for_tables(&table, &face, nullptr);
-                    unitsPerEm = float(std::max(1u, hb_face_get_upem(hbFace)));
-                    font = hb_font_create(hbFace);   // scale: font units
-                    hb_face_destroy(hbFace);
-                }
-                ~ShapingFont() { hb_font_destroy(font); }
-                ShapingFont(const ShapingFont&) = delete;
-                ShapingFont& operator=(const ShapingFont&) = delete;
-            };
-
-            // One per face and thread; faces live as long as the process (FontManager).
-            ShapingFont& shapingFont(const BLFont& font) {
-                thread_local std::unordered_map<std::uint64_t, std::unique_ptr<ShapingFont>> fonts;
-                std::unique_ptr<ShapingFont>& entry = fonts[font.face().unique_id()];
-                if (entry == nullptr) {
-                    entry = std::make_unique<ShapingFont>(font.face());
-                }
-                return *entry;
             }
 
             hb_buffer_t* shapingBuffer() {
@@ -92,27 +53,25 @@ namespace newui {
 
         }
 
-        hb_font_t* harfBuzzFont(const BLFont& font) { return shapingFont(font).font; }
-
         void shapeText(const BLFont& font, const std::u16string& text, std::size_t from, std::size_t to, bool rightToLeft,
                        std::uint32_t script, std::vector<ShapedGlyph>& out) {
             out.clear();
             if (to <= from) {
                 return;
             }
-            ShapingFont& shaping = shapingFont(font);
+            hb_font_t* shaping = harfBuzzFont(font);
             hb_buffer_t* buffer = shapingBuffer();
             hb_buffer_add_utf16(buffer, reinterpret_cast<const std::uint16_t*>(text.data()), int(text.size()), unsigned(from),
                                 int(to - from));
             hb_buffer_set_direction(buffer, rightToLeft ? HB_DIRECTION_RTL : HB_DIRECTION_LTR);
             hb_buffer_set_script(buffer, hb_script_from_iso15924_tag(script));
             hb_buffer_set_language(buffer, hb_language_get_default());
-            hb_shape(shaping.font, buffer, nullptr, 0);
+            hb_shape(shaping, buffer, nullptr, 0);
 
             unsigned count = 0;
             const hb_glyph_info_t* info = hb_buffer_get_glyph_infos(buffer, &count);
             const hb_glyph_position_t* place = hb_buffer_get_glyph_positions(buffer, &count);
-            const float scale = font.size() / shaping.unitsPerEm;
+            const float scale = font.size() / harfBuzzUnitsPerEm(shaping);
             out.reserve(count);
             for (unsigned i = 0; i < count; ++i) {
                 ShapedGlyph glyph;
@@ -126,7 +85,7 @@ namespace newui {
         }
 
         bool fontCovers(const BLFont& font, const std::u16string& text, std::size_t from, std::size_t to) {
-            hb_font_t* shaping = shapingFont(font).font;
+            hb_font_t* shaping = harfBuzzFont(font);
             char32_t base = 0;
             for (std::size_t at = from, length = 1; at < to; at += length) {
                 const char32_t c = characterAt(text, at, to, length);

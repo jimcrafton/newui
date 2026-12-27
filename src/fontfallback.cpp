@@ -1,6 +1,7 @@
 // Text drawn with Blend2D in the fonts that have its characters (font.h): which font each part of a string takes. Which font the system
 // has for a character is per platform (fontfallback_platform.h).
 #include "newui/font.h"
+#include "newui/textshaping.h"
 #include "fontfallback_platform.h"
 
 #include <graphemebreak.h>
@@ -110,13 +111,11 @@ namespace newui {
 
     }
 
-    std::vector<FontRun> fontRuns(const BLFont& font, const std::string& text) {
-        std::vector<FontRun> runs;
-        BLGlyphBuffer decoded;
-        if (text.empty() || decoded.set_utf8_text(text.c_str(), text.size()) != BL_SUCCESS || decoded.size() == 0) {
-            return runs;
+    std::vector<detail::FontRange> detail::fontRanges(const BLFont& font, const std::vector<std::uint32_t>& characters) {
+        std::vector<FontRange> ranges;
+        if (characters.empty()) {
+            return ranges;
         }
-        const std::vector<std::uint32_t> characters(decoded.content(), decoded.content() + decoded.size());
         std::vector<char> breaks(characters.size());
         set_graphemebreaks_utf32(reinterpret_cast<const utf32_t*>(characters.data()), characters.size(), "", breaks.data());
 
@@ -137,7 +136,7 @@ namespace newui {
                 } else {
                     std::string clusterText;
                     std::for_each(cluster, cluster + size, [&clusterText](std::uint32_t c) { appendUtf8(clusterText, c); });
-                    const detail::FallbackFace& found = fallbackFace(clusterText, missing, font);
+                    const FallbackFace& found = fallbackFace(clusterText, missing, font);
                     BLFont sized;
                     if (found.face.is_valid() && sized.create_from_face(found.face, font.size() * found.scale) == BL_SUCCESS && hasGlyph(sized, missing)) {
                         other = sized;
@@ -148,12 +147,25 @@ namespace newui {
                 }
             }
 
-            if (runs.empty() || runs.back().font.face().unique_id() != chosen->face().unique_id()) {
-                runs.push_back(FontRun{ *chosen, std::string() });
+            if (!ranges.empty() && ranges.back().to == start && ranges.back().font.face().unique_id() == chosen->face().unique_id()) {
+                ranges.back().to = start + size;
+            } else {
+                ranges.push_back(FontRange{ *chosen, start, start + size });
             }
-            for (std::size_t i = 0; i < size; ++i) {
-                if (!isIgnorable(cluster[i]) || hasGlyph(*chosen, cluster[i])) {
-                    appendUtf8(runs.back().text, cluster[i]);
+        }
+        return ranges;
+    }
+
+    std::vector<FontRun> fontRuns(const BLFont& font, const std::string& text) {
+        std::vector<FontRun> runs;
+        const std::vector<std::uint32_t> characters = textCharacters(text);
+        for (const detail::FontRange& range : detail::fontRanges(font, characters)) {
+            if (runs.empty() || runs.back().font.face().unique_id() != range.font.face().unique_id()) {
+                runs.push_back(FontRun{ range.font, std::string() });
+            }
+            for (std::size_t i = range.from; i < range.to; ++i) {
+                if (!isIgnorable(characters[i]) || hasGlyph(range.font, characters[i])) {
+                    appendUtf8(runs.back().text, characters[i]);
                 }
             }
         }
