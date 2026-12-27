@@ -118,6 +118,7 @@ add_executable(newui_tests
     test_tabcontrol.cpp
     test_rootview.cpp
     test_unicode.cpp
+    test_textinput_win32.cpp
     test_raisedviews.cpp
     test_pen.cpp
     test_gdipresentsurface.cpp
@@ -169,6 +170,7 @@ add_executable(newui_tests
 )
 
 target_compile_definitions(newui_tests PRIVATE UNICODE _UNICODE)
+target_include_directories(newui_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../src/win32")
 target_link_libraries(newui_tests PRIVATE newui newui_automation GTest::gtest_main Threads::Threads)
 
 include(GoogleTest)
