@@ -2877,15 +2877,23 @@ namespace newui {
         // small-render-target trick here.
         ctx.save();
         ctx.translate(0.0f, -scrollOffsetY_);
+        // Only what shows: all of a large text selected is a lot of lines.
+        const text::TextRange visible = visibleText(textArea().height());
         std::vector<Rect> selectionRects;
+        const auto add = [&](std::size_t start, std::size_t end) {
+            start = start > visible.start() ? start : visible.start();
+            end = end < visible.end() ? end : visible.end();
+            if (start < end) {
+                const std::vector<Rect> rangeRects = layoutEngine_.hitTestRange(text::TextRange(start, end - start));
+                selectionRects.insert(selectionRects.end(), rangeRects.begin(), rangeRects.end());
+            }
+        };
         for (const text::TextRange& range : selection_.ranges()) {
-            std::vector<Rect> rangeRects = layoutEngine_.hitTestRange(range);
-            selectionRects.insert(selectionRects.end(), rangeRects.begin(), rangeRects.end());
+            add(range.start(), range.end());
         }
         for (const text::TextCursor& cursor : extraCursors_) {
             if (cursor.hasSelection()) {
-                std::vector<Rect> rangeRects = layoutEngine_.hitTestRange(text::TextRange(cursor.start(), cursor.end() - cursor.start()));
-                selectionRects.insert(selectionRects.end(), rangeRects.begin(), rangeRects.end());
+                add(cursor.start(), cursor.end());
             }
         }
         const auto* edit = dynamic_cast<const ThemedEditStyle*>(&control_.style());
@@ -3210,7 +3218,6 @@ namespace newui {
     void TextController::adjustRunsForEdit(std::size_t start, std::size_t removed, std::size_t inserted) {
         const text::TextEdit edit{ start, removed, inserted };
         colorRuns_.edit(edit);
-        overlayRuns_.edit(edit);
         fontRuns_.edit(edit);
         decorations_.edit(edit);
         // An annotation is a point, not a range: it moves with the text and is never dropped.
@@ -3238,12 +3245,7 @@ namespace newui {
 
     std::vector<text::TextColorRun> TextController::visibleColorRuns(float visibleHeight) const {
         const text::TextRange visible = visibleText(visibleHeight);
-        std::vector<text::TextColorRun> runs = colorRuns_.touching(visible.start(), visible.end());
-        const std::vector<text::TextOverlayRun> overlays = overlayRuns_.touching(visible.start(), visible.end());
-        if (!overlays.empty()) {
-            text::composeOverlays(runs, overlays, textColor_);
-        }
-        return runs;
+        return colorRuns_.touching(visible.start(), visible.end());
     }
 
     SyncReturn TextController::handleModelAfterChar(text::TextModel& /*sender*/, size_t offset, char16_t /*ch*/, text::CharChangeKind kind) {
@@ -4732,7 +4734,48 @@ namespace newui {
     }
 
 
+    const std::vector<text::TextColorRun>& TextControl::colorRuns() const {
+        if (!colorsFromLayers_ || styleSheet_ == nullptr) {
+            return controller_->colorRuns();
+        }
+        if (!layerColors_.has_value()) {
+            layerColors_.emplace();
+            for (StyleLayer& layer : styleLayers_) {
+                catchUp(layer);
+                const text::ExpandedStyleLayer expanded = text::expandStyleLayer(*styleSheet_, layer.ranges);
+                layerColors_->insert(layerColors_->end(), expanded.colorRuns.begin(), expanded.colorRuns.end());
+            }
+        }
+        return *layerColors_;
+    }
+
+    void TextControl::setColorRuns(std::vector<text::TextColorRun> runs) {
+        colorsFromLayers_ = false;
+        layerColors_.reset();
+        controller_->setColorRuns(std::move(runs));
+    }
+
+    std::vector<text::TextColorRun> TextControl::visibleColorRuns(float visibleHeight) const {
+        if (!colorsFromLayers_ || styleSheet_ == nullptr) {
+            return controller_->visibleColorRuns(visibleHeight);
+        }
+        const text::TextRange visible = controller_->visibleText(visibleHeight);
+        std::vector<text::TextColorRun> runs;
+        std::vector<text::TextOverlayRun> overlays;
+        for (const StyleLayer& layer : styleLayers_) {
+            if (layer.expanded.colored) {
+                const text::ExpandedStyleLayer expanded =
+                    text::expandStyleLayer(*styleSheet_, rangesTouching(layer, visible.start(), visible.end()));
+                runs.insert(runs.end(), expanded.colorRuns.begin(), expanded.colorRuns.end());
+                overlays.insert(overlays.end(), expanded.overlays.begin(), expanded.overlays.end());
+            }
+        }
+        text::composeOverlays(runs, overlays, controller_->textColor());
+        return runs;
+    }
+
     SyncReturn TextControl::handleRunsAdjusted(TextController& /*sender*/, std::size_t start, std::size_t removed, std::size_t inserted) {
+        layerColors_.reset();
         if (styleLayers_.empty()) {
             return SyncReturn::Ignored;
         }
@@ -4760,8 +4803,6 @@ namespace newui {
             const text::TextEdit& edit = styleEdits_[i - styleEditsBase_];
             text::adjustForEdit(layer.ranges, edit);   // keeps their order
             layer.longest += edit.inserted;
-            text::adjustForEdit(layer.expanded.colorRuns, edit);
-            text::adjustForEdit(layer.expanded.overlays, edit);
             text::adjustForEdit(layer.expanded.fontRuns, edit);
             text::adjustForEdit(layer.expanded.decorations, edit);
             // Points, as in TextController::adjustRunsForEdit(): moved, never dropped.
@@ -4783,7 +4824,7 @@ namespace newui {
 
     unsigned TextControl::kindsOf(const text::ExpandedStyleLayer& expanded) {
         unsigned kinds = 0;
-        if (!expanded.colorRuns.empty() || !expanded.overlays.empty()) kinds |= kColorKind;
+        if (expanded.colored) kinds |= kColorKind;
         if (!expanded.fontRuns.empty()) kinds |= kFontKind;
         if (!expanded.decorations.empty()) kinds |= kDecorationKind;
         if (!expanded.annotations.empty()) kinds |= kAnnotationKind;
@@ -4830,31 +4871,34 @@ namespace newui {
     }
 
     std::vector<text::TextStyleRange> TextControl::styleRangesAt(std::size_t layer, std::size_t offset) const {
+        return layer < styleLayers_.size() ? rangesTouching(styleLayers_[layer], offset, offset + 1) : std::vector<text::TextStyleRange>();
+    }
+
+    std::vector<text::TextStyleRange> TextControl::rangesTouching(const StyleLayer& layer, std::size_t from, std::size_t to) const {
         std::vector<text::TextStyleRange> found;
-        if (layer >= styleLayers_.size()) {
+        if (from >= to) {
             return found;
         }
-        const StyleLayer& from = styleLayers_[layer];
-        const std::size_t firstEdit = from.editsSeen - styleEditsBase_;
-        // Where offset was before the edits the layer has not seen: a stretch, as it may be in text put in
-        // since. Any range that covers offset now touched it then.
-        std::size_t low = offset;
-        std::size_t high = offset;
+        const std::size_t firstEdit = layer.editsSeen - styleEditsBase_;
+        // Where the first and last of them were before the edits the layer has not seen: a stretch each, as they may be
+        // in text put in since. Any range that covers one now touched it then.
+        std::size_t low = from;
+        std::size_t high = to - 1;
         for (std::size_t i = styleEdits_.size(); i-- > firstEdit;) {
             const text::TextEdit& edit = styleEdits_[i];
             const std::size_t end = edit.start + edit.inserted;
             low = low < edit.start ? low : low >= end ? low - edit.inserted + edit.removed : edit.start;
             high = high < edit.start ? high : high >= end ? high - edit.inserted + edit.removed : edit.start + edit.removed;
         }
-        auto last = from.ranges.end();
-        if (from.sorted) {
-            last = std::upper_bound(from.ranges.begin(), from.ranges.end(), high,
+        auto last = layer.ranges.end();
+        if (layer.sorted) {
+            last = std::upper_bound(layer.ranges.begin(), layer.ranges.end(), high,
                 [](std::size_t at, const text::TextStyleRange& range) { return at < range.start; });
         }
         std::vector<text::TextStyleRange> one;
-        for (auto at = last; at != from.ranges.begin();) {
+        for (auto at = last; at != layer.ranges.begin();) {
             --at;
-            if (from.sorted && low - std::min(low, at->start) > from.longest) {
+            if (layer.sorted && low - std::min(low, at->start) > layer.longest) {
                 break;   // it and all before it end too early
             }
             if (at->start > high || at->start + at->length < low) {
@@ -4864,7 +4908,7 @@ namespace newui {
             for (std::size_t i = firstEdit; i < styleEdits_.size() && !one.empty(); ++i) {
                 text::adjustForEdit(one, styleEdits_[i]);
             }
-            if (!one.empty() && one[0].start <= offset && offset < one[0].start + one[0].length) {
+            if (!one.empty() && one[0].start < to && from < one[0].start + one[0].length) {
                 found.push_back(one[0]);
             }
         }
@@ -4875,7 +4919,7 @@ namespace newui {
     void TextControl::setStyleLayer(std::size_t layer, std::vector<text::TextStyleRange> ranges) {
         text::ExpandedStyleLayer expanded;
         if (styleSheet_ != nullptr) {
-            expanded = text::expandStyleLayer(*styleSheet_, ranges);
+            expanded = text::expandStyleLayer(*styleSheet_, ranges, /*listColors=*/false);
         }
         replaceLayer(layer, std::move(ranges), std::move(expanded));
     }
@@ -4903,6 +4947,8 @@ namespace newui {
         target.ranges = std::move(ranges);
         indexRanges(target);
         target.expanded = std::move(expanded);
+        target.expanded.colorRuns = {};
+        target.expanded.overlays = {};
         target.editsSeen = editLogEnd();
         trimEditLog();
         if (styleSheet_ != nullptr) {
@@ -4916,7 +4962,7 @@ namespace newui {
         }
         for (StyleLayer& layer : styleLayers_) {
             catchUp(layer);
-            layer.expanded = text::expandStyleLayer(*styleSheet_, layer.ranges);
+            layer.expanded = text::expandStyleLayer(*styleSheet_, layer.ranges, /*listColors=*/false);
         }
         trimEditLog();
         rebuildStyles(kAllKinds);
@@ -4943,9 +4989,9 @@ namespace newui {
             return all;
         };
         if ((kinds & kColorKind) != 0) {
-            setColorRuns(gather(&text::ExpandedStyleLayer::colorRuns));
-            // Composited over every layer's colors when drawn.
-            controller_->setOverlayRuns(gather(&text::ExpandedStyleLayer::overlays));
+            controller_->setColorRuns({});   // repaints
+            colorsFromLayers_ = true;
+            layerColors_.reset();
         }
         if ((kinds & kFontKind) != 0) {
             setFontRuns(gather(&text::ExpandedStyleLayer::fontRuns));
@@ -5004,7 +5050,7 @@ namespace newui {
         }
         std::vector<text::TextColorRun> runs;
         if (live) {
-            runs = controller_->visibleColorRuns(clientBounds.height());
+            runs = visibleColorRuns(clientBounds.height());
         }
         renderer_.render(ctx, static_cast<int>(clientBounds.width() + controller_->scrollOffsetX()),
             static_cast<int>(clientBounds.height()),

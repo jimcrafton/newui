@@ -5204,7 +5204,7 @@ TEST(TextStyles, LayersDrawAsIfTheirRangesWereOneList) {
 
     const text::ExpandedTextStyles expected = text::expandTextStyles(*sheet, all, textControl.textColor());
     textControl.controller().ensureLayoutUpToDate();
-    EXPECT_TRUE(sameColorRuns(textControl.controller().visibleColorRuns(40.0f), expected.colorRuns))
+    EXPECT_TRUE(sameColorRuns(textControl.visibleColorRuns(40.0f), expected.colorRuns))
         << "the overlay fades layer 0's keyword";
     EXPECT_EQ(textControl.colorRuns().size(), 1u) << "kept apart until drawn";
     EXPECT_EQ(textControl.fontRuns(), expected.fontRuns);
@@ -5331,6 +5331,52 @@ TEST(TextStyles, StyleRangesAtAnswersLikeTheMovedLayer) {
     EXPECT_TRUE(TextControl().styleRangesAt(3, 0).empty());
 }
 
+TEST(TextStyles, TheVisibleColorsAreTheWholeListsAfterAnyEdits) {
+    std::mt19937 rng(11);
+    TextControl textControl;
+    textControl.setBounds(Rect(0, 0, 300, 100));
+    std::u16string text;
+    for (int i = 0; i < 200; ++i) {
+        text += u"abcd efgh\n";
+    }
+    textControl.setText(text);
+    textControl.setStyleSheet(layeredSheet());
+    std::vector<text::TextStyleRange> colors;
+    for (std::size_t i = 0; i < 200; ++i) {
+        colors.push_back({ i * 10, 4, "keyword" });
+    }
+    textControl.setStyleLayer(1, { { 45, 700, "keyword" }, { 3, 5, "keyword" } });   // long, and in no order
+    textControl.setStyleLayer(0, colors);
+    for (int step = 0; step < 120; ++step) {
+        SCOPED_TRACE(step);
+        const std::size_t at = rng() % (textControl.model().length() - 8);
+        if (step % 3 == 0) {
+            textControl.model().remove(text::TextRange(at, 1 + rng() % 7));
+        } else {
+            textControl.model().insert(at, step % 3 == 1 ? u"x" : u"new\n");
+        }
+        textControl.controller().ensureLayoutUpToDate();
+        textControl.controller().setScrollOffsetY(static_cast<float>(rng() % 1500));
+        const text::TextRange visible = textControl.controller().visibleText(100.0f);
+        const std::vector<text::TextColorRun> got = textControl.visibleColorRuns(100.0f);
+        if (step % 10 != 0) {
+            continue;   // colorRuns() below applies the edits: let some gather first
+        }
+        std::vector<text::TextColorRun> expected;
+        for (const text::TextColorRun& run : textControl.colorRuns()) {
+            if (run.start < visible.end() && run.start + run.length > visible.start()) {
+                expected.push_back(run);
+            }
+        }
+        EXPECT_FALSE(expected.empty());
+        EXPECT_TRUE(sameColorRuns(got, expected));
+    }
+    textControl.setColorRuns({ text::TextColorRun{ 0, 3, Color(1.0f, 0.0f, 0.0f, 1.0f) } });
+    EXPECT_EQ(textControl.colorRuns().size(), 1u) << "given ones take over";
+    textControl.setStyleLayer(1, {});
+    EXPECT_GT(textControl.colorRuns().size(), 100u) << "until the styled ranges' colors change";
+}
+
 TEST(TextStyles, ALayerExpandedWithAnotherSheetIsExpandedAgain) {
     TestOwner owner;
     auto* old = layeredSheet(&owner);
@@ -5346,9 +5392,11 @@ TEST(TextStyles, ALayerExpandedWithAnotherSheetIsExpandedAgain) {
 
     const TextStyleSheet* current = textControl.styleSheet();
     text::ExpandedStyleLayer prepared = text::expandStyleLayer(*current, ranges);
-    prepared.colorRuns[0].color = Color(1.0f, 0.0f, 1.0f, 1.0f);   // proves it was used as given
+    ASSERT_EQ(prepared.fontRuns.size(), 1u);
+    prepared.fontRuns[0].fontSize = 31.0f;   // proves it was used as given
     textControl.setStyleLayer(0, ranges, std::move(prepared), current);
-    EXPECT_EQ(textControl.colorRuns()[0].color, Color(1.0f, 0.0f, 1.0f, 1.0f));
+    ASSERT_EQ(textControl.fontRuns().size(), 1u);
+    EXPECT_EQ(textControl.fontRuns()[0].fontSize, 31.0f);
 }
 
 TEST(TextStyles, AStyleFontSizeChangesTheLayout) {
