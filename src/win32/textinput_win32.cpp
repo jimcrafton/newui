@@ -74,16 +74,13 @@ namespace newui::detail {
         return {first == attributes.end() ? 0 : std::size_t(first - attributes.begin()), std::size_t(last - first)};
     }
 
-    TextController* Win32TextInput::editableText() const {
-        TextController* text = focusedTextController(root_);
-        if (text == nullptr || text->inputTraits().isReadOnly() || text->inputTraits().isSecureTextEntry()) {
-            return nullptr;
-        }
-        return text;
+    std::shared_ptr<TextInputClient> Win32TextInput::editableText() const {
+        const std::shared_ptr<TextInputClient> text = focusedText(root_);
+        return text == nullptr || text->isInputReadOnly() || text->isInputSecure() ? nullptr : text;
     }
 
     void Win32TextInput::update() {
-        if (composition_.active() && composition_.view() != root_.focusedSubView()) {
+        if (composition_.lost(root_)) {
             finishComposition();
         }
         const bool wanted = editableText() != nullptr;
@@ -132,11 +129,12 @@ namespace newui::detail {
         if (composition_.active()) {
             return composition_.start();
         }
-        const TextController* text = editableText();
+        const std::shared_ptr<TextInputClient> text = editableText();
         if (text == nullptr) {
             return 0;
         }
-        return text->caret().position().isValid() ? text->caret().position().offset() : text->model().length();
+        const text::TextRange selected = text->inputSelection();
+        return text->caretAtSelectionStart() ? selected.start() : selected.end();
     }
 
     void Win32TextInput::placeWindows() {

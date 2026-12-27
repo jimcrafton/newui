@@ -188,7 +188,7 @@ add_library(newui STATIC
     "include/newui/piecetree.h" "src/piecetree.cpp"
     "include/newui/editedruns.h"
     "include/newui/texthistory.h" "src/texthistory.cpp"
-    "src/textcomposition.h" "src/textcomposition.cpp"
+    "include/newui/textinputclient.h" "src/textcomposition.h" "src/textcomposition.cpp"
     "include/newui/textstyle.h" "src/textstyle.cpp"
     "include/newui/markdown.h" "src/markdown.cpp"
     "include/newui/textfolding.h" "src/textfolding.cpp"
@@ -482,17 +482,19 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         COMPILE_OPTIONS "$<$<CXX_COMPILER_ID:Clang>:-Wno-c++11-narrowing>")
 endif()
 
-# Grapheme clusters (TextStorage::nextCaretStop(), text.cpp) come from libunibreak (3rdparty/libunibreak/README.md) and the
-# text of documents (textshaping.h) is shaped with HarfBuzz and SheenBidi on every platform. Linux has all of them in
-# newui_textlibs above; elsewhere what is used is compiled into the newui library itself (an object library: no extra library
-# for applications to link), without newui's warnings or precompiled header.
+# Grapheme clusters (TextStorage::nextCaretStop(), text.cpp) and the line breaks of documents (lineBreaks(), textshaping.h) come
+# from libunibreak (3rdparty/libunibreak/README.md) and the text of documents (textshaping.h) is shaped with HarfBuzz and
+# SheenBidi on every platform. Linux has all of them in newui_textlibs above; elsewhere what is used is compiled into the newui
+# library itself (an object library: no extra library for applications to link), without newui's warnings or precompiled header.
 if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
     enable_language(C)
     add_library(newui_textparts OBJECT
         3rdparty/harfbuzz/src/harfbuzz.cc
         3rdparty/sheenbidi/Source/SheenBidi.c
         3rdparty/libunibreak/src/unibreakbase.c 3rdparty/libunibreak/src/unibreakdef.c
-        3rdparty/libunibreak/src/emojidef.c 3rdparty/libunibreak/src/graphemebreak.c)
+        3rdparty/libunibreak/src/linebreak.c 3rdparty/libunibreak/src/linebreakdata.c 3rdparty/libunibreak/src/linebreakdef.c
+        3rdparty/libunibreak/src/eastasianwidthdef.c 3rdparty/libunibreak/src/emojidef.c
+        3rdparty/libunibreak/src/graphemebreak.c)
     target_compile_features(newui_textparts PRIVATE cxx_std_17)
     target_compile_options(newui_textparts PRIVATE "$<IF:$<C_COMPILER_ID:MSVC>,/W0;/bigobj,-w>")
     target_compile_definitions(newui_textparts PRIVATE SB_CONFIG_UNITY)

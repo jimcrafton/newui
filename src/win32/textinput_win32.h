@@ -1,5 +1,5 @@
 #pragma once
-// Input methods on Windows (IMM32; the TSF ones answer through it too): text being composed goes into the focused text control
+// Input methods on Windows (IMM32; the TSF ones answer through it too): text being composed goes into the focused text
 // through TextComposition, as on macOS and Linux, and the input method's own windows (the candidate list) go to the caret.
 #include "../textcomposition.h"
 
@@ -7,6 +7,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <utility>
 #include <vector>
@@ -14,7 +15,6 @@
 namespace newui {
 
     class RootView;
-    class TextController;
 
     namespace detail {
 
@@ -36,7 +36,7 @@ namespace newui {
 
             // True when the message is dealt with. Typing what was chosen may close the window: the root view may be gone afterwards.
             bool handleMessage(UINT message, WPARAM wParam, LPARAM lParam, LRESULT& outLRESULT);
-            // After every message: ends a composition whose control lost the focus, and turns the input method on for a control that takes
+            // After every message: ends a composition whose text lost the focus, and turns the input method on for a control that takes
             // text and off for anything else (a password, a read-only text, a canvas with letter shortcuts).
             void update();
             void apply(const ImeChange& change);
@@ -44,7 +44,7 @@ namespace newui {
             const TextComposition& composition() const { return composition_; }
 
         private:
-            TextController* editableText() const;   // null when the focus is on nothing an input method may type into
+            std::shared_ptr<TextInputClient> editableText() const;   // null when the focus is on nothing an input method may type into
             void finishComposition();               // keeps the text as it stands and tells the input method to start over
             void placeWindows();
             std::size_t compositionStart() const;   // or the caret, when nothing is composed

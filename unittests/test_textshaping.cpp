@@ -89,6 +89,25 @@ TEST(TextShaping, GlyphsFollowEachOther) {
     EXPECT_EQ(line.fonts[0].face().unique_id(), font.face().unique_id());
 }
 
+TEST(TextShaping, LinesWrapWhereUnicodeAllows) {
+    const auto startsOf = [](const std::string& text) {
+        std::vector<std::size_t> at;
+        const std::vector<bool> starts = lineBreaks(textCharacters(text));
+        for (std::size_t i = 0; i < starts.size(); ++i) {
+            if (starts[i]) {
+                at.push_back(i);
+            }
+        }
+        return at;
+    };
+    using At = std::vector<std::size_t>;
+    EXPECT_TRUE(lineBreaks({}).empty());
+    EXPECT_EQ(startsOf("one two  three"), (At{4, 9})) << "after the spaces";
+    EXPECT_EQ(startsOf("well-made"), (At{5}));
+    EXPECT_EQ(startsOf("a\xC2\xA0" "b"), At{}) << "not at a no-break space";
+    EXPECT_EQ(startsOf(kChinese), (At{1})) << "between ideographs";
+}
+
 TEST(TextShaping, OnlyCharactersCount) {
     const BLFont& font = *FontManager::uiFont().blFont();
     EXPECT_TRUE(shapeLine(font, "").glyphs.empty());

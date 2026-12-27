@@ -26,22 +26,27 @@ namespace newui {
                 return utf8ToUtf16(text.substr(0, std::size_t(std::clamp<long>(bytes, 0, long(text.size()))))).size();
             }
 
+            char16_t unitAt(const TextInputClient& text, std::size_t at) {
+                const std::u16string unit = text.inputText(text::TextRange(at, 1));
+                return unit.empty() ? u'\0' : unit[0];
+            }
+
             // How far bytes bytes of UTF-8 reach from at, back or forward: whole characters, the UTF-16 offset there.
-            std::size_t moveByBytes(const text::TextStorage& storage, std::size_t at, std::uint32_t bytes, bool forward) {
-                const std::size_t length = storage.length();
+            std::size_t moveByBytes(const TextInputClient& text, std::size_t at, std::uint32_t bytes, bool forward) {
+                const std::size_t length = text.inputLength();
                 for (std::uint32_t moved = 0; moved < bytes && (forward ? at < length : at > 0);) {
-                    const char16_t c = storage.at(forward ? at : at - 1);
-                    const bool pair = forward ? isHighSurrogate(c) && at + 1 < length && isLowSurrogate(storage.at(at + 1))
-                                              : isLowSurrogate(c) && at > 1 && isHighSurrogate(storage.at(at - 2));
+                    const char16_t c = unitAt(text, forward ? at : at - 1);
+                    const bool pair = forward ? isHighSurrogate(c) && at + 1 < length && isLowSurrogate(unitAt(text, at + 1))
+                                              : isLowSurrogate(c) && at > 1 && isHighSurrogate(unitAt(text, at - 2));
                     moved += pair ? 4 : c < 0x80 ? 1 : c < 0x800 ? 2 : 3;
                     at = forward ? at + (pair ? 2 : 1) : at - (pair ? 2 : 1);
                 }
                 return at;
             }
 
-            std::size_t caretOf(TextController& text) {
-                const std::size_t length = text.model().length();
-                return text.caret().position().isValid() ? std::min(text.caret().position().offset(), length) : length;
+            std::size_t caretOf(const TextInputClient& text) {
+                const text::TextRange selected = text.inputSelection();
+                return text.caretAtSelectionStart() ? selected.start() : selected.end();
             }
 
         }
@@ -55,15 +60,14 @@ namespace newui {
                     composition.remove(root);
                 }
                 if (change.deleteBefore > 0 || change.deleteAfter > 0) {
-                    if (TextController* text = focusedTextController(root)) {
-                        const text::TextStorage& storage = text->model().storage();
+                    if (const std::shared_ptr<TextInputClient> text = focusedText(root)) {
                         const std::size_t caret = caretOf(*text);
-                        const std::size_t from = moveByBytes(storage, caret, change.deleteBefore, false);
-                        const std::size_t to = moveByBytes(storage, caret, change.deleteAfter, true);
+                        const std::size_t from = moveByBytes(*text, caret, change.deleteBefore, false);
+                        const std::size_t to = moveByBytes(*text, caret, change.deleteAfter, true);
                         if (to > from) {
-                            text->selection().clear();
-                            text->model().remove(text::TextRange(from, to - from));
-                            text->caret().setPosition(text::TextPosition(from));
+                            text->selectInput(text::TextRange(from, 0));
+                            text->replaceInput(text::TextRange(from, to - from), std::u16string());
+                            text->selectInput(text::TextRange(from, 0));
                         }
                     }
                 }
@@ -91,15 +95,15 @@ namespace newui {
 
         TextInputState textInputState(RootView& root, const TextComposition& composition) {
             TextInputState state;
-            TextController* text = focusedTextController(root);
-            if (text == nullptr || text->inputTraits().isReadOnly()) {
+            const std::shared_ptr<TextInputClient> text = focusedText(root);
+            if (text == nullptr || text->isInputReadOnly()) {
                 return state;
             }
-            state.control = text;
-            if (text->isMultiline()) {
+            state.control = root.focusedSubView();
+            if (text->isInputMultiline()) {
                 state.hint |= ZWP_TEXT_INPUT_V3_CONTENT_HINT_MULTILINE;
             }
-            if (text->inputTraits().isSecureTextEntry()) {
+            if (text->isInputSecure()) {
                 state.hint |= ZWP_TEXT_INPUT_V3_CONTENT_HINT_HIDDEN_TEXT | ZWP_TEXT_INPUT_V3_CONTENT_HINT_SENSITIVE_DATA;
                 state.purpose = ZWP_TEXT_INPUT_V3_CONTENT_PURPOSE_PASSWORD;
                 return state;
@@ -107,20 +111,19 @@ namespace newui {
 
             // The caret (or what is being composed there), and as much on each side as surely fits: 3 bytes a unit.
             constexpr std::size_t kSide = 650;
-            const text::TextStorage& storage = text->model().storage();
-            const std::size_t length = storage.length();
+            const std::size_t length = text->inputLength();
             const bool composing = composition.active() && composition.view() == root.focusedSubView();
             const std::size_t caret = composing ? std::min(composition.start(), length) : caretOf(*text);
             const std::size_t after = composing ? std::min(composition.start() + composition.length(), length) : caret;
             std::size_t from = caret > kSide ? caret - kSide : 0, to = std::min(after + kSide, length);
-            if (from > 0 && isLowSurrogate(storage.at(from))) { ++from; }
-            if (to < length && to > after && isLowSurrogate(storage.at(to))) { --to; }
+            if (from > 0 && isLowSurrogate(unitAt(*text, from))) { ++from; }
+            if (to < length && to > after && isLowSurrogate(unitAt(*text, to))) { --to; }
             std::size_t anchor = caret;
-            if (!composing && !text->selection().isEmpty()) {
-                const text::TextRange selected = text->selection().ranges()[0];
+            const text::TextRange selected = text->inputSelection();
+            if (!composing && selected.length() > 0) {
                 anchor = std::clamp(caret == selected.start() ? selected.end() : selected.start(), from, to);
             }
-            const auto textOf = [&](std::size_t a, std::size_t b) { return storage.substring(text::TextRange(a, b - a)); };
+            const auto textOf = [&](std::size_t a, std::size_t b) { return text->inputText(text::TextRange(a, b - a)); };
             state.surrounding = utf16ToUtf8(textOf(from, caret) + textOf(after, to));
             std::replace(state.surrounding.begin(), state.surrounding.end(), '\0', ' ');   // it is sent as a C string
             state.cursor = int(utf8Length(textOf(from, caret)));
@@ -258,8 +261,8 @@ namespace newui {
                 return;   // requests are ignored until the next enter
             }
             RootView* view = root();
-            if (composition_.active() && (view == nullptr || view->focusedSubView() != composition_.view())) {
-                finishComposition();   // the focus moved to another control
+            if (composition_.active() && (view == nullptr || composition_.lost(*view))) {
+                finishComposition();   // the focus moved to another text
             }
             TextInputState state;
             if (view != nullptr && window_->surface() != nullptr && window_->toplevel()->isEnabled()) {
@@ -267,7 +270,7 @@ namespace newui {
             }
             if (state.control != nullptr) {
                 const Rect caret = caretScreenRect(*view, composition_.active() ? composition_.start()
-                                                                                : caretOf(*focusedTextController(*view)));
+                                                                                : caretOf(*focusedText(*view)));
                 const Point topLeft = window_->surfacePoint(Point(caret.left(), caret.top()));
                 const Point bottomRight = window_->surfacePoint(Point(caret.left() + caret.width(), caret.top() + caret.height()));
                 state.x = int(std::floor(topLeft.x));

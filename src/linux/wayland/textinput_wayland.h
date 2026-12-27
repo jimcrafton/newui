@@ -36,7 +36,7 @@ namespace newui {
 
         // What the input method is told about the focused text control.
         struct TextInputState {
-            const TextController* control = nullptr;   // null: nothing to type into (none focused, or read-only)
+            const void* control = nullptr;             // whose text it is; null: nothing to type into (none focused, or read-only)
             // The text around the caret without what is being composed, UTF-8, at most 4000 bytes; a password's isn't told.
             bool hasSurrounding = false;
             std::string surrounding;

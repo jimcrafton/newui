@@ -43,4 +43,8 @@ namespace newui {
     // The code points of UTF-8 text, as shapeLine() counts them.
     std::vector<std::uint32_t> textCharacters(const std::string& text);
 
+    // Where a line of these characters may be wrapped, as Unicode has it (UAX #14): result[i] is whether a new row may start at
+    // character i. result[0] is false; there is one entry per character.
+    std::vector<bool> lineBreaks(const std::vector<std::uint32_t>& characters);
+
 }

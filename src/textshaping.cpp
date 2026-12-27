@@ -5,6 +5,7 @@
 
 #include <SheenBidi/SheenBidi.h>
 #include <hb.h>
+#include <linebreak.h>
 
 #include <algorithm>
 
@@ -54,7 +55,20 @@ namespace newui {
         return std::vector<std::uint32_t>(decoded.content(), decoded.content() + decoded.size());
     }
 
-    ShapedLine shapeLine(const BLFont& font, const std::string& text, const ShapingOptions& options) {
+    std::vector<bool> lineBreaks(const std::vector<std::uint32_t>& characters) {
+        std::vector<bool> starts(characters.size(), false);
+        if (characters.empty()) {
+            return starts;
+        }
+        std::vector<char> found(characters.size());
+        set_linebreaks_utf32(reinterpret_cast<const utf32_t*>(characters.data()), characters.size(), "", found.data());
+        for (std::size_t i = 0; i + 1 < characters.size(); ++i) {
+            starts[i + 1] = found[i] == LINEBREAK_ALLOWBREAK || found[i] == LINEBREAK_MUSTBREAK;
+        }
+        return starts;
+    }
+
+    ShapedLine shapeLine(const BLFont& font,const std::string& text, const ShapingOptions& options) {
         ShapedLine line;
         const std::vector<std::uint32_t> characters = textCharacters(text);
         line.characters = characters.size();

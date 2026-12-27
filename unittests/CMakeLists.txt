@@ -18,6 +18,7 @@ if(NOT WIN32)
         test_font.cpp
         test_fontfallback.cpp
         test_textshaping.cpp
+        test_textinputclient.cpp
         test_layout.cpp
         test_segmentedcontrol.cpp
         test_splitter.cpp
@@ -111,6 +112,7 @@ add_executable(newui_tests
     test_font.cpp
     test_fontfallback.cpp
     test_textshaping.cpp
+    test_textinputclient.cpp
     test_controlsize.cpp
     test_property.cpp
     test_animation.cpp

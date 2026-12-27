@@ -425,7 +425,7 @@ namespace newui {
     if (command || _owner == nullptr) {
         return;
     }
-    if (newui::detail::focusedTextController(*_owner) != nullptr) {
+    if (newui::detail::focusedText(*_owner) != nullptr) {
         _keyIsCommand = NO;
         [self interpretKeyEvents:@[ event ]];
         if (!_keyIsCommand) {
@@ -466,10 +466,10 @@ static std::u16string utf16(NSString* string) {
     if (range.location == NSNotFound || _owner == nullptr) {
         return;
     }
-    if (newui::TextController* text = newui::detail::focusedTextController(*_owner)) {
-        const std::size_t length = text->model().length();
+    if (const std::shared_ptr<newui::TextInputClient> text = newui::detail::focusedText(*_owner)) {
+        const std::size_t length = text->inputLength();
         if (range.location < length && range.length > 0) {
-            text->selection().setRange(newui::text::TextRange(range.location, std::min<std::size_t>(range.length, length - range.location)));
+            text->selectInput(newui::text::TextRange(range.location, std::min<std::size_t>(range.length, length - range.location)));
         }
     }
 }
@@ -524,33 +524,27 @@ static std::u16string utf16(NSString* string) {
 }
 
 - (NSRange)selectedRange {
-    newui::TextController* text = _owner != nullptr ? newui::detail::focusedTextController(*_owner) : nullptr;
+    const std::shared_ptr<newui::TextInputClient> text = _owner != nullptr ? newui::detail::focusedText(*_owner) : nullptr;
     if (text == nullptr) {
         return NSMakeRange(NSNotFound, 0);
     }
-    if (!text->selection().isEmpty()) {
-        const newui::text::TextRange range = text->selection().ranges()[0];
-        return NSMakeRange(range.start(), range.length());
-    }
-    return NSMakeRange(text->caret().position().isValid() ? text->caret().position().offset() : text->model().length(), 0);
+    const newui::text::TextRange range = text->inputSelection();
+    return NSMakeRange(range.start(), range.length());
 }
 
 - (NSAttributedString*)attributedSubstringForProposedRange:(NSRange)range actualRange:(NSRangePointer)actualRange {
-    newui::TextController* text = _owner != nullptr ? newui::detail::focusedTextController(*_owner) : nullptr;
+    const std::shared_ptr<newui::TextInputClient> text = _owner != nullptr ? newui::detail::focusedText(*_owner) : nullptr;
     // A password is nobody's to read back.
-    if (text == nullptr || text->inputTraits().isSecureTextEntry()) {
+    if (text == nullptr || text->isInputSecure() || range.location >= text->inputLength()) {
         return nil;
     }
-    const std::u16string& all = text->model().text();
-    if (range.location >= all.size()) {
-        return nil;
-    }
-    const NSUInteger length = std::min<NSUInteger>(range.length, all.size() - range.location);
+    const NSUInteger length = std::min<NSUInteger>(range.length, text->inputLength() - range.location);
+    const std::u16string part = text->inputText(newui::text::TextRange(range.location, length));
     if (actualRange != nullptr) {
         *actualRange = NSMakeRange(range.location, length);
     }
     return [[NSAttributedString alloc] initWithString:
-        [NSString stringWithCharacters:reinterpret_cast<const unichar*>(all.data()) + range.location length:length]];
+        [NSString stringWithCharacters:reinterpret_cast<const unichar*>(part.data()) length:part.size()]];
 }
 
 - (NSArray<NSAttributedStringKey>*)validAttributesForMarkedText { return @[]; }

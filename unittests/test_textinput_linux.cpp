@@ -157,7 +157,8 @@ TEST(WaylandTextInput, TheStateHasTheTextWithoutWhatIsComposed) {
     Fixture f;
     f.setText(u"é日b", 2);
     TextInputState state = f.state();
-    EXPECT_EQ(state.control, &f.control());
+    EXPECT_NE(state.control, nullptr);
+    EXPECT_EQ(state.control, f.root().focusedSubView());
     EXPECT_EQ(state.surrounding, "é日b");
     EXPECT_EQ(state.cursor, 5);
     EXPECT_EQ(state.anchor, 5);
@@ -197,7 +198,8 @@ TEST(WaylandTextInput, PasswordsAreNotToldAndReadOnlyTextTakesNothing) {
     f.setText(u"secret", 6);
     f.control().inputTraits().setSecureTextEntry(true);
     const TextInputState state = f.state();
-    EXPECT_EQ(state.control, &f.control());
+    EXPECT_NE(state.control, nullptr);
+    EXPECT_EQ(state.control, f.root().focusedSubView());
     EXPECT_FALSE(state.hasSurrounding);
     EXPECT_TRUE(state.surrounding.empty());
     EXPECT_EQ(state.purpose, 8u);   // password

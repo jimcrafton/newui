@@ -6,6 +6,8 @@
 
 namespace newui {
 
+class TextInputClient;
+
 // Heap-only, like View - see View's class comment. Construct with
 // new SubView(...), not on the stack.
 // @reflect category=containers
@@ -56,6 +58,17 @@ public:
 		return true;
 	}
 
+	// The text being edited in this view, for the system's input methods (textinputclient.h); null when there is none. Not owned:
+	// whoever sets it takes it away again before it goes. TextField and TextControl need none.
+	//@reflect ignore=true
+	TextInputClient* textInputClient() const {
+		return textInputClient_;
+	}
+	//@reflect ignore=true
+	void setTextInputClient(TextInputClient* client) {
+		textInputClient_ = client;
+	}
+
 	virtual bool initialize() override;
 	virtual void destroy() override;
 
@@ -63,6 +76,7 @@ public:
 	virtual void removeChild(SubView* child) override;
 private:
     RootView* parentView_ = nullptr;
+    TextInputClient* textInputClient_ = nullptr;
 
 	
 
