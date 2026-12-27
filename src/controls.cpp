@@ -2355,7 +2355,9 @@ namespace newui {
             if (!enabled) {
                 ctx.set_global_alpha(0.4);
             }
-            x += Item::paintItemIcon(ctx, x, centerY, icon_, iconSize_, kIconGap);
+            // An icon drawn in currentColor takes the text's color, so it reads in dark mode too.
+            x += Item::paintItemIcon(ctx, x, centerY, icon_, iconSize_, kIconGap,
+                colorOr(textColor_, UIColorRole::ControlText).toBLRgba32());
             ctx.restore();
         }
 

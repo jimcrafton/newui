@@ -184,6 +184,29 @@ TEST(Bundle, LoadCachedImageWithADifferentSizeIsNotServedFromTheSmallerCacheEntr
     ::RemoveDirectoryA(bundle.resourcesDir().c_str());
 }
 
+TEST(Bundle, LoadCachedImageDrawsCurrentColorInTheColorAsked) {
+    newui::Bundle& bundle = newui::Bundle::instance();
+    ::CreateDirectoryA(bundle.resourcesDir().c_str(), nullptr);
+    const std::string filePath = bundle.resourcesDir() + "\\currentColorTest.svg";
+    {
+        std::ofstream file(filePath, std::ios::binary);
+        file << "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\">"
+                "<rect width=\"10\" height=\"10\" fill=\"currentColor\"/></svg>";
+    }
+    const auto middle = [&bundle](BLRgba32 color) {
+        BLImage image;
+        EXPECT_TRUE(bundle.loadCachedImage("currentColorTest.svg", image, 12, 12, color));
+        BLImageData data{};
+        EXPECT_EQ(image.get_data(&data), BL_SUCCESS);
+        return static_cast<const std::uint32_t*>(data.pixel_data)[6 * (data.stride / 4) + 6];
+    };
+    EXPECT_EQ(middle(BLRgba32(0xF0, 0xE0, 0xD0)), 0xFFF0E0D0u);
+    EXPECT_EQ(middle(BLRgba32(0x10, 0x20, 0x30)), 0xFF102030u) << "cached per color";
+
+    ::DeleteFileA(filePath.c_str());
+    ::RemoveDirectoryA(bundle.resourcesDir().c_str());
+}
+
 TEST(Bundle, LoadCachedImageFailsForMissingFileWithoutCachingTheFailure) {
     BLImage image;
     EXPECT_FALSE(newui::Bundle::instance().loadCachedImage("NoSuchCachedImage.svg", image));

@@ -91,6 +91,22 @@ namespace newui {
         return double(iconSize) + double(gap);
     }
 
+    double Item::paintItemIcon(BLContext& ctx, double left, double centerY,
+        const std::optional<std::string>& resourceName, float iconSize, float gap, BLRgba32 color) {
+        if (!resourceName.has_value() || resourceName->empty() || iconSize <= 0.0f) {
+            return 0.0;
+        }
+
+        BLImage image;
+        const int pixelSize = int(iconSize + 0.5f);
+        if (!Bundle::instance().loadCachedImage(*resourceName, image, pixelSize, pixelSize, color)) {
+            return 0.0;
+        }
+
+        ctx.blit_image(BLPoint(left, centerY - double(iconSize) * 0.5), image);
+        return double(iconSize) + double(gap);
+    }
+
     Item::Item() : style_(std::make_unique<ViewStyle>()) {
     }
 

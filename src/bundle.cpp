@@ -20,6 +20,7 @@
 #include <algorithm>
 #include <any>
 #include <cctype>
+#include <cstdio>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -117,6 +118,35 @@ namespace newui {
         }
 
         imageCache_.emplace(std::move(key), image);
+        outImage = std::move(image);
+        return true;
+    }
+
+    bool Bundle::loadCachedImage(const std::string& relativePath, BLImage& outImage, int width, int height, BLRgba32 currentColor) const {
+        static const std::string kWord = "currentColor";
+        char color[8];
+        std::snprintf(color, sizeof(color), "#%02x%02x%02x", currentColor.r(), currentColor.g(), currentColor.b());
+        const std::string key = relativePath + "@" + std::to_string(width) + "x" + std::to_string(height) + color;
+        const auto found = imageCache_.find(key);
+        if (found != imageCache_.end()) {
+            outImage = found->second;
+            return true;
+        }
+
+        const std::string extension = relativePath.size() >= 4 ? relativePath.substr(relativePath.size() - 4) : std::string();
+        std::string text = extension == ".svg" || extension == ".SVG" ? loadTextFile(relativePath) : std::string();
+        std::size_t at = text.find(kWord);
+        if (at == std::string::npos) {
+            return loadCachedImage(relativePath, outImage, width, height);   // its own colors
+        }
+        for (; at != std::string::npos; at = text.find(kWord, at)) {
+            text.replace(at, kWord.size(), color);
+        }
+        BLImage image;
+        if (!renderSvgText(text, width, height, image)) {
+            return false;
+        }
+        imageCache_.emplace(key, image);
         outImage = std::move(image);
         return true;
     }

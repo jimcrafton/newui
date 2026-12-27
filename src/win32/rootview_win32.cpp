@@ -405,7 +405,7 @@ namespace newui {
 				// unconditionally overwrote it right back onto the
 				// popup's own now-hidden HWND).
 				if (::IsWindowVisible(newui::win32::toHWND(viewHandle_))) {
-					if (takesFocus(newui::win32::toHWND(viewHandle_))) {
+					if (pressTakesFocus_ && takesFocus(newui::win32::toHWND(viewHandle_))) {
 						::SetFocus(newui::win32::toHWND(viewHandle_));
 					}
 					// Keeps delivering WM_MOUSEMOVE/WM_*BUTTONUP to this

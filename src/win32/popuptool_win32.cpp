@@ -22,6 +22,7 @@ namespace newui {
     }
 
     void PopupTool::preCreateHints(size_t& wndClassFlags, size_t& windowStyleFlags, size_t& windowExStyleFlags) {
+        focusedBefore_ = newui::win32::toNativeHandle(::GetFocus());
         // A layered popup redraws itself explicitly via present()/
         // UpdateLayeredWindow rather than WM_PAINT - CS_HREDRAW/
         // CS_VREDRAW (which just force a full WM_ERASEBKGND+WM_PAINT on
@@ -177,7 +178,10 @@ namespace newui {
         if (!dismissedByFocusLoss_ && ownerHwnd_ != nullptr && ::IsWindow(newui::win32::toHWND(ownerHwnd_))) {
             HWND focused = ::GetFocus();
             if (focused == nullptr || focused == newui::win32::toHWND(windowHandle())) {
-                ::SetFocus(newui::win32::toHWND(ownerHwnd_));
+                // To the window inside the owner that had it (an editor in a child window of its own), if it is still there.
+                const HWND owner = newui::win32::toHWND(ownerHwnd_);
+                const HWND before = newui::win32::toHWND(focusedBefore_);
+                ::SetFocus(before != nullptr && ::IsChild(owner, before) && ::IsWindowVisible(before) ? before : owner);
             }
         }
 

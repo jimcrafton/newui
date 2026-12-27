@@ -141,6 +141,10 @@ namespace newui {
         static double paintItemIcon(BLContext& ctx, double left, double centerY,
             const std::optional<std::string>& resourceName, float iconSize, float gap);
 
+        // The same with an SVG's currentColor drawn in `color` (black in the overload above).
+        static double paintItemIcon(BLContext& ctx, double left, double centerY,
+            const std::optional<std::string>& resourceName, float iconSize, float gap, BLRgba32 color);
+
     private:
         std::unique_ptr<ViewStyle> style_;
         bool highlighted_ = false;

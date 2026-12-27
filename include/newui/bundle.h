@@ -121,6 +121,9 @@ namespace newui {
         // lookup's default-constructed BLImage.
         bool loadCachedImage(const std::string& relativePath, BLImage& outImage, int width = kDefaultSvgRasterSize, int height = kDefaultSvgRasterSize) const;
 
+        // loadCachedImage() with what an SVG draws in currentColor drawn in `color` (black otherwise); cached per color.
+        bool loadCachedImage(const std::string& relativePath, BLImage& outImage, int width, int height, BLRgba32 currentColor) const;
+
         // Reads relativePath (resolved via resourcePath()) as text.
         // Returns "" if the path doesn't resolve or can't be read - not
         // distinguishable from a genuinely empty file; callers that need

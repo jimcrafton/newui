@@ -710,6 +710,7 @@ namespace newui {
         // capturedSubView()/focusedSubView() above for what each means.
         SubView* hoveredSubView_ = nullptr;
         SubView* capturedSubView_ = nullptr;
+        bool pressTakesFocus_ = true;   // the last mouseDown()'s, see View::clickTakesFocus()
         SubView* focusedSubView_ = nullptr;
 
         // Tracks a single potential outgoing drag from mouseDown() to

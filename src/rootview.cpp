@@ -946,7 +946,13 @@ namespace newui {
 		// see View::acceptsFocus(), view.h) walks up to the nearest
 		// focusable ancestor instead of focusing itself, same as clicking
 		// a Button's own drawn label still focuses the Button.
-		setFocusedSubView(UIInputManager::instance().resolveClickFocusTarget(target));
+		pressTakesFocus_ = true;
+		for (const View* v = target; v != nullptr; v = v->parent()) {
+			pressTakesFocus_ = pressTakesFocus_ && v->clickTakesFocus();
+		}
+		if (pressTakesFocus_) {
+			setFocusedSubView(UIInputManager::instance().resolveClickFocusTarget(target));
+		}
 
 		if (target != nullptr) {
 			if (!target->isDesignTime()) {

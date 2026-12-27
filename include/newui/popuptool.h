@@ -204,6 +204,7 @@ namespace newui {
         // after an in-app dismissal (row click, Escape, dismiss() from code) - destroying the
         // focused popup HWND otherwise leaves no window holding OS keyboard focus.
         NativeWindowHandle ownerHwnd_ = nullptr;
+        NativeWindowHandle focusedBefore_ = nullptr;   // had the keyboard when this opened
 
         // Set by onRootLostFocus() - the user moved focus elsewhere on purpose (outside click,
         // another window), so dismissNow() must not steal it back.

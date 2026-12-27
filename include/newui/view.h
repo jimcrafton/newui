@@ -668,6 +668,16 @@ namespace newui {
             acceptsFocus_ = value;
         }
 
+        // False: a press on this view, or on anything in it, leaves the keyboard focus where it is, the native one too - a
+        // toolbar, whose buttons act on what the user is typing in. True by default.
+        bool clickTakesFocus() const {
+            return clickTakesFocus_;
+        }
+
+        void setClickTakesFocus(bool value) {
+            clickTakesFocus_ = value;
+        }
+
         // Traps Tab/Shift+Tab cycling to this View's own subtree - the
         // "Scoped Geometric Hierarchy" "UIInputManager possible
         // implementation notes.docx" describes for complex/creative apps
@@ -916,6 +926,7 @@ namespace newui {
 
         // Backs acceptsFocus()/setAcceptsFocus() above.
         bool acceptsFocus_ = false;
+        bool clickTakesFocus_ = true;
 
         // Backs isFocusScope()/setFocusScope() and wantsTabKey()/
         // setWantsTabKey() above.
