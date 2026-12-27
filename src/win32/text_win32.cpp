@@ -18,6 +18,7 @@
 #include <cmath>
 #include <cstring>
 #include <map>
+#include <unordered_map>
 
 #pragma comment(lib, "d2d1.lib")
 #pragma comment(lib, "dwrite.lib")
@@ -579,7 +580,8 @@ namespace newui::text {
     // a "\r\n" pair is one break) - or, where a collapsed TextFold hides text, the lines it joins:
     // the text before the fold, its placeholder, then the text after it. Segments map the
     // layout's characters back to the text. An edit re-lays out only the lines it touched, and
-    // drawing touches only the visible ones.
+    // drawing touches only the visible ones. A layout takes about 2 KB: a line keeps its measurements, and its layout is
+    // made again when it is drawn or hit-tested (layoutOf()).
     struct TextLayoutEngine::Impl {
         // A fold's stand-in, or an inlay (inlay: foldStart == foldEnd, its offset).
         struct Placeholder {
@@ -607,35 +609,9 @@ namespace newui::text {
             std::vector<LayoutSegment> segments;
             std::vector<Placeholder> placeholders;
             std::vector<TextFontRun> fontRuns;   // in layout positions
-            IDWriteTextLayoutPtr layout;
-            mutable std::vector<std::size_t> clusterStarts;   // layout positions, worked out when first asked for
-            std::size_t layoutId = 0;      // layout's (Impl::nextLayoutId)
+            std::size_t layoutId = 0;      // another one each time it is laid out (Impl::nextLayoutId)
 
             std::size_t end() const { return start + length; }
-
-            const std::vector<std::size_t>& clusters() const {
-                if (!clusterStarts.empty() || text.empty() || layout == nullptr) {
-                    return clusterStarts;
-                }
-                UINT32 count = 0;
-                layout->GetClusterMetrics(nullptr, 0, &count);
-                std::vector<DWRITE_CLUSTER_METRICS> metrics(count);
-                if (count == 0 || FAILED(layout->GetClusterMetrics(metrics.data(), count, &count))) {
-                    return clusterStarts;
-                }
-                std::size_t at = 0;
-                for (UINT32 i = 0; i < count; ++i) {
-                    const std::size_t clusterEnd = at + metrics[i].length;
-                    clusterStarts.push_back(at);
-                    for (++at; at < clusterEnd && at < text.size(); ++at) {
-                        if (isPlainLetter(text[at - 1]) && isPlainLetter(text[at])) {
-                            clusterStarts.push_back(at);
-                        }
-                    }
-                    at = clusterEnd;
-                }
-                return clusterStarts;
-            }
 
             // A text offset's layout position; hidden text maps to the start of its placeholder.
             std::size_t toLayout(std::size_t offset) const {
@@ -677,15 +653,219 @@ namespace newui::text {
         std::size_t nextLayoutId = 1;
         float digitWidth = 0.0f;   // lastFormat's - tab stops are counted in it
 
-        static void appendRangeRects(const Line& line, std::size_t layoutStart, std::size_t length, std::vector<Rect>& out) {
+        // What every line is laid out with.
+        struct Shape {
+            IDWriteTextFormatPtr format;
+            float maxWidth = 0.0f;
+            float maxHeight = 0.0f;
+            bool wordWrap = true;
+            float tabStop = 0.0f;
+        };
+        Shape shape;
+
+        // What a line measures without a layout. In a font whose characters are all as wide as each other, printable ASCII
+        // and tabs in one row are as wide as their columns: DirectWrite takes 2 to 3 us for a line, a large file has
+        // millions. advance 0: not such a font.
+        struct FixedPitch {
+            float advance = 0.0f;
+            float height = 0.0f;
+            float baseline = 0.0f;
+            bool styles = false;   // bold and italic measure the same
+        };
+        FixedPitch fixedPitch;   // lastFormat's
+
+        static FixedPitch findFixedPitch(IDWriteTextFormat* format) {
+            std::wstring all;
+            for (wchar_t ch = L' '; ch <= L'~'; ++ch) {
+                all += ch;
+            }
+            const DWRITE_TEXT_RANGE whole{ 0, static_cast<UINT32>(all.size()) };
+            FixedPitch found;
+            for (int style = 0; style < 4; ++style) {   // 1: bold, 2: italic, 3: both
+                IDWriteTextLayoutPtr layout;
+                if (FAILED(DirectWriteResources::dwriteFactory().CreateTextLayout(all.c_str(), whole.length, format, 100000.0f, 1000.0f, &layout))) {
+                    return found;
+                }
+                layout->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+                if ((style & 1) != 0) {
+                    layout->SetFontWeight(DWRITE_FONT_WEIGHT_BOLD, whole);
+                }
+                if ((style & 2) != 0) {
+                    layout->SetFontStyle(DWRITE_FONT_STYLE_ITALIC, whole);
+                }
+                DWRITE_TEXT_METRICS metrics{};
+                DWRITE_LINE_METRICS row{};
+                UINT32 count = 0;
+                if (FAILED(layout->GetMetrics(&metrics)) || FAILED(layout->GetLineMetrics(&row, 1, &count)) || count != 1
+                        || metrics.height <= 0.0f || row.baseline <= 0.0f) {
+                    return found;
+                }
+                layout->GetClusterMetrics(nullptr, 0, &count);   // fails: it only tells how many
+                std::vector<DWRITE_CLUSTER_METRICS> clusters(count);
+                if (FAILED(layout->GetClusterMetrics(clusters.data(), count, &count))) {
+                    return found;
+                }
+                const float advance = metrics.widthIncludingTrailingWhitespace / static_cast<float>(all.size());
+                for (const DWRITE_CLUSTER_METRICS& cluster : clusters) {
+                    if (std::fabs(cluster.width - advance * static_cast<float>(cluster.length)) > 0.001f) {
+                        return found;
+                    }
+                }
+                if (style == 0) {
+                    found = { advance, metrics.height, row.baseline, false };
+                } else if (std::fabs(advance - found.advance) > 0.001f || metrics.height != found.height || row.baseline != found.baseline) {
+                    return found;
+                }
+            }
+            found.styles = true;
+            return found;
+        }
+
+        // False: the line needs a layout.
+        bool measureFixedPitch(Line& line, std::size_t tabWidth) const {
+            if (fixedPitch.advance <= 0.0f || line.text.empty()) {
+                return false;
+            }
+            for (const TextFontRun& run : line.fontRuns) {
+                if (!run.fontName.empty() || run.fontSize > 0.0f || ((run.bold || run.italic) && !fixedPitch.styles)) {
+                    return false;
+                }
+            }
+            std::size_t column = 0;
+            for (const char16_t ch : line.text) {
+                if (ch >= u' ' && ch <= u'~') {
+                    ++column;
+                } else if (ch == u'\t' && tabWidth > 0) {
+                    column += tabWidth - column % tabWidth;
+                } else {
+                    return false;
+                }
+            }
+            const float width = static_cast<float>(column) * fixedPitch.advance;
+            if (shape.wordWrap && width > shape.maxWidth - 1.0f) {
+                return false;   // perhaps several rows
+            }
+            line.width = width;
+            line.height = fixedPitch.height;
+            line.baseline = fixedPitch.baseline;
+            return true;
+        }
+
+        // The layouts made lately, by layoutId.
+        struct Made {
+            IDWriteTextLayoutPtr layout;
+            std::vector<std::size_t> clusterStarts;   // layout positions, worked out when first asked for
+        };
+        static constexpr std::size_t kMaxMade = 512;   // several screens of lines
+        mutable std::unordered_map<std::size_t, Made> made;
+
+        // Null if DirectWrite fails.
+        IDWriteTextLayoutPtr makeLayout(const Line& line) const {
+            IDWriteTextLayoutPtr layout;
+            if (FAILED(DirectWriteResources::dwriteFactory().CreateTextLayout(toWide(line.text), static_cast<UINT32>(line.text.size()),
+                    shape.format.GetInterfacePtr(), shape.maxWidth, shape.maxHeight, &layout))) {
+                return nullptr;
+            }
+            layout->SetWordWrapping(shape.wordWrap ? DWRITE_WORD_WRAPPING_WRAP : DWRITE_WORD_WRAPPING_NO_WRAP);
+            if (shape.tabStop > 0.0f) {
+                layout->SetIncrementalTabStop(shape.tabStop);
+            }
+            for (const TextFontRun& run : line.fontRuns) {
+                const DWRITE_TEXT_RANGE range{ static_cast<UINT32>(run.start), static_cast<UINT32>(run.length) };
+                if (run.bold) {
+                    layout->SetFontWeight(DWRITE_FONT_WEIGHT_BOLD, range);
+                }
+                if (run.italic) {
+                    layout->SetFontStyle(DWRITE_FONT_STYLE_ITALIC, range);
+                }
+                if (run.underline) {
+                    layout->SetUnderline(TRUE, range);
+                }
+                if (run.strikethrough) {
+                    layout->SetStrikethrough(TRUE, range);
+                }
+                if (!run.fontName.empty()) {
+                    layout->SetFontFamilyName(utf8ToWide(run.fontName).c_str(), range);
+                }
+                if (run.fontSize > 0.0f) {
+                    layout->SetFontSize(run.fontSize, range);
+                }
+            }
+            return layout;
+        }
+
+        // The line's, or null. Good until the next call; its layout, for as long as a copy of the pointer is kept.
+        Made* madeFor(const Line& line) const {
+            const auto found = made.find(line.layoutId);
+            if (found != made.end()) {
+                return &found->second;
+            }
+            IDWriteTextLayoutPtr layout = makeLayout(line);
+            if (layout == nullptr) {
+                return nullptr;
+            }
+            return &keep(line.layoutId, layout);
+        }
+
+        Made& keep(std::size_t layoutId, const IDWriteTextLayoutPtr& layout) const {
+            if (made.size() >= kMaxMade) {
+                made.clear();
+            }
+            Made& added = made[layoutId];
+            added.layout = layout;
+            return added;
+        }
+
+        IDWriteTextLayoutPtr layoutOf(const Line& line) const {
+            const Made* of = madeFor(line);
+            return of != nullptr ? of->layout : nullptr;
+        }
+
+        // Where the line's clusters start; good until the next madeFor().
+        const std::vector<std::size_t>& clusters(const Line& line) const {
+            static const std::vector<std::size_t> kNone;
+            Made* of = line.text.empty() ? nullptr : madeFor(line);
+            if (of == nullptr) {
+                return kNone;
+            }
+            std::vector<std::size_t>& starts = of->clusterStarts;
+            if (!starts.empty()) {
+                return starts;
+            }
             UINT32 count = 0;
-            line.layout->HitTestTextRange(static_cast<UINT32>(layoutStart), static_cast<UINT32>(length),
+            of->layout->GetClusterMetrics(nullptr, 0, &count);
+            std::vector<DWRITE_CLUSTER_METRICS> metrics(count);
+            if (count == 0 || FAILED(of->layout->GetClusterMetrics(metrics.data(), count, &count))) {
+                return starts;
+            }
+            const std::u16string& text = line.text;
+            std::size_t at = 0;
+            for (UINT32 i = 0; i < count; ++i) {
+                const std::size_t clusterEnd = at + metrics[i].length;
+                starts.push_back(at);
+                for (++at; at < clusterEnd && at < text.size(); ++at) {
+                    if (isPlainLetter(text[at - 1]) && isPlainLetter(text[at])) {
+                        starts.push_back(at);
+                    }
+                }
+                at = clusterEnd;
+            }
+            return starts;
+        }
+
+        void appendRangeRects(const Line& line, std::size_t layoutStart, std::size_t length, std::vector<Rect>& out) const {
+            const IDWriteTextLayoutPtr layout = layoutOf(line);
+            if (layout == nullptr) {
+                return;
+            }
+            UINT32 count = 0;
+            layout->HitTestTextRange(static_cast<UINT32>(layoutStart), static_cast<UINT32>(length),
                 0.0f, line.top, nullptr, 0, &count);
             if (count == 0) {
                 return;
             }
             std::vector<DWRITE_HIT_TEST_METRICS> metrics(count);
-            if (SUCCEEDED(line.layout->HitTestTextRange(static_cast<UINT32>(layoutStart), static_cast<UINT32>(length),
+            if (SUCCEEDED(layout->HitTestTextRange(static_cast<UINT32>(layoutStart), static_cast<UINT32>(length),
                     0.0f, line.top, metrics.data(), count, &count))) {
                 for (UINT32 m = 0; m < count; ++m) {
                     out.emplace_back(metrics[m].left, metrics[m].top, metrics[m].width, metrics[m].height);
@@ -706,9 +886,14 @@ namespace newui::text {
             return;
         }
         std::vector<LayoutPiece> pieces;
+        std::vector<IDWriteTextLayoutPtr> drawn;   // keeps the pieces' layouts
         for (std::size_t i = layout.impl_->lines.forY(scrollOffsetY);
                 i < lines.size() && lines[i].top < scrollOffsetY + static_cast<float>(height); ++i) {
-            LayoutPiece piece{ lines[i].layout.GetInterfacePtr(), lines[i].top, lines[i].text.size(), lines[i].segments, {} };
+            drawn.push_back(layout.impl_->layoutOf(lines[i]));
+            if (drawn.back() == nullptr) {
+                continue;
+            }
+            LayoutPiece piece{ drawn.back().GetInterfacePtr(), lines[i].top, lines[i].text.size(), lines[i].segments, {} };
             for (const TextLayoutEngine::Impl::Placeholder& placeholder : lines[i].placeholders) {
                 const LayoutSegment segment{ placeholder.foldStart, placeholder.layoutStart, placeholder.length };
                 if (placeholder.inlay) {
@@ -776,44 +961,31 @@ namespace newui::text {
                     impl_->digitWidth = metrics.widthIncludingTrailingWhitespace / 4.0f;
                 }
             }
+            impl_->fixedPitch = Impl::findFixedPitch(format);
         }
-        const float tabStop = tabWidth > 0 ? static_cast<float>(tabWidth) * impl_->digitWidth : 0.0f;
+        impl_->shape = { format, maxWidth, maxHeight, wordWrap, tabWidth > 0 ? static_cast<float>(tabWidth) * impl_->digitWidth : 0.0f };
 
         impl_->lastBuilt = 0;
-        // A line's DirectWrite layout, from its text and font runs.
+        // Measures a line, from its text and font runs.
         bool failed = false;
         float emptyLineHeight = 0.0f;   // an empty layout can report 0 - use one space's line height
+        Impl::Line emptyLine;           // measured: they all are the same
         auto layOut = [&](Impl::Line& line) {
-            IDWriteTextLayoutPtr layout;
-            if (FAILED(DirectWriteResources::dwriteFactory().CreateTextLayout(
-                    toWide(line.text), static_cast<UINT32>(line.text.size()), format, maxWidth, maxHeight, &layout))) {
-                failed = true;
+            const bool noText = line.text.empty() && line.fontRuns.empty();
+            if (noText && emptyLine.layoutId != 0) {
+                line.height = emptyLine.height;
+                line.width = emptyLine.width;
+                line.baseline = emptyLine.baseline;
+            }
+            if ((noText && emptyLine.layoutId != 0) || impl_->measureFixedPitch(line, tabWidth)) {
+                line.layoutId = impl_->nextLayoutId++;
+                ++impl_->lastBuilt;
                 return;
             }
-            layout->SetWordWrapping(wordWrap ? DWRITE_WORD_WRAPPING_WRAP : DWRITE_WORD_WRAPPING_NO_WRAP);
-            if (tabStop > 0.0f) {
-                layout->SetIncrementalTabStop(tabStop);
-            }
-            for (const TextFontRun& run : line.fontRuns) {
-                const DWRITE_TEXT_RANGE range{ static_cast<UINT32>(run.start), static_cast<UINT32>(run.length) };
-                if (run.bold) {
-                    layout->SetFontWeight(DWRITE_FONT_WEIGHT_BOLD, range);
-                }
-                if (run.italic) {
-                    layout->SetFontStyle(DWRITE_FONT_STYLE_ITALIC, range);
-                }
-                if (run.underline) {
-                    layout->SetUnderline(TRUE, range);
-                }
-                if (run.strikethrough) {
-                    layout->SetStrikethrough(TRUE, range);
-                }
-                if (!run.fontName.empty()) {
-                    layout->SetFontFamilyName(utf8ToWide(run.fontName).c_str(), range);
-                }
-                if (run.fontSize > 0.0f) {
-                    layout->SetFontSize(run.fontSize, range);
-                }
+            const IDWriteTextLayoutPtr layout = impl_->makeLayout(line);
+            if (layout == nullptr) {
+                failed = true;
+                return;
             }
             DWRITE_TEXT_METRICS metrics{};
             layout->GetMetrics(&metrics);
@@ -835,9 +1007,14 @@ namespace newui::text {
             UINT32 rowCount = 0;
             layout->GetLineMetrics(&firstRow, 1, &rowCount);
             line.baseline = rowCount > 0 && firstRow.baseline > 0.0f ? firstRow.baseline : line.height * 0.8f;
-            line.layout = layout;
-            line.clusterStarts.clear();
             line.layoutId = impl_->nextLayoutId++;
+            if (!line.fontRuns.empty()) {
+                // DirectWrite drops a font no layout uses, and loading an italic one again takes longer than the line.
+                impl_->keep(line.layoutId, layout);
+            }
+            if (noText) {
+                emptyLine = line;
+            }
             ++impl_->lastBuilt;
         };
 
@@ -938,12 +1115,10 @@ namespace newui::text {
             const detail::LineList<Impl::Line>& old = lines;
             auto unchanged = [](const Impl::Line& a, const Impl::Line& b) { return a.text == b.text && a.fontRuns == b.fontRuns; };
             auto reuse = [](Impl::Line& into, const Impl::Line& from) {
-                into.layout = from.layout;
                 into.layoutId = from.layoutId;
                 into.width = from.width;
                 into.height = from.height;
                 into.baseline = from.baseline;
-                into.clusterStarts = from.clusterStarts;
             };
             if (sameShape) {
                 std::size_t prefix = 0;
@@ -959,7 +1134,7 @@ namespace newui::text {
                 }
             }
             for (Impl::Line& line : fresh) {
-                if (line.layout == nullptr) {
+                if (line.layoutId == 0) {
                     layOut(line);
                 }
             }
@@ -967,12 +1142,13 @@ namespace newui::text {
         }
         if (failed) {
             lines.clear();
+            impl_->made.clear();
             lastText_.clear();
             return false;
         }
         lines.update();
 
-        impl_->lastFormat = format;
+        impl_->lastFormat = format;   // shape keeps it
         lastText_ = snapshot;
         lastMaxWidth_ = maxWidth;
         lastMaxHeight_ = maxHeight;
@@ -997,13 +1173,13 @@ namespace newui::text {
                 const std::size_t from = range.start() > segment.textStart ? range.start() : segment.textStart;
                 const std::size_t to = range.end() < segmentEnd ? range.end() : segmentEnd;
                 if (to > from) {
-                    Impl::appendRangeRects(line, segment.layoutStart + (from - segment.textStart), to - from, result);
+                    impl_->appendRangeRects(line, segment.layoutStart + (from - segment.textStart), to - from, result);
                 }
             }
             // A range reaching into hidden text covers its placeholder.
             for (const Impl::Placeholder& placeholder : line.placeholders) {
                 if (!placeholder.inlay && range.start() < placeholder.foldEnd && range.end() > placeholder.foldStart && placeholder.length > 0) {
-                    Impl::appendRangeRects(line, placeholder.layoutStart, placeholder.length, result);
+                    impl_->appendRangeRects(line, placeholder.layoutStart, placeholder.length, result);
                 }
             }
             // The line break itself, when the range runs through it - a sliver at the line's end,
@@ -1012,7 +1188,8 @@ namespace newui::text {
                 FLOAT x = 0.0f;
                 FLOAT y = 0.0f;
                 DWRITE_HIT_TEST_METRICS metrics{};
-                if (SUCCEEDED(line.layout->HitTestTextPosition(static_cast<UINT32>(line.text.size()), FALSE, &x, &y, &metrics))) {
+                const IDWriteTextLayoutPtr layout = impl_->layoutOf(line);
+                if (layout != nullptr && SUCCEEDED(layout->HitTestTextPosition(static_cast<UINT32>(line.text.size()), FALSE, &x, &y, &metrics))) {
                     result.emplace_back(x, line.top + y, metrics.height * 0.3f, metrics.height);
                 }
             }
@@ -1030,7 +1207,8 @@ namespace newui::text {
         FLOAT pointX = 0.0f;
         FLOAT pointY = 0.0f;
         DWRITE_HIT_TEST_METRICS metrics{};
-        if (FAILED(line.layout->HitTestTextPosition(static_cast<UINT32>(line.toLayout(position.offset())),
+        const IDWriteTextLayoutPtr layout = impl_->layoutOf(line);
+        if (layout == nullptr || FAILED(layout->HitTestTextPosition(static_cast<UINT32>(line.toLayout(position.offset())),
                 FALSE, &pointX, &pointY, &metrics))) {
             return;
         }
@@ -1046,7 +1224,8 @@ namespace newui::text {
         BOOL isTrailingHit = FALSE;
         BOOL isInside = FALSE;
         DWRITE_HIT_TEST_METRICS metrics{};
-        if (FAILED(line.layout->HitTestPoint(localPoint.x, localPoint.y - line.top, &isTrailingHit, &isInside, &metrics))) {
+        const IDWriteTextLayoutPtr layout = impl_->layoutOf(line);
+        if (layout == nullptr || FAILED(layout->HitTestPoint(localPoint.x, localPoint.y - line.top, &isTrailingHit, &isInside, &metrics))) {
             return TextPosition();
         }
         std::size_t layoutOffset = metrics.textPosition;
@@ -1064,10 +1243,14 @@ namespace newui::text {
         const std::size_t local = line.toLayout(position.offset());
 
         // The wrapped row within the line - what Home/End move across.
+        const IDWriteTextLayoutPtr layout = impl_->layoutOf(line);
+        if (layout == nullptr) {
+            return TextRange(line.start, line.length);
+        }
         UINT32 rowCount = 0;
-        line.layout->GetLineMetrics(nullptr, 0, &rowCount);
+        layout->GetLineMetrics(nullptr, 0, &rowCount);
         std::vector<DWRITE_LINE_METRICS> rows(rowCount);
-        if (rowCount == 0 || FAILED(line.layout->GetLineMetrics(rows.data(), rowCount, &rowCount))) {
+        if (rowCount == 0 || FAILED(layout->GetLineMetrics(rows.data(), rowCount, &rowCount))) {
             return TextRange(line.start, line.length);
         }
         std::size_t rowStart = 0;
@@ -1100,7 +1283,7 @@ namespace newui::text {
             if (offset < segment.textStart || offset >= segment.textStart + segment.length) {
                 continue;
             }
-            const std::vector<std::size_t>& starts = line.clusters();
+            const std::vector<std::size_t>& starts = impl_->clusters(line);
             if (starts.empty()) {
                 break;
             }
@@ -1136,7 +1319,7 @@ namespace newui::text {
             if (offset <= segment.textStart || offset > segment.textStart + segment.length) {
                 continue;
             }
-            const std::vector<std::size_t>& starts = line.clusters();
+            const std::vector<std::size_t>& starts = impl_->clusters(line);
             auto at = std::lower_bound(starts.begin(), starts.end(), segment.layoutStart + (offset - segment.textStart));
             if (at == starts.begin()) {
                 break;
@@ -1168,7 +1351,7 @@ namespace newui::text {
         for (std::size_t i = impl_->lines.forY(top); i < lines.size() && lines[i].top < bottom; ++i) {
             for (const Impl::Placeholder& placeholder : lines[i].placeholders) {
                 if (placeholder.length > 0 && !placeholder.inlay) {
-                    Impl::appendRangeRects(lines[i], placeholder.layoutStart, placeholder.length, result);
+                    impl_->appendRangeRects(lines[i], placeholder.layoutStart, placeholder.length, result);
                 }
             }
         }
@@ -1188,7 +1371,7 @@ namespace newui::text {
                     continue;
                 }
                 rects.clear();
-                Impl::appendRangeRects(lines[i], placeholder.layoutStart, placeholder.length, rects);
+                impl_->appendRangeRects(lines[i], placeholder.layoutStart, placeholder.length, rects);
                 for (const Rect& rect : rects) {
                     result.push_back(InlayRect{ rect, placeholder.color, placeholder.background });
                 }
@@ -1208,7 +1391,8 @@ namespace newui::text {
         BOOL isTrailingHit = FALSE;
         BOOL isInside = FALSE;
         DWRITE_HIT_TEST_METRICS metrics{};
-        if (FAILED(line.layout->HitTestPoint(localPoint.x, localPoint.y - line.top, &isTrailingHit, &isInside, &metrics))
+        const IDWriteTextLayoutPtr layout = impl_->layoutOf(line);
+        if (layout == nullptr || FAILED(layout->HitTestPoint(localPoint.x, localPoint.y - line.top, &isTrailingHit, &isInside, &metrics))
                 || !isInside) {
             return false;
         }
@@ -1250,11 +1434,12 @@ namespace newui::text {
         if (lines.empty()) {
             return marks;
         }
-        auto mark = [&marks](const Impl::Line& line, std::size_t layoutOffset, WhitespaceKind kind, bool zeroWidth) {
+        auto mark = [&marks, this](const Impl::Line& line, std::size_t layoutOffset, WhitespaceKind kind, bool zeroWidth) {
             FLOAT x = 0.0f;
             FLOAT y = 0.0f;
             DWRITE_HIT_TEST_METRICS metrics{};
-            if (SUCCEEDED(line.layout->HitTestTextPosition(static_cast<UINT32>(layoutOffset), FALSE, &x, &y, &metrics))) {
+            const IDWriteTextLayoutPtr layout = impl_->layoutOf(line);
+            if (layout != nullptr && SUCCEEDED(layout->HitTestTextPosition(static_cast<UINT32>(layoutOffset), FALSE, &x, &y, &metrics))) {
                 marks.push_back({ kind, Rect(x, line.top + y, zeroWidth ? 0.0f : metrics.width, metrics.height) });
             }
         };

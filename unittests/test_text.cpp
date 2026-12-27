@@ -8,6 +8,7 @@
 
 #include <d2d1.h>
 #include <dwrite.h>
+#include <psapi.h>
 
 #include <gtest/gtest.h>
 
@@ -1671,6 +1672,72 @@ TEST(TextLayoutEngine, AResizeKeepsTheLayoutsWhenTheTextDoesNotWrap) {
     // Wrapping on does depend on the width.
     ASSERT_TRUE(engine.update(storage, font, 400.0f, 150.0f, true));
     EXPECT_EQ(engine.layoutsBuiltLastUpdate(), 5u);
+}
+
+// Only the lines asked about lately have a DirectWrite layout (about 2 KB each): the others' are made again, the same.
+TEST(TextLayoutEngine, ALineLongOutOfViewAnswersAsWhenItWasLaidOutAlone) {
+    const newui::Font font;
+    std::u16string text;
+    std::vector<std::u16string> texts;
+    std::vector<TextFontRun> runs;
+    for (std::size_t i = 0; i < 1500; ++i) {   // more than are kept
+        texts.push_back(std::u16string(1 + i % 7, u'w') + u"\ti" + std::u16string(i % 90, u'm') + u" end");
+        TextFontRun bold;
+        bold.start = text.size() + 1;
+        bold.length = i % 5;
+        bold.bold = true;
+        runs.push_back(bold);
+        text += texts.back() + u"\n";
+    }
+    const TextStorage storage(text);
+    TextLayoutEngine engine;
+    ASSERT_TRUE(engine.update(storage, font, 300.0f, 200.0f, true, runs));
+    for (int pass = 0; pass < 2; ++pass) {
+        for (std::size_t i = 0; i < texts.size(); i += 1 + pass) {
+            SCOPED_TRACE("pass " + std::to_string(pass) + " line " + std::to_string(i));
+            const TextStorage one(texts[i]);
+            TextFontRun bold = runs[i];
+            bold.start = 1;
+            TextLayoutEngine alone;
+            ASSERT_TRUE(alone.update(one, font, 300.0f, 200.0f, true, { bold }));
+            ASSERT_FLOAT_EQ(engine.lineHeight(i), alone.lineHeight(0));
+            const std::size_t start = engine.lineStart(i);
+            const std::size_t at = texts[i].size() - 2;
+            newui::Point expected;
+            newui::Point got;
+            float expectedHeight = 0.0f;
+            float gotHeight = 0.0f;
+            alone.hitTestPosition(TextPosition(at), expected, expectedHeight);
+            engine.hitTestPosition(TextPosition(start + at), got, gotHeight);
+            ASSERT_FLOAT_EQ(got.x, expected.x);
+            ASSERT_NEAR(got.y - engine.lineTop(i), expected.y, 0.05f);
+            ASSERT_FLOAT_EQ(gotHeight, expectedHeight);
+            ASSERT_EQ(engine.hitTestPoint(newui::Point(got.x + 0.5f, got.y + 2.0f)).offset(), start + at);
+            ASSERT_EQ(engine.lineRange(TextPosition(start + at)).start(), start + alone.lineRange(TextPosition(at)).start());
+            ASSERT_EQ(engine.nextCluster(storage, start + at), start + at + 1);
+            ASSERT_EQ(engine.previousCluster(storage, start + at), start + at - 1);
+        }
+    }
+}
+
+TEST(TextLayoutEngine, ALargeTextsLinesTakeLittleMemory) {
+    constexpr std::size_t kLines = 60000;
+    std::u16string text;
+    for (std::size_t i = 0; i < kLines; ++i) {
+        text += u"    value_ += each;\n";
+    }
+    const TextStorage storage(text);
+    const newui::Font font;
+    TextLayoutEngine engine;
+    const auto inUse = []() {
+        PROCESS_MEMORY_COUNTERS_EX use{};
+        ::GetProcessMemoryInfo(::GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&use), sizeof(use));
+        return use.PrivateUsage;
+    };
+    const std::size_t before = inUse();
+    ASSERT_TRUE(engine.update(storage, font, 500.0f, 200.0f, false));
+    const std::size_t after = inUse();
+    EXPECT_LT(after > before ? (after - before) / kLines : 0, 1500u) << "bytes a line";   // over 2 KB with a layout for each; Debug adds hundreds
 }
 
 TEST(TextLayoutEngine, HitTestingMapsAcrossLines) {

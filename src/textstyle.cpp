@@ -134,9 +134,27 @@ namespace newui {
             }
         }
 
-        ExpandedStyleLayer expandStyleLayer(const TextStyleSheet& sheet, const std::vector<TextStyleRange>& ranges) {
+        bool fontRunOf(const TextStyle& style, std::size_t start, std::size_t length, TextFontRun& run) {
+            if (!style.isBold() && !style.isItalic() && !style.isUnderline() && !style.isStrikethrough()
+                && style.fontName().empty() && style.fontSize() <= 0.0f) {
+                return false;
+            }
+            run.start = start;
+            run.length = length;
+            run.bold = style.isBold();
+            run.italic = style.isItalic();
+            run.underline = style.isUnderline();
+            run.strikethrough = style.isStrikethrough();
+            run.fontName = style.fontName();
+            run.fontSize = style.fontSize();
+            return true;
+        }
+
+        ExpandedStyleLayer expandStyleLayer(const TextStyleSheet& sheet, const std::vector<TextStyleRange>& ranges, bool listColors) {
             ExpandedStyleLayer out;
-            out.colorRuns.reserve(ranges.size());
+            if (listColors) {
+                out.colorRuns.reserve(ranges.size());
+            }
             // A document has thousands of ranges but a handful of style names - look each up once.
             std::unordered_map<std::string, const TextStyle*> resolved;
             for (const TextStyleRange& range : ranges) {
@@ -148,24 +166,16 @@ namespace newui {
                 if (style == nullptr || range.length == 0) {
                     continue;
                 }
-                if (!style->color().isNull()) {
+                out.colored = out.colored || !style->color().isNull() || !style->overlayColor().isNull();
+                if (listColors && !style->color().isNull()) {
                     out.colorRuns.push_back(TextColorRun{ range.start, range.length, style->color() });
                 }
-                if (!style->overlayColor().isNull()) {
+                if (listColors && !style->overlayColor().isNull()) {
                     out.overlays.push_back(TextOverlayRun{ range.start, range.length, style->overlayColor(), style->overlayComposite() });
                 }
-                if (style->isBold() || style->isItalic() || style->isUnderline() || style->isStrikethrough()
-                    || !style->fontName().empty() || style->fontSize() > 0.0f) {
-                    TextFontRun run;
-                    run.start = range.start;
-                    run.length = range.length;
-                    run.bold = style->isBold();
-                    run.italic = style->isItalic();
-                    run.underline = style->isUnderline();
-                    run.strikethrough = style->isStrikethrough();
-                    run.fontName = style->fontName();
-                    run.fontSize = style->fontSize();
-                    out.fontRuns.push_back(run);
+                TextFontRun run;
+                if (fontRunOf(*style, range.start, range.length, run)) {
+                    out.fontRuns.push_back(std::move(run));
                 }
                 if (!style->backgroundColor().isNull()) {
                     TextDecoration background;

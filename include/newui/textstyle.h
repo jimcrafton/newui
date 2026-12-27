@@ -3,6 +3,7 @@
 #include "newui/color.h"
 #include "newui/component.h"
 #include "newui/text.h"
+#include "newui/tokenruns.h"
 
 #include <cstddef>
 #include <string>
@@ -164,6 +165,9 @@ namespace newui {
             CompositeMode mode = CompositeMode::SrcOver;
         };
 
+        // The font run a style asks for over [start, +length); false when it asks for none.
+        bool fontRunOf(const TextStyle& style, std::size_t start, std::size_t length, TextFontRun& run);
+
         // One layer's ranges resolved in a sheet, its overlays not yet composited (they need every
         // layer's colors, see composeOverlays()). Only reads the sheet: safe on a worker thread while
         // nothing edits it.
@@ -173,8 +177,11 @@ namespace newui {
             std::vector<TextFontRun> fontRuns;
             std::vector<TextDecoration> decorations;
             std::vector<LineAnnotation> annotations;
+            bool colored = false;   // a range has a color or an overlay, listed above or not
         };
-        ExpandedStyleLayer expandStyleLayer(const TextStyleSheet& sheet, const std::vector<TextStyleRange>& ranges);
+        // listColors false leaves colorRuns and overlays empty: what a TextControl's layer is made from, as it works out the
+        // colors of what it draws only - a large text's would take as much memory again as its ranges.
+        ExpandedStyleLayer expandStyleLayer(const TextStyleSheet& sheet, const std::vector<TextStyleRange>& ranges, bool listColors = true);
 
         // Appends a run per overlay piece to `runs` (all plain so far), composited over the last plain run
         // covering it, or `baseColor` where none does (left alone if that is null).

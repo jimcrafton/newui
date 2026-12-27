@@ -185,7 +185,7 @@ namespace newui::text::detail {
     bool updateFontRuns(LineList<Line>& lines, const EditedRuns<TextFontRun>& before, const EditedRuns<TextFontRun>& after,
             const EditSpan& edit, Relayout relayout) {
         const bool edited = edit.start != edit.oldEnd || edit.start != edit.newEnd;
-        if (!edited && after.sameAs(before)) {
+        if ((!edited && after.sameAs(before)) || (before.empty() && after.empty())) {
             return true;
         }
         std::pair<std::size_t, std::size_t> stretch;

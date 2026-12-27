@@ -1555,16 +1555,8 @@ namespace newui {
         //@reflect ignore=true
         void setColorRuns(std::vector<text::TextColorRun> runs) { colorRuns_.set(std::move(runs)); control_.style().markDirty(); }
 
-        // Colors laid over the color runs (text::composeOverlays()) when drawn, for the visible lines
-        // only, so a large text's overlays cost nothing until they're on screen. Same keep-in-step
-        // contract as setColorRuns().
-        //@reflect ignore=true
-        const std::vector<text::TextOverlayRun>& overlayRuns() const { return overlayRuns_.all(); }
-        //@reflect ignore=true
-        void setOverlayRuns(std::vector<text::TextOverlayRun> runs) { overlayRuns_.set(std::move(runs)); control_.style().markDirty(); }
-        // The color runs reaching the lines visible in `visibleHeight` from the scroll offset, with
-        // the overlays there composited over them - what to draw. Up to date layout assumed. Unlike
-        // colorRuns(), cheap right after an edit.
+        // The color runs reaching the lines visible in `visibleHeight` from the scroll offset. Up to date layout assumed.
+        // Unlike colorRuns(), cheap right after an edit.
         //@reflect ignore=true
         std::vector<text::TextColorRun> visibleColorRuns(float visibleHeight) const;
         // The text from the first to past the last of those lines.
@@ -1576,6 +1568,9 @@ namespace newui {
         // keep-in-step contract as setColorRuns(); bold can change the content size.
         //@reflect ignore=true
         const std::vector<text::TextFontRun>& fontRuns() const { return fontRuns_.all(); }
+        // Only what is in [from, to), for runs in the text's order and apart. False, with nothing done, when they are these.
+        //@reflect ignore=true
+        bool replaceFontRuns(std::size_t from, std::size_t to, const std::vector<text::TextFontRun>& runs);
         //@reflect ignore=true
         void setFontRuns(std::vector<text::TextFontRun> runs) { fontRuns_.set(std::move(runs)); control_.style().markDirty(); }
 
@@ -1982,7 +1977,6 @@ namespace newui {
         std::string textRole_;
         bool textColorFromRole_ = true;   // false once setTextColor() gave it a color of its own
         text::EditedRuns<text::TextColorRun> colorRuns_;
-        text::EditedRuns<text::TextOverlayRun> overlayRuns_;
         text::EditedRuns<text::TextFontRun> fontRuns_;
         text::EditedRuns<text::TextDecoration> decorations_;
         std::vector<text::LineAnnotation> lineAnnotations_;
@@ -2267,11 +2261,15 @@ namespace newui {
         const std::string& textRole() const { return controller_->textRole(); }
         void setTextRole(const std::string& role) { controller_->setTextRole(role); }
 
-        // See TextController::setColorRuns().
+        // See TextController::setColorRuns(). With colored styled ranges (below), theirs: that list is made when asked for.
         //@reflect ignore=true
-        const std::vector<text::TextColorRun>& colorRuns() const { return controller_->colorRuns(); }
+        const std::vector<text::TextColorRun>& colorRuns() const;
         //@reflect ignore=true
-        void setColorRuns(std::vector<text::TextColorRun> runs) { controller_->setColorRuns(std::move(runs)); }
+        void setColorRuns(std::vector<text::TextColorRun> runs);
+        // What to draw the lines visible in `visibleHeight` with: the color runs reaching them, the styled ranges' overlays
+        // there composited over them. Up to date layout assumed.
+        //@reflect ignore=true
+        std::vector<text::TextColorRun> visibleColorRuns(float visibleHeight) const;
 
         // See TextController::setFontRuns().
         //@reflect ignore=true
@@ -2287,8 +2285,8 @@ namespace newui {
         //
         // The ranges are kept in layers, drawn as if listed one after another in layer order. Each
         // layer's expansion is cached, so replacing one layer only rebuilds the kinds of runs it
-        // touches: a few occurrence tints don't re-expand a million syntax colors. Edits move the
-        // layers' ranges along with the text.
+        // touches: a few occurrence tints don't re-expand a million syntax colors. Colors are looked up
+        // when drawn, for the visible lines only. Edits move the layers' ranges along with the text.
         //@reflect ignore=true
         void setStyleSheet(TextStyleSheet* sheet);
         //@reflect ignore=true
@@ -2302,8 +2300,8 @@ namespace newui {
         // Replaces one layer (adding empty ones before it as needed).
         //@reflect ignore=true
         void setStyleLayer(std::size_t layer, std::vector<text::TextStyleRange> ranges);
-        // The same with `expanded` already built from `ranges` (on a worker, say) with `expandedWith`;
-        // expanded again here if that is no longer the sheet.
+        // The same with `expanded` already built from `ranges` (on a worker, say; its colors need not be listed)
+        // with `expandedWith`; expanded again here if that is no longer the sheet.
         //@reflect ignore=true
         void setStyleLayer(std::size_t layer, std::vector<text::TextStyleRange> ranges,
                            text::ExpandedStyleLayer expanded, const TextStyleSheet* expandedWith);
@@ -2315,6 +2313,23 @@ namespace newui {
         std::vector<text::TextStyleRange> styleRangesAt(std::size_t layer, std::size_t offset) const;
         std::size_t styleLayerCount() const { return styleLayers_.size(); }
         void restyle();
+
+        // The looks of a large text's words (a lexer's millions of tokens), drawn under the style layers: a token's kind is
+        // an index into `names`, styles in the sheet ("" or one it does not have: none). Only a style's color and its font
+        // (bold, italic, ...) count. Kept small, and not part of styledRanges(); edits move them along with the text.
+        //@reflect ignore=true
+        void setTokenStyles(std::vector<std::string> names);
+        // Replaces the tokens in [from, to), offsets in the text as it is now; tokens' own are in there too. The rest stay as
+        // they are, so what an edit did not change costs nothing.
+        //@reflect ignore=true
+        void setTokens(std::size_t from, std::size_t to, text::TokenRuns tokens);
+        //@reflect ignore=true
+        void clearTokens();
+        //@reflect ignore=true
+        const text::TokenRuns& tokens() const { return tokens_; }
+        // The style of the token that covers offset; "" when none does.
+        //@reflect ignore=true
+        std::string tokenStyleAt(std::size_t offset) const;
 
         // See TextController::setDecorations().
         //@reflect ignore=true
@@ -2447,9 +2462,9 @@ namespace newui {
 
         struct StyleLayer {
             std::vector<text::TextStyleRange> ranges;
-            text::ExpandedStyleLayer expanded;
+            text::ExpandedStyleLayer expanded;   // without its colors
             std::size_t editsSeen = 0;   // absolute index into the edit log
-            // For styleRangesAt(): whether ranges are in order of start, and no range is longer than this.
+            // For rangesTouching(): whether ranges are in order of start, and no range is longer than this.
             bool sorted = false;
             std::size_t longest = 0;
         };
@@ -2459,21 +2474,32 @@ namespace newui {
         static constexpr unsigned kDecorationKind = 4;
         static constexpr unsigned kAnnotationKind = 8;
         static constexpr unsigned kAllKinds = 15;
-        static constexpr std::size_t kMaxLoggedEdits = 4096;   // past this every layer catches up
+        static constexpr std::size_t kMaxLoggedEdits = 256;   // past this every layer catches up
         static constexpr std::size_t kFreeInBackgroundSize = 50000;   // a replaced layer this big is freed on a thread
         static unsigned kindsOf(const text::ExpandedStyleLayer& expanded);
         std::size_t editLogEnd() const { return styleEditsBase_ + styleEdits_.size(); }
         void catchUp(StyleLayer& layer) const;
         static void indexRanges(StyleLayer& layer);   // sets sorted and longest
+        // The layer's ranges that share a character with [from, to), as edits have moved them, in its order.
+        std::vector<text::TextStyleRange> rangesTouching(const StyleLayer& layer, std::size_t from, std::size_t to) const;
         void trimEditLog();
         void replaceLayer(std::size_t layer, std::vector<text::TextStyleRange> ranges, text::ExpandedStyleLayer expanded);
         // Rebuilds the controller's run lists named by `kinds` from every layer.
         void rebuildStyles(unsigned kinds);
+        // The token kinds' styles in the sheet; null for one it does not have.
+        std::vector<const TextStyle*> tokenLooks() const;
+        void appendTokenColors(std::size_t from, std::size_t to, std::vector<text::TextColorRun>& runs) const;
+        std::vector<text::TextFontRun> tokenFontRuns(std::size_t from, std::size_t to) const;
+        void colorFromLayers();
 
         TextStyleSheet* styleSheet_ = nullptr;
         mutable std::vector<StyleLayer> styleLayers_;
         mutable std::vector<text::TextEdit> styleEdits_;
         mutable std::size_t styleEditsBase_ = 0;
+        bool colorsFromLayers_ = false;   // else from setColorRuns()
+        mutable std::optional<std::vector<text::TextColorRun>> layerColors_;   // colorRuns(), once asked for
+        text::TokenRuns tokens_;
+        std::vector<std::string> tokenStyles_;
         text::TextRenderer renderer_;
         ThemedEditStyle* editStyle_ = nullptr;
 

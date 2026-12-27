@@ -187,6 +187,7 @@ add_library(newui STATIC
     "include/newui/text.h"
     "include/newui/piecetree.h" "src/piecetree.cpp"
     "include/newui/editedruns.h"
+    "include/newui/tokenruns.h"
     "include/newui/texthistory.h" "src/texthistory.cpp"
     "include/newui/textinputclient.h" "src/textcomposition.h" "src/textcomposition.cpp"
     "include/newui/textstyle.h" "src/textstyle.cpp"
