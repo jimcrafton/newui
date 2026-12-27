@@ -1,6 +1,7 @@
 #include "harfbuzzfont.h"
 
 #include <hb.h>
+#include <hb-ot.h>
 
 #include <algorithm>
 #include <cstdint>
@@ -17,6 +18,7 @@ namespace newui {
             struct ShapingFont {
                 BLFontFace face;   // keeps the data the tables point into
                 hb_font_t* font = nullptr;
+                std::vector<FontAxisValue> axes;   // what the font is set to
 
                 static hb_blob_t* table(hb_face_t*, hb_tag_t tag, void* data) {
                     const auto* face = static_cast<const BLFontFace*>(data);
@@ -33,6 +35,18 @@ namespace newui {
                     font = hb_font_create(hbFace);   // scale: font units
                     hb_face_destroy(hbFace);
                 }
+                void setAxes(const std::vector<FontAxisValue>& values) {
+                    if (values == axes) {
+                        return;
+                    }
+                    std::vector<hb_variation_t> variations;
+                    for (const FontAxisValue& value : values) {
+                        variations.push_back({ hb_tag_from_string(value.tag.c_str(), int(value.tag.size())), float(value.value) });
+                    }
+                    hb_font_set_variations(font, variations.data(), unsigned(variations.size()));
+                    axes = values;
+                }
+
                 ~ShapingFont() { hb_font_destroy(font); }
                 ShapingFont(const ShapingFont&) = delete;
                 ShapingFont& operator=(const ShapingFont&) = delete;
@@ -40,12 +54,13 @@ namespace newui {
 
         }
 
-        hb_font_t* harfBuzzFont(const BLFont& font) {
+        hb_font_t* harfBuzzFont(const BLFontFace& face, const std::vector<FontAxisValue>& axes) {
             thread_local std::unordered_map<std::uint64_t, std::unique_ptr<ShapingFont>> fonts;
-            std::unique_ptr<ShapingFont>& entry = fonts[font.face().unique_id()];
+            std::unique_ptr<ShapingFont>& entry = fonts[face.unique_id()];
             if (entry == nullptr) {
-                entry = std::make_unique<ShapingFont>(font.face());
+                entry = std::make_unique<ShapingFont>(face);
             }
+            entry->setAxes(axes);
             return entry->font;
         }
 

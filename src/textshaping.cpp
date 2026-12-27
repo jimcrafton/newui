@@ -5,6 +5,7 @@
 
 #include <SheenBidi/SheenBidi.h>
 #include <hb.h>
+#include <hb-ot.h>
 #include <linebreak.h>
 
 #include <algorithm>
@@ -45,6 +46,76 @@ namespace newui {
             Buffer& operator=(const Buffer&) = delete;
         };
 
+        struct OutlineSink {
+            BLPath& path;
+            double scale = 1.0;
+
+            BLPoint at(float x, float y) const { return BLPoint(double(x) * scale, -double(y) * scale); }
+        };
+
+        OutlineSink& sinkOf(void* data) { return *static_cast<OutlineSink*>(data); }
+
+        hb_draw_funcs_t* outlineFuncs() {
+            static hb_draw_funcs_t* const funcs = [] {
+                hb_draw_funcs_t* made = hb_draw_funcs_create();
+                hb_draw_funcs_set_move_to_func(made, [](hb_draw_funcs_t*, void* data, hb_draw_state_t*, float x, float y, void*) {
+                    sinkOf(data).path.move_to(sinkOf(data).at(x, y));
+                }, nullptr, nullptr);
+                hb_draw_funcs_set_line_to_func(made, [](hb_draw_funcs_t*, void* data, hb_draw_state_t*, float x, float y, void*) {
+                    sinkOf(data).path.line_to(sinkOf(data).at(x, y));
+                }, nullptr, nullptr);
+                hb_draw_funcs_set_quadratic_to_func(made, [](hb_draw_funcs_t*, void* data, hb_draw_state_t*, float cx, float cy, float x, float y, void*) {
+                    sinkOf(data).path.quad_to(sinkOf(data).at(cx, cy), sinkOf(data).at(x, y));
+                }, nullptr, nullptr);
+                hb_draw_funcs_set_cubic_to_func(made, [](hb_draw_funcs_t*, void* data, hb_draw_state_t*, float ax, float ay, float bx, float by, float x, float y, void*) {
+                    sinkOf(data).path.cubic_to(sinkOf(data).at(ax, ay), sinkOf(data).at(bx, by), sinkOf(data).at(x, y));
+                }, nullptr, nullptr);
+                hb_draw_funcs_set_close_path_func(made, [](hb_draw_funcs_t*, void* data, hb_draw_state_t*, void*) {
+                    sinkOf(data).path.close();
+                }, nullptr, nullptr);
+                hb_draw_funcs_make_immutable(made);
+                return made;
+            }();
+            return funcs;
+        }
+
+    }
+
+    std::vector<FontAxis> fontAxes(const BLFontFace& face) {
+        std::vector<FontAxis> axes;
+        if (!face.is_valid()) {
+            return axes;
+        }
+        hb_face_t* hbFace = hb_font_get_face(detail::harfBuzzFont(face));
+        std::vector<hb_ot_var_axis_info_t> found(hb_ot_var_get_axis_count(hbFace));
+        unsigned count = unsigned(found.size());
+        hb_ot_var_get_axis_infos(hbFace, 0, &count, found.data());
+        for (unsigned i = 0; i < count; ++i) {
+            const hb_ot_var_axis_info_t& info = found[i];
+            char tag[4];
+            hb_tag_to_string(info.tag, tag);
+            FontAxis axis;
+            axis.tag.assign(tag, 4);
+            char name[128] = {};
+            unsigned length = sizeof(name);
+            hb_ot_name_get_utf8(hbFace, info.name_id, hb_language_from_string("en", -1), &length, name);
+            axis.name = *name != '\0' ? std::string(name) : axis.tag;
+            axis.lowest = double(info.min_value);
+            axis.standard = double(info.default_value);
+            axis.highest = double(info.max_value);
+            axis.hidden = (info.flags & HB_OT_VAR_AXIS_FLAG_HIDDEN) != 0;
+            axes.push_back(axis);
+        }
+        return axes;
+    }
+
+    void addGlyphOutline(BLPath& path, const BLFontFace& face, std::uint32_t glyph, double size, const std::vector<FontAxisValue>& axes) {
+        if (!face.is_valid()) {
+            return;
+        }
+        hb_font_t* font = detail::harfBuzzFont(face, axes);
+        OutlineSink sink{ path, size / double(detail::harfBuzzUnitsPerEm(font)) };
+        hb_font_draw_glyph(font, glyph, outlineFuncs(), &sink);
     }
 
     std::vector<std::uint32_t> textCharacters(const std::string& text) {
@@ -95,7 +166,8 @@ namespace newui {
                 known = line.fonts.insert(line.fonts.end(), range.font);
             }
             const std::size_t fontIndex = std::size_t(known - line.fonts.begin());
-            hb_font_t* shaping = detail::harfBuzzFont(range.font);
+            const bool asked = range.font.face().unique_id() == font.face().unique_id();
+            hb_font_t* shaping = detail::harfBuzzFont(range.font.face(), asked ? options.axes : std::vector<FontAxisValue>());
             const double scale = double(range.font.size()) / double(detail::harfBuzzUnitsPerEm(shaping));
 
             for (const ScriptRange& script : scripts) {

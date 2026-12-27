@@ -474,7 +474,7 @@ namespace newui {
                     cache.clear();
                 }
                 Rendered& out = cache[key];
-                hb_font_t* hb = harfBuzzFont(font);
+                hb_font_t* hb = harfBuzzFont(font.face());
                 const double units = double(std::max(1u, hb_face_get_upem(hb_font_get_face(hb))));
                 const double scale = pixels / units;
                 hb_glyph_extents_t extents{};

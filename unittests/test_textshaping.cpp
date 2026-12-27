@@ -5,6 +5,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <cmath>
 #include <string>
 
 using namespace newui;
@@ -144,3 +145,106 @@ TEST(TextShaping, AFontInACollectionFileHasItsOwnName) {
     EXPECT_TRUE(FontManager::isAvailable("Cambria & Cambria Math")) << "the name it had before still finds it";
 }
 #endif
+
+// ---- Variable fonts ----
+
+namespace {
+
+    // The first of the variable fonts Windows comes with that has a weight and is here; empty when there is none.
+    std::string weightedFont(BLFont& font) {
+        for (const char* name : { "Bahnschrift", "Segoe UI Variable", "Cascadia Mono" }) {
+            if (fontNamed(name, font)) {
+                const std::vector<FontAxis> axes = fontAxes(font.face());
+                if (std::any_of(axes.begin(), axes.end(), [](const FontAxis& axis) { return axis.tag == "wght"; })) {
+                    return name;
+                }
+            }
+        }
+        return std::string();
+    }
+
+    double areaOf(const BLPath& path) {
+        double area = 0.0;
+        BLPoint start, last;
+        const BLPathView view = path.view();
+        for (std::size_t i = 0; i < view.size; ++i) {
+            if (view.command_data[i] == BL_PATH_CMD_MOVE) {
+                start = last = view.vertex_data[i];
+            } else {
+                const BLPoint to = view.command_data[i] == BL_PATH_CMD_CLOSE ? start : view.vertex_data[i];
+                area += last.x * to.y - to.x * last.y;
+                last = to;
+            }
+        }
+        return std::fabs(area) * 0.5;
+    }
+
+    std::uint32_t glyphOf(const BLFont& font, const char* letter) { return shapeLine(font, letter).glyphs.at(0).id; }
+
+}
+
+TEST(TextShaping, AVariableFontTellsItsAxes) {
+    NEED_FONT(font, "Bahnschrift");
+    const std::vector<FontAxis> axes = fontAxes(font.face());
+    ASSERT_EQ(axes.size(), 2u);
+    EXPECT_EQ(axes[0].tag, "wght");
+    EXPECT_EQ(axes[0].name, "Weight");
+    EXPECT_EQ(axes[0].lowest, 300.0);
+    EXPECT_EQ(axes[0].standard, 400.0);
+    EXPECT_EQ(axes[0].highest, 700.0);
+    EXPECT_FALSE(axes[0].hidden);
+    EXPECT_EQ(axes[1].tag, "wdth");
+}
+
+TEST(TextShaping, OtherFontsHaveNoAxes) {
+    EXPECT_TRUE(fontAxes(BLFontFace()).empty());
+    NEED_FONT(arial, "Arial");
+    EXPECT_TRUE(fontAxes(arial.face()).empty());
+}
+
+TEST(TextShaping, AnOutlineIsBlend2DsAtTheFontsOwnValues) {
+    const BLFont& ui = *FontManager::uiFont().blFont();
+    BLFont font;
+    ASSERT_EQ(font.create_from_face(ui.face(), 1000.0f), BL_SUCCESS);
+    for (const char* letter : { "H", "g", "8" }) {
+        const std::uint32_t glyph = glyphOf(font, letter);
+        BLPath blend, own;
+        ASSERT_EQ(font.get_glyph_outlines(glyph, blend), BL_SUCCESS);
+        addGlyphOutline(own, font.face(), glyph, 1000.0);
+        BLBox a, b;
+        ASSERT_EQ(blend.get_bounding_box(&a), BL_SUCCESS);
+        ASSERT_EQ(own.get_bounding_box(&b), BL_SUCCESS);
+        EXPECT_NEAR(a.x0, b.x0, 0.6) << letter;
+        EXPECT_NEAR(a.y0, b.y0, 0.6) << letter;
+        EXPECT_NEAR(a.x1, b.x1, 0.6) << letter;
+        EXPECT_NEAR(a.y1, b.y1, 0.6) << letter;
+    }
+}
+
+TEST(TextShaping, AWeightChangesTheOutlineAndTheNextCallIsUnweightedAgain) {
+    BLFont font;
+    if (weightedFont(font).empty()) {
+        GTEST_SKIP() << "no variable font is installed";
+    }
+    const std::uint32_t glyph = glyphOf(font, "H");
+    const auto area = [&](const std::vector<FontAxisValue>& axes) {
+        BLPath path;
+        addGlyphOutline(path, font.face(), glyph, 1000.0, axes);
+        return areaOf(path);
+    };
+    const double plain = area({});
+    EXPECT_GT(plain, 0.0);
+    EXPECT_GT(area({ { "wght", 700.0 } }), plain * 1.2);
+    EXPECT_LT(area({ { "wght", 300.0 } }), plain * 0.85);
+    EXPECT_NEAR(area({ { "wght", 5000.0 } }), area({ { "wght", 700.0 } }), 1.0) << "kept in the font's range";
+    EXPECT_EQ(area({}), plain);
+}
+
+TEST(TextShaping, ALineIsAsWideAsItsAxesMakeIt) {
+    NEED_FONT(font, "Bahnschrift");
+    const double plain = width(font, "Hamburg");
+    ShapingOptions narrow;
+    narrow.axes = { { "wdth", 75.0 } };
+    EXPECT_LT(shapeLine(font, "Hamburg", narrow).width, plain * 0.95);
+    EXPECT_EQ(width(font, "Hamburg"), plain);
+}
