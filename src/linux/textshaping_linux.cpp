@@ -59,7 +59,7 @@ namespace newui {
             if (to <= from) {
                 return;
             }
-            hb_font_t* shaping = harfBuzzFont(font);
+            hb_font_t* shaping = harfBuzzFont(font.face());
             hb_buffer_t* buffer = shapingBuffer();
             hb_buffer_add_utf16(buffer, reinterpret_cast<const std::uint16_t*>(text.data()), int(text.size()), unsigned(from),
                                 int(to - from));
@@ -85,7 +85,7 @@ namespace newui {
         }
 
         bool fontCovers(const BLFont& font, const std::u16string& text, std::size_t from, std::size_t to) {
-            hb_font_t* shaping = harfBuzzFont(font);
+            hb_font_t* shaping = harfBuzzFont(font.face());
             char32_t base = 0;
             for (std::size_t at = from, length = 1; at < to; at += length) {
                 const char32_t c = characterAt(text, at, to, length);
