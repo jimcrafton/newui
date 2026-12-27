@@ -2795,6 +2795,13 @@ namespace newui {
         control_.style().markDirty();
     }
 
+    Rect TextController::documentRectAt(std::size_t offset) const {
+        Point topLeft;
+        float height = 0.0f;
+        layoutEngine_.hitTestPosition(text::TextPosition(offset), topLeft, height);
+        return Rect(topLeft.x, topLeft.y, 1.0f, height);
+    }
+
     Rect TextController::caretDocumentRect() const {
         Point caretTopLeft;
         float caretHeight = 0.0f;

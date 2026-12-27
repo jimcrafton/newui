@@ -1693,6 +1693,8 @@ namespace newui {
         // acting on it, same as TextLayoutEngine::hitTestPosition()'s
         // own "leaves outputs at default" contract this wraps.
         Rect caretDocumentRect() const;
+        // The same for a caret at any offset.
+        Rect documentRectAt(std::size_t offset) const;
 
         // The two pieces of "paint this control's text" that are
         // genuinely identical between TextField/TextControl regardless
