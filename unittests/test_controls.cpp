@@ -5377,6 +5377,199 @@ TEST(TextStyles, TheVisibleColorsAreTheWholeListsAfterAnyEdits) {
     EXPECT_GT(textControl.colorRuns().size(), 100u) << "until the styled ranges' colors change";
 }
 
+namespace {
+    // The slow way: a list of tokens, moved and replaced one by one.
+    struct PlainTokens {
+        std::vector<text::TextToken> tokens;
+
+        void replace(std::size_t from, std::size_t to, const std::vector<text::TextToken>& with) {
+            std::vector<text::TextToken> all;
+            for (const text::TextToken& t : tokens) {
+                if (t.start < from || from == to) {
+                    all.push_back({ t.start, t.start + t.length <= from || from == to ? t.length : from - t.start, t.kind });
+                }
+            }
+            if (from < to) {
+                all.insert(all.end(), with.begin(), with.end());
+                for (const text::TextToken& t : tokens) {
+                    if (t.start + t.length > to) {
+                        const std::size_t start = t.start > to ? t.start : to;
+                        all.push_back({ start, t.start + t.length - start, t.kind });
+                    }
+                }
+            }
+            tokens = all;
+        }
+    };
+
+    // Which kind covers each character: adjoining tokens of a kind may be one.
+    std::vector<int> kindsOver(const std::vector<text::TextToken>& tokens, std::size_t length) {
+        std::vector<int> kinds(length, -1);
+        for (const text::TextToken& token : tokens) {
+            for (std::size_t i = token.start; i < token.start + token.length && i < length; ++i) {
+                kinds[i] = token.kind;
+            }
+        }
+        return kinds;
+    }
+}
+
+TEST(TokenRuns, AreAPlainListOfTokensWhateverIsDoneToThem) {
+    std::mt19937 rng(3);
+    for (int round = 0; round < 6; ++round) {
+        SCOPED_TRACE(round);
+        std::size_t length = round < 3 ? 600 : 60000;
+        text::TokenRuns runs;
+        PlainTokens plain;
+        const auto randomTokens = [&](std::size_t from, std::size_t to) {
+            std::vector<text::TextToken> made;
+            for (std::size_t at = from + rng() % 4; at < to;) {
+                std::size_t size = 1 + rng() % 9;
+                size = size < to - at ? size : to - at;
+                made.push_back({ at, size, static_cast<std::uint16_t>(rng() % 3) });
+                at += size + rng() % 3;
+            }
+            return made;
+        };
+        const auto put = [&](std::size_t from, std::size_t to) {
+            const std::vector<text::TextToken> made = randomTokens(from, to);
+            text::TokenRuns with;
+            for (const text::TextToken& token : made) {
+                with.append(token);
+            }
+            runs.replace(from, to, std::move(with));
+            plain.replace(from, to, made);
+        };
+        put(0, length);
+        for (int step = 0; step < 150; ++step) {
+            const std::size_t at = rng() % (length + 1);
+            if (rng() % 3 == 0) {
+                const std::size_t size = rng() % (step % 10 == 0 ? length : 50);
+                put(at, at + size < length ? at + size : length);
+            } else {
+                text::TextEdit edit;
+                edit.start = at;
+                edit.removed = rng() % 3 == 0 ? rng() % (step % 7 == 0 ? length : 12) : 0;
+                edit.removed = edit.removed < length - at ? edit.removed : length - at;
+                edit.inserted = rng() % 5;
+                runs.edit(edit);
+                text::adjustForEdit(plain.tokens, edit);
+                length = length - edit.removed + edit.inserted;
+            }
+            if (step % 5 == 0) {
+                ASSERT_EQ(kindsOver(runs.all(), length), kindsOver(plain.tokens, length)) << "step " << step;
+            }
+            const std::size_t from = rng() % (length + 1);
+            const std::vector<text::TextToken> found = runs.touching(from, from + 40);
+            std::vector<int> all = kindsOver(plain.tokens, length);
+            std::vector<int> some = kindsOver(found, length);
+            for (std::size_t i = from; i < from + 40 && i < length; ++i) {
+                ASSERT_EQ(some[i], all[i]) << "step " << step << " at " << i;
+            }
+        }
+    }
+}
+
+TEST(TokenRuns, ALongTokenIsKeptWhole) {
+    text::TokenRuns runs;
+    runs.append({ 5, 200000, 1 });
+    runs.append({ 200005, 10, 1 });
+    runs.append({ 200015, 1, 2 });
+    std::size_t covered = 0;
+    runs.visit(0, 300000, [&](const text::TextToken& token) { covered += token.kind == 1 ? token.length : 0; });
+    EXPECT_EQ(covered, 200010u);
+    ASSERT_EQ(runs.touching(200015, 200016).size(), 1u);
+    EXPECT_EQ(runs.touching(200015, 200016)[0].kind, 2);
+}
+
+TEST(TextStyles, TokensLookAsALayerOfTheirRangesDoes) {
+    std::mt19937 rng(23);
+    std::u16string text;
+    for (int i = 0; i < 100; ++i) {
+        text += u"abcd efgh ijkl\n";
+    }
+    TextControl withTokens;
+    TextControl withLayer;
+    for (TextControl* control : { &withTokens, &withLayer }) {
+        control->setBounds(Rect(0, 0, 300, 100));
+        control->setText(text);
+        control->setStyleSheet(layeredSheet());
+        control->setStyleLayer(1, { { 7, 30, "dim" } });   // fades what is under it
+    }
+    withTokens.setTokenStyles({ "", "keyword", "comment", "nothing" });
+    // Each character's: tokens that come to lie side by side may be one.
+    const auto look = [](const TextControl& control, const std::vector<text::TextColorRun>& colors) {
+        std::vector<std::uint32_t> looks(control.model().length(), 0);
+        for (const text::TextColorRun& run : colors) {
+            for (std::size_t i = run.start; i < run.start + run.length; ++i) {
+                looks[i] = run.color.toBLRgba32().value;
+            }
+        }
+        for (const text::TextFontRun& run : control.fontRuns()) {
+            for (std::size_t i = run.start; i < run.start + run.length; ++i) {
+                looks[i] += run.italic ? 1 : 2;
+            }
+        }
+        return looks;
+    };
+    for (int step = 0; step < 60; ++step) {
+        SCOPED_TRACE(step);
+        // The lines from one to another, colored again.
+        const std::size_t lines = withTokens.model().storage().lineCount();
+        const std::size_t first = step == 0 ? 0 : rng() % lines;
+        const std::size_t last = step == 0 ? lines : first + rng() % 5;
+        const std::size_t from = withTokens.model().storage().lineStart(first);
+        const std::size_t to = withTokens.model().storage().lineStart(last < lines ? last : lines);
+        text::TokenRuns tokens;
+        std::vector<text::TextStyleRange> ranges;
+        for (std::size_t at = from; at + 4 <= to; at += 6) {
+            const std::uint16_t kind = static_cast<std::uint16_t>(rng() % 4);
+            tokens.append({ at, 4, kind });
+            if (kind == 1 || kind == 2) {
+                ranges.push_back({ at, 4, kind == 1 ? "keyword" : "comment" });
+            }
+        }
+        std::vector<text::TextStyleRange> layer;
+        for (const text::TextStyleRange& range : withLayer.styleLayer(0)) {
+            if (range.start < from) {
+                layer.push_back(range);
+                layer.back().length = range.start + range.length < from ? range.length : from - range.start;
+            }
+        }
+        layer.insert(layer.end(), ranges.begin(), ranges.end());
+        for (const text::TextStyleRange& range : withLayer.styleLayer(0)) {
+            if (range.start + range.length > to) {
+                layer.push_back(range);
+                layer.back().start = range.start > to ? range.start : to;
+                layer.back().length = range.start + range.length - layer.back().start;
+            }
+        }
+        if (to > from) {
+            withTokens.setTokens(from, to, std::move(tokens));
+            withLayer.setStyleLayer(0, layer);
+        }
+        const std::size_t at = rng() % withTokens.model().length();
+        for (TextControl* control : { &withTokens, &withLayer }) {
+            if (step % 2 == 0) {
+                control->model().insert(at, u"x\ny");
+            } else {
+                control->model().remove(text::TextRange(at, 3));
+            }
+            control->controller().ensureLayoutUpToDate();
+            control->controller().setScrollOffsetY(static_cast<float>(step * 10));
+        }
+        EXPECT_EQ(look(withTokens, withTokens.visibleColorRuns(100.0f)), look(withLayer, withLayer.visibleColorRuns(100.0f)));
+        EXPECT_EQ(look(withTokens, withTokens.colorRuns()), look(withLayer, withLayer.colorRuns()));
+        const std::vector<text::TextStyleRange> there = withLayer.styleRangesAt(0, at);
+        const std::string style = withTokens.tokenStyleAt(at);
+        EXPECT_EQ(style == "nothing" ? "" : style, there.empty() ? "" : there[0].style);
+        ASSERT_EQ(withTokens.contentSize().height, withLayer.contentSize().height);
+    }
+    withTokens.clearTokens();
+    EXPECT_TRUE(withTokens.fontRuns().empty());
+    EXPECT_TRUE(withTokens.colorRuns().empty() || withTokens.colorRuns().size() == withTokens.styleLayer(1).size());
+}
+
 TEST(TextStyles, ALayerExpandedWithAnotherSheetIsExpandedAgain) {
     TestOwner owner;
     auto* old = layeredSheet(&owner);

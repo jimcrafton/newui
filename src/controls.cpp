@@ -3248,6 +3248,15 @@ namespace newui {
         return colorRuns_.touching(visible.start(), visible.end());
     }
 
+    bool TextController::replaceFontRuns(std::size_t from, std::size_t to, const std::vector<text::TextFontRun>& runs) {
+        if (fontRuns_.touching(from, to) == runs) {
+            return false;
+        }
+        fontRuns_.replace(from, to, runs);
+        control_.style().markDirty();
+        return true;
+    }
+
     SyncReturn TextController::handleModelAfterChar(text::TextModel& /*sender*/, size_t offset, char16_t /*ch*/, text::CharChangeKind kind) {
         if (kind == text::CharChangeKind::Inserted) {
             adjustRunsForEdit(offset, 0, 1);
@@ -4740,6 +4749,7 @@ namespace newui {
         }
         if (!layerColors_.has_value()) {
             layerColors_.emplace();
+            appendTokenColors(0, controller_->model().length(), *layerColors_);
             for (StyleLayer& layer : styleLayers_) {
                 catchUp(layer);
                 const text::ExpandedStyleLayer expanded = text::expandStyleLayer(*styleSheet_, layer.ranges);
@@ -4762,6 +4772,7 @@ namespace newui {
         const text::TextRange visible = controller_->visibleText(visibleHeight);
         std::vector<text::TextColorRun> runs;
         std::vector<text::TextOverlayRun> overlays;
+        appendTokenColors(visible.start(), visible.end(), runs);
         for (const StyleLayer& layer : styleLayers_) {
             if (layer.expanded.colored) {
                 const text::ExpandedStyleLayer expanded =
@@ -4776,6 +4787,7 @@ namespace newui {
 
     SyncReturn TextControl::handleRunsAdjusted(TextController& /*sender*/, std::size_t start, std::size_t removed, std::size_t inserted) {
         layerColors_.reset();
+        tokens_.edit({ start, removed, inserted });
         if (styleLayers_.empty()) {
             return SyncReturn::Ignored;
         }
@@ -4989,12 +5001,13 @@ namespace newui {
             return all;
         };
         if ((kinds & kColorKind) != 0) {
-            controller_->setColorRuns({});   // repaints
-            colorsFromLayers_ = true;
-            layerColors_.reset();
+            colorFromLayers();
         }
         if ((kinds & kFontKind) != 0) {
-            setFontRuns(gather(&text::ExpandedStyleLayer::fontRuns));
+            std::vector<text::TextFontRun> runs = tokenFontRuns(0, controller_->model().length());
+            const std::vector<text::TextFontRun> layers = gather(&text::ExpandedStyleLayer::fontRuns);
+            runs.insert(runs.end(), layers.begin(), layers.end());
+            setFontRuns(std::move(runs));
         }
         if ((kinds & kDecorationKind) != 0) {
             setDecorations(gather(&text::ExpandedStyleLayer::decorations));
@@ -5002,6 +5015,92 @@ namespace newui {
         if ((kinds & kAnnotationKind) != 0) {
             setLineAnnotations(gather(&text::ExpandedStyleLayer::annotations));
         }
+    }
+
+    void TextControl::colorFromLayers() {
+        controller_->setColorRuns({});   // repaints
+        colorsFromLayers_ = true;
+        layerColors_.reset();
+    }
+
+    void TextControl::setTokenStyles(std::vector<std::string> names) {
+        if (names != tokenStyles_) {
+            tokenStyles_ = std::move(names);
+            restyle();
+        }
+    }
+
+    std::vector<const TextStyle*> TextControl::tokenLooks() const {
+        std::vector<const TextStyle*> looks;
+        for (const std::string& name : tokenStyles_) {
+            looks.push_back(styleSheet_ != nullptr && !name.empty() ? styleSheet_->style(name) : nullptr);
+        }
+        return looks;
+    }
+
+    void TextControl::setTokens(std::size_t from, std::size_t to, text::TokenRuns tokens) {
+        tokens_.replace(from, to, std::move(tokens));
+        layerColors_.reset();
+        if (!colorsFromLayers_) {
+            colorFromLayers();
+        }
+        const text::TextRange visible = controller_->visibleText(controller_->textArea().height());
+        if (visible.isEmpty() || (from < visible.end() && visible.start() < to)) {   // empty: not laid out yet
+            style().markDirty();
+        }
+        const bool layerFonts = std::any_of(styleLayers_.begin(), styleLayers_.end(),
+            [](const StyleLayer& layer) { return !layer.expanded.fontRuns.empty(); });
+        if (layerFonts) {
+            rebuildStyles(kFontKind);   // the layers' come after them
+        } else if (controller_->replaceFontRuns(from, to, tokenFontRuns(from, to))) {
+            onContentSizeChanged(*this);
+        }
+    }
+
+    void TextControl::clearTokens() {
+        if (!tokens_.empty()) {
+            tokens_.clear();
+            rebuildStyles(kColorKind | kFontKind);
+        }
+    }
+
+    std::string TextControl::tokenStyleAt(std::size_t offset) const {
+        std::string name;
+        tokens_.visit(offset, offset + 1, [&](const text::TextToken& token) {
+            name = token.kind < tokenStyles_.size() ? tokenStyles_[token.kind] : std::string();
+        });
+        return name;
+    }
+
+    void TextControl::appendTokenColors(std::size_t from, std::size_t to, std::vector<text::TextColorRun>& runs) const {
+        const std::vector<const TextStyle*> looks = tokenLooks();
+        tokens_.visit(from, to, [&](const text::TextToken& token) {
+            const TextStyle* style = token.kind < looks.size() ? looks[token.kind] : nullptr;
+            if (style != nullptr && !style->color().isNull()) {
+                runs.push_back(text::TextColorRun{ token.start, token.length, style->color() });
+            }
+        });
+    }
+
+    std::vector<text::TextFontRun> TextControl::tokenFontRuns(std::size_t from, std::size_t to) const {
+        std::vector<text::TextFontRun> runs;
+        std::vector<text::TextFontRun> fonts;   // by kind; of no length when it has none
+        bool any = false;
+        for (const TextStyle* style : tokenLooks()) {
+            fonts.emplace_back();
+            any = (style != nullptr && text::fontRunOf(*style, 0, 1, fonts.back())) || any;
+        }
+        if (any) {
+            tokens_.visit(from, to, [&](const text::TextToken& token) {
+                if (token.kind < fonts.size() && fonts[token.kind].length > 0) {
+                    runs.push_back(fonts[token.kind]);
+                    const std::size_t end = token.start + token.length < to ? token.start + token.length : to;
+                    runs.back().start = token.start > from ? token.start : from;
+                    runs.back().length = end - runs.back().start;
+                }
+            });
+        }
+        return runs;
     }
 
     void TextControl::paint(BLContext& ctx) {

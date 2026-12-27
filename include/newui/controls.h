@@ -1568,6 +1568,9 @@ namespace newui {
         // keep-in-step contract as setColorRuns(); bold can change the content size.
         //@reflect ignore=true
         const std::vector<text::TextFontRun>& fontRuns() const { return fontRuns_.all(); }
+        // Only what is in [from, to), for runs in the text's order and apart. False, with nothing done, when they are these.
+        //@reflect ignore=true
+        bool replaceFontRuns(std::size_t from, std::size_t to, const std::vector<text::TextFontRun>& runs);
         //@reflect ignore=true
         void setFontRuns(std::vector<text::TextFontRun> runs) { fontRuns_.set(std::move(runs)); control_.style().markDirty(); }
 
@@ -2311,6 +2314,23 @@ namespace newui {
         std::size_t styleLayerCount() const { return styleLayers_.size(); }
         void restyle();
 
+        // The looks of a large text's words (a lexer's millions of tokens), drawn under the style layers: a token's kind is
+        // an index into `names`, styles in the sheet ("" or one it does not have: none). Only a style's color and its font
+        // (bold, italic, ...) count. Kept small, and not part of styledRanges(); edits move them along with the text.
+        //@reflect ignore=true
+        void setTokenStyles(std::vector<std::string> names);
+        // Replaces the tokens in [from, to), offsets in the text as it is now; tokens' own are in there too. The rest stay as
+        // they are, so what an edit did not change costs nothing.
+        //@reflect ignore=true
+        void setTokens(std::size_t from, std::size_t to, text::TokenRuns tokens);
+        //@reflect ignore=true
+        void clearTokens();
+        //@reflect ignore=true
+        const text::TokenRuns& tokens() const { return tokens_; }
+        // The style of the token that covers offset; "" when none does.
+        //@reflect ignore=true
+        std::string tokenStyleAt(std::size_t offset) const;
+
         // See TextController::setDecorations().
         //@reflect ignore=true
         const std::vector<text::TextDecoration>& decorations() const { return controller_->decorations(); }
@@ -2466,6 +2486,11 @@ namespace newui {
         void replaceLayer(std::size_t layer, std::vector<text::TextStyleRange> ranges, text::ExpandedStyleLayer expanded);
         // Rebuilds the controller's run lists named by `kinds` from every layer.
         void rebuildStyles(unsigned kinds);
+        // The token kinds' styles in the sheet; null for one it does not have.
+        std::vector<const TextStyle*> tokenLooks() const;
+        void appendTokenColors(std::size_t from, std::size_t to, std::vector<text::TextColorRun>& runs) const;
+        std::vector<text::TextFontRun> tokenFontRuns(std::size_t from, std::size_t to) const;
+        void colorFromLayers();
 
         TextStyleSheet* styleSheet_ = nullptr;
         mutable std::vector<StyleLayer> styleLayers_;
@@ -2473,6 +2498,8 @@ namespace newui {
         mutable std::size_t styleEditsBase_ = 0;
         bool colorsFromLayers_ = false;   // else from setColorRuns()
         mutable std::optional<std::vector<text::TextColorRun>> layerColors_;   // colorRuns(), once asked for
+        text::TokenRuns tokens_;
+        std::vector<std::string> tokenStyles_;
         text::TextRenderer renderer_;
         ThemedEditStyle* editStyle_ = nullptr;
 

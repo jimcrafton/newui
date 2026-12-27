@@ -4,6 +4,7 @@
 #include <atomic>
 #include <cstddef>
 #include <limits>
+#include <iterator>
 #include <memory>
 #include <utility>
 #include <vector>
@@ -60,16 +61,18 @@ namespace newui::text {
     }
 
     // Ranges of a text (Item: start, length) that stay on it through its edits. Made for a large text's millions of
-    // them: an edit is only written down, touching() moves just the ones it gives back, and a copy shares them. For one
+    // them: they are in blocks, an edit changes the ones it touches and shifts the others, and a copy shares them. For one
     // thread, reading too.
     template <typename Item>
     class EditedRuns {
     public:
-        bool empty() const { return items_ == nullptr || items_->empty(); }
+        bool empty() const { return blocks_ == nullptr || blocks_->empty(); }
 
         void set(std::vector<Item> items) {
-            items_ = std::make_shared<std::vector<Item>>(std::move(items));
-            index();
+            auto blocks = std::make_shared<std::vector<Block>>();
+            appendBlocks(*blocks, std::move(items));
+            blocks_ = std::move(blocks);
+            all_ = nullptr;
             edits_.clear();
             version_ = nextVersion();
         }
@@ -80,61 +83,117 @@ namespace newui::text {
             grown_ += edit.inserted - edit.removed;
             if (!edits_.empty() && edits_.back().edit.join(edit)) {
                 edits_.back().last = editCount_;
+            } else {
+                log(edit);
+            }
+            if (empty()) {
                 return;
             }
-            edits_.push_back({ edit, editCount_ });
-            if (edits_.size() > kMaxEdits) {
-                catchUp();
+            std::vector<Block>& blocks = change();
+            std::size_t kept = 0;
+            for (Block& block : blocks) {
+                if (block.last > edit.start) {
+                    if (block.first >= edit.start + edit.removed) {
+                        block.shift += edit.inserted - edit.removed;
+                        block.first = edit.moved(block.first);
+                        block.last = edit.moved(block.last);
+                    } else {
+                        std::vector<Item> items = itemsOf(block);
+                        adjustForEdit(items, edit);
+                        if (items.empty()) {
+                            continue;
+                        }
+                        block = blockOf(std::move(items));
+                    }
+                }
+                if (&blocks[kept] != &block) {
+                    blocks[kept] = std::move(block);
+                }
+                ++kept;
             }
+            blocks.resize(kept);
+        }
+
+        // Puts with in the place of what is in [from, to); an item reaching into it from outside is cut. For items in the
+        // text's order and apart from each other.
+        void replace(std::size_t from, std::size_t to, const std::vector<Item>& with) {
+            if (from >= to) {
+                return;
+            }
+            // Known to editedSince() as an edit there that leaves the text as long as it was.
+            ++editCount_;
+            log({ from, to - from, to - from });
+            if (blocks_ == nullptr) {
+                blocks_ = std::make_shared<std::vector<Block>>();
+            }
+            std::vector<Block>& blocks = change();
+            std::size_t first = 0;
+            while (first < blocks.size() && blocks[first].last <= from) {
+                ++first;
+            }
+            std::size_t end = first;
+            while (end < blocks.size() && blocks[end].first < to) {
+                ++end;
+            }
+            if (first == end && first > 0) {
+                --first;   // with goes into a block there is, not one of its own
+            }
+            std::vector<Item> items;
+            std::vector<Item> after;
+            for (std::size_t i = first; i < end; ++i) {
+                for (Item& item : itemsOf(blocks[i])) {
+                    const std::size_t stop = item.start + item.length;
+                    if (stop > to) {
+                        after.push_back(item);
+                        after.back().start = item.start > to ? item.start : to;
+                        after.back().length = stop - after.back().start;
+                    }
+                    if (item.start < from) {
+                        item.length = (stop < from ? stop : from) - item.start;
+                        items.push_back(std::move(item));
+                    }
+                }
+            }
+            items.insert(items.end(), with.begin(), with.end());
+            items.insert(items.end(), std::make_move_iterator(after.begin()), std::make_move_iterator(after.end()));
+            std::vector<Block> made;
+            appendBlocks(made, std::move(items));
+            const auto at = blocks.erase(blocks.begin() + static_cast<std::ptrdiff_t>(first), blocks.begin() + static_cast<std::ptrdiff_t>(end));
+            blocks.insert(at, std::make_move_iterator(made.begin()), std::make_move_iterator(made.end()));
         }
 
         // All of them, in the order given. Costs a walk over them after an edit.
         const std::vector<Item>& all() const {
             static const std::vector<Item> kNone;
-            catchUp();
-            return items_ != nullptr ? *items_ : kNone;
+            if (empty()) {
+                return kNone;
+            }
+            if (all_ == nullptr) {
+                auto all = std::make_shared<std::vector<Item>>();
+                for (const Block& block : *blocks_) {
+                    std::vector<Item> items = itemsOf(block);
+                    all->insert(all->end(), std::make_move_iterator(items.begin()), std::make_move_iterator(items.end()));
+                }
+                all_ = std::move(all);
+            }
+            return *all_;
         }
 
         // The ones that share a character with [from, to), in the order given.
         std::vector<Item> touching(std::size_t from, std::size_t to) const {
             std::vector<Item> found;
-            if (items_ == nullptr) {
+            if (empty()) {
                 return found;
             }
-            // Where [from, to) was before the edits: a stretch that holds it, as its ends may be in text put in since.
-            std::size_t low = from;
-            std::size_t high = to;
-            for (std::size_t i = edits_.size(); i-- > 0;) {
-                const TextEdit& edit = edits_[i].edit;
-                const std::size_t end = edit.start + edit.inserted;
-                low = low < edit.start ? low : low >= end ? low - edit.inserted + edit.removed : edit.start;
-                if (to != std::numeric_limits<std::size_t>::max()) {
-                    high = high < edit.start ? high : high >= end ? high - edit.inserted + edit.removed : edit.start + edit.removed;
-                }
-            }
-            for (std::size_t block = 0; block < blocks_->size(); ++block) {
-                if ((*blocks_)[block].first > high || (*blocks_)[block].second < low) {
+            for (const Block& block : *blocks_) {
+                if (block.first >= to || block.last <= from) {
                     continue;
                 }
-                const std::size_t end = (block + 1) * kBlockItems < items_->size() ? (block + 1) * kBlockItems : items_->size();
-                for (std::size_t i = block * kBlockItems; i < end; ++i) {
-                    const Item& item = (*items_)[i];
-                    if (item.start > high || item.start + item.length < low) {
-                        continue;
-                    }
-                    std::size_t start = item.start;
-                    std::size_t stop = item.start + item.length;
-                    for (const Logged& logged : edits_) {
-                        start = logged.edit.moved(start);
-                        stop = logged.edit.movedEnd(stop);
-                        if (stop <= start) {
-                            break;   // swallowed
-                        }
-                    }
-                    if (stop > start && start < to && stop > from) {
+                for (const Item& item : *block.items) {
+                    const std::size_t start = item.start + block.shift;
+                    if (start < to && start + item.length > from && item.length > 0) {
                         found.push_back(item);
                         found.back().start = start;
-                        found.back().length = stop - start;
                     }
                 }
             }
@@ -152,7 +211,6 @@ namespace newui::text {
                 return false;
             }
             stretch = { std::numeric_limits<std::size_t>::max(), 0 };
-            growth = 0;
             for (const Logged& logged : edits_) {
                 if (logged.last <= earlier.editCount_) {
                     continue;
@@ -168,8 +226,15 @@ namespace newui::text {
         }
 
     private:
-        static constexpr std::size_t kMaxEdits = 64;        // past this the items catch up
-        static constexpr std::size_t kBlockItems = 1024;
+        static constexpr std::size_t kMaxEdits = 64;        // more are not known to editedSince()
+        static constexpr std::size_t kBlockItems = 1024;    // up to twice as many
+
+        struct Block {
+            std::shared_ptr<const std::vector<Item>> items;   // not empty; their starts are without shift
+            std::size_t shift = 0;                            // wrapping around
+            std::size_t first = 0;                            // the first start and the last end, with it
+            std::size_t last = 0;
+        };
 
         struct Logged {
             TextEdit edit;
@@ -181,43 +246,61 @@ namespace newui::text {
             return ++last;
         }
 
-        void catchUp() const {
-            if (edits_.empty()) {
+        static Block blockOf(std::vector<Item> items) {
+            Block block;
+            block.first = std::numeric_limits<std::size_t>::max();
+            for (const Item& item : items) {
+                block.first = item.start < block.first ? item.start : block.first;
+                block.last = item.start + item.length > block.last ? item.start + item.length : block.last;
+            }
+            block.items = std::make_shared<const std::vector<Item>>(std::move(items));
+            return block;
+        }
+
+        static void appendBlocks(std::vector<Block>& blocks, std::vector<Item> items) {
+            if (items.empty()) {
                 return;
             }
-            if (items_ != nullptr && !items_->empty()) {
-                if (items_.use_count() > 1) {
-                    items_ = std::make_shared<std::vector<Item>>(*items_);   // a copy still needs the old ones
-                }
-                for (const Logged& logged : edits_) {
-                    adjustForEdit(*items_, logged.edit);
-                }
-                index();
+            if (items.size() <= kBlockItems * 2) {
+                blocks.push_back(blockOf(std::move(items)));
+                return;
             }
-            forgotten_ = editCount_;
-            edits_.clear();
+            for (std::size_t i = 0; i < items.size(); i += kBlockItems) {
+                const std::size_t end = items.size() - i < kBlockItems ? items.size() : i + kBlockItems;
+                blocks.push_back(blockOf(std::vector<Item>(std::make_move_iterator(items.begin() + static_cast<std::ptrdiff_t>(i)),
+                    std::make_move_iterator(items.begin() + static_cast<std::ptrdiff_t>(end)))));
+            }
         }
 
-        void index() const {
-            auto blocks = std::make_shared<std::vector<std::pair<std::size_t, std::size_t>>>();
-            blocks->reserve(items_->size() / kBlockItems + 1);
-            for (std::size_t i = 0; i < items_->size(); ++i) {
-                const std::size_t start = (*items_)[i].start;
-                const std::size_t end = start + (*items_)[i].length;
-                if (i % kBlockItems == 0) {
-                    blocks->emplace_back(start, end);
-                } else {
-                    blocks->back().first = start < blocks->back().first ? start : blocks->back().first;
-                    blocks->back().second = end > blocks->back().second ? end : blocks->back().second;
-                }
+        static std::vector<Item> itemsOf(const Block& block) {
+            std::vector<Item> items = *block.items;
+            for (Item& item : items) {
+                item.start += block.shift;
             }
-            blocks_ = std::move(blocks);
+            return items;
         }
 
-        mutable std::shared_ptr<std::vector<Item>> items_;   // as they were before edits_
-        mutable std::shared_ptr<const std::vector<std::pair<std::size_t, std::size_t>>> blocks_;   // each kBlockItems items' first start and last end
-        mutable std::vector<Logged> edits_;
-        mutable std::size_t forgotten_ = 0;   // edits up to this one are not in edits_ any more
+        // The blocks, this one's own: a copy may share the list.
+        std::vector<Block>& change() {
+            all_ = nullptr;
+            if (blocks_.use_count() > 1) {
+                blocks_ = std::make_shared<std::vector<Block>>(*blocks_);
+            }
+            return *blocks_;
+        }
+
+        void log(const TextEdit& edit) {
+            if (edits_.size() == kMaxEdits) {
+                edits_.clear();
+                forgotten_ = editCount_ - 1;
+            }
+            edits_.push_back({ edit, editCount_ });
+        }
+
+        std::shared_ptr<std::vector<Block>> blocks_;
+        mutable std::shared_ptr<const std::vector<Item>> all_;   // made when asked for
+        std::vector<Logged> edits_;
+        std::size_t forgotten_ = 0;           // edits up to this one are not in edits_ any more
         std::size_t version_ = 0;
         std::size_t editCount_ = 0;
         std::size_t grown_ = 0;               // by all edits, wrapping around

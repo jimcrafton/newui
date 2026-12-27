@@ -663,6 +663,94 @@ namespace newui::text {
         };
         Shape shape;
 
+        // What a line measures without a layout. In a font whose characters are all as wide as each other, printable ASCII
+        // and tabs in one row are as wide as their columns: DirectWrite takes 2 to 3 us for a line, a large file has
+        // millions. advance 0: not such a font.
+        struct FixedPitch {
+            float advance = 0.0f;
+            float height = 0.0f;
+            float baseline = 0.0f;
+            bool styles = false;   // bold and italic measure the same
+        };
+        FixedPitch fixedPitch;   // lastFormat's
+
+        static FixedPitch findFixedPitch(IDWriteTextFormat* format) {
+            std::wstring all;
+            for (wchar_t ch = L' '; ch <= L'~'; ++ch) {
+                all += ch;
+            }
+            const DWRITE_TEXT_RANGE whole{ 0, static_cast<UINT32>(all.size()) };
+            FixedPitch found;
+            for (int style = 0; style < 4; ++style) {   // 1: bold, 2: italic, 3: both
+                IDWriteTextLayoutPtr layout;
+                if (FAILED(DirectWriteResources::dwriteFactory().CreateTextLayout(all.c_str(), whole.length, format, 100000.0f, 1000.0f, &layout))) {
+                    return found;
+                }
+                layout->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+                if ((style & 1) != 0) {
+                    layout->SetFontWeight(DWRITE_FONT_WEIGHT_BOLD, whole);
+                }
+                if ((style & 2) != 0) {
+                    layout->SetFontStyle(DWRITE_FONT_STYLE_ITALIC, whole);
+                }
+                DWRITE_TEXT_METRICS metrics{};
+                DWRITE_LINE_METRICS row{};
+                UINT32 count = 0;
+                if (FAILED(layout->GetMetrics(&metrics)) || FAILED(layout->GetLineMetrics(&row, 1, &count)) || count != 1
+                        || metrics.height <= 0.0f || row.baseline <= 0.0f) {
+                    return found;
+                }
+                layout->GetClusterMetrics(nullptr, 0, &count);   // fails: it only tells how many
+                std::vector<DWRITE_CLUSTER_METRICS> clusters(count);
+                if (FAILED(layout->GetClusterMetrics(clusters.data(), count, &count))) {
+                    return found;
+                }
+                const float advance = metrics.widthIncludingTrailingWhitespace / static_cast<float>(all.size());
+                for (const DWRITE_CLUSTER_METRICS& cluster : clusters) {
+                    if (std::fabs(cluster.width - advance * static_cast<float>(cluster.length)) > 0.001f) {
+                        return found;
+                    }
+                }
+                if (style == 0) {
+                    found = { advance, metrics.height, row.baseline, false };
+                } else if (std::fabs(advance - found.advance) > 0.001f || metrics.height != found.height || row.baseline != found.baseline) {
+                    return found;
+                }
+            }
+            found.styles = true;
+            return found;
+        }
+
+        // False: the line needs a layout.
+        bool measureFixedPitch(Line& line, std::size_t tabWidth) const {
+            if (fixedPitch.advance <= 0.0f || line.text.empty()) {
+                return false;
+            }
+            for (const TextFontRun& run : line.fontRuns) {
+                if (!run.fontName.empty() || run.fontSize > 0.0f || ((run.bold || run.italic) && !fixedPitch.styles)) {
+                    return false;
+                }
+            }
+            std::size_t column = 0;
+            for (const char16_t ch : line.text) {
+                if (ch >= u' ' && ch <= u'~') {
+                    ++column;
+                } else if (ch == u'\t' && tabWidth > 0) {
+                    column += tabWidth - column % tabWidth;
+                } else {
+                    return false;
+                }
+            }
+            const float width = static_cast<float>(column) * fixedPitch.advance;
+            if (shape.wordWrap && width > shape.maxWidth - 1.0f) {
+                return false;   // perhaps several rows
+            }
+            line.width = width;
+            line.height = fixedPitch.height;
+            line.baseline = fixedPitch.baseline;
+            return true;
+        }
+
         // The layouts made lately, by layoutId.
         struct Made {
             IDWriteTextLayoutPtr layout;
@@ -873,6 +961,7 @@ namespace newui::text {
                     impl_->digitWidth = metrics.widthIncludingTrailingWhitespace / 4.0f;
                 }
             }
+            impl_->fixedPitch = Impl::findFixedPitch(format);
         }
         impl_->shape = { format, maxWidth, maxHeight, wordWrap, tabWidth > 0 ? static_cast<float>(tabWidth) * impl_->digitWidth : 0.0f };
 
@@ -880,7 +969,19 @@ namespace newui::text {
         // Measures a line, from its text and font runs.
         bool failed = false;
         float emptyLineHeight = 0.0f;   // an empty layout can report 0 - use one space's line height
+        Impl::Line emptyLine;           // measured: they all are the same
         auto layOut = [&](Impl::Line& line) {
+            const bool noText = line.text.empty() && line.fontRuns.empty();
+            if (noText && emptyLine.layoutId != 0) {
+                line.height = emptyLine.height;
+                line.width = emptyLine.width;
+                line.baseline = emptyLine.baseline;
+            }
+            if ((noText && emptyLine.layoutId != 0) || impl_->measureFixedPitch(line, tabWidth)) {
+                line.layoutId = impl_->nextLayoutId++;
+                ++impl_->lastBuilt;
+                return;
+            }
             const IDWriteTextLayoutPtr layout = impl_->makeLayout(line);
             if (layout == nullptr) {
                 failed = true;
@@ -910,6 +1011,9 @@ namespace newui::text {
             if (!line.fontRuns.empty()) {
                 // DirectWrite drops a font no layout uses, and loading an italic one again takes longer than the line.
                 impl_->keep(line.layoutId, layout);
+            }
+            if (noText) {
+                emptyLine = line;
             }
             ++impl_->lastBuilt;
         };

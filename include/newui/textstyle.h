@@ -3,6 +3,7 @@
 #include "newui/color.h"
 #include "newui/component.h"
 #include "newui/text.h"
+#include "newui/tokenruns.h"
 
 #include <cstddef>
 #include <string>
@@ -163,6 +164,9 @@ namespace newui {
             Color color;
             CompositeMode mode = CompositeMode::SrcOver;
         };
+
+        // The font run a style asks for over [start, +length); false when it asks for none.
+        bool fontRunOf(const TextStyle& style, std::size_t start, std::size_t length, TextFontRun& run);
 
         // One layer's ranges resolved in a sheet, its overlays not yet composited (they need every
         // layer's colors, see composeOverlays()). Only reads the sheet: safe on a worker thread while

@@ -335,6 +335,73 @@ TEST(TextLayoutEngine, AFontRunChangeRelaysOnlyItsLines) {
     EXPECT_EQ(engine.fullLayouts(), 1u);
 }
 
+TEST(TextLayoutEngine, FillingAnEmptyTextLaysItOutOnce) {
+    TextLayoutEngine engine;
+    newui::Font font = testFont();
+    TextStorage storage;
+    ASSERT_TRUE(engine.update(storage, font, 500.0f, 200.0f, false));
+    storage.insert(0, tenLines());
+    ASSERT_TRUE(engine.update(storage, font, 500.0f, 200.0f, false));
+    EXPECT_EQ(engine.layoutsBuiltLastUpdate(), 10u);
+    EXPECT_EQ(engine.fullLayouts(), 1u) << "the empty text's";
+    expectSameAsFresh(engine, storage, font, {});
+}
+
+// Lines the engine may measure without a layout, against the same ones with a font run that names the font they have
+// anyway: those always get a layout.
+TEST(TextLayoutEngine, AFixedPitchFontsLinesMeasureAsTheirLayouts) {
+    std::mt19937 random(20261226);
+    std::vector<std::u16string> texts = { u"", u" ", u"a", u"\t", u"a\tb", u"abcd\tb", u"\t\tx\t", u"trailing  ", u"a -> b => c != d <=> e == f /* www */ fi ffl",
+        u"caf\u00E9", u"\u4F60\u597D", u"x\u0001y" };
+    for (int i = 0; i < 60; ++i) {
+        std::u16string text;
+        for (std::size_t length = random() % 90; text.size() < length;) {
+            text += random() % 12 == 0 ? u'\t' : static_cast<char16_t>(u' ' + random() % 95);
+        }
+        texts.push_back(text);
+    }
+    std::size_t fonts = 0;
+    for (const char* name : { "Consolas", "Cascadia Mono", "Cascadia Code", "Courier New", "Lucida Console", "Segoe UI", "Arial" }) {
+        const auto& all = newui::FontManager::listFonts();
+        if (std::none_of(all.begin(), all.end(), [&](const auto& font) { return font.name == name; })) {
+            continue;
+        }
+        ++fonts;
+        for (const float size : { 9.0f, 13.0f, 16.5f }) {
+            for (const std::size_t tabWidth : { std::size_t(4), std::size_t(3), std::size_t(0) }) {
+                for (const bool wrap : { false, true }) {
+                    for (std::size_t i = 0; i < texts.size(); ++i) {
+                        SCOPED_TRACE(std::string(name) + " " + std::to_string(size) + " tab " + std::to_string(tabWidth) + " wrap " + std::to_string(wrap) + " text " + std::to_string(i));
+                        const newui::Font font(name, size);
+                        const TextStorage storage(texts[i]);
+                        std::vector<TextFontRun> style;
+                        if (i % 4 != 0 && !texts[i].empty()) {
+                            style = { boldRun(0, texts[i].size() / 2 + 1) };
+                            style[0].bold = i % 4 != 1;
+                            style[0].italic = i % 4 != 2;
+                        }
+                        std::vector<TextFontRun> named = style;
+                        if (!texts[i].empty()) {
+                            named.push_back(TextFontRun{ 0, texts[i].size() });
+                            named.back().fontName = name;
+                        }
+                        TextLayoutEngine quick;
+                        TextLayoutEngine full;
+                        ASSERT_TRUE(quick.update(storage, font, 300.0f, 200.0f, wrap, style, {}, tabWidth));
+                        ASSERT_TRUE(full.update(storage, font, 300.0f, 200.0f, wrap, named, {}, tabWidth));
+                        ASSERT_NEAR(quick.contentWidth(), full.contentWidth(), 0.02f);
+                        ASSERT_FLOAT_EQ(quick.contentHeight(), full.contentHeight());
+                        ASSERT_FLOAT_EQ(quick.lineBaseline(0), full.lineBaseline(0));
+                    }
+                }
+            }
+        }
+    }
+#if defined(_WIN32)
+    EXPECT_GE(fonts, 3u);
+#endif
+}
+
 TEST(TextLayoutEngine, TheSameLookFromOtherFontRunsRelaysNothing) {
     TextLayoutEngine engine;
     newui::Font font = testFont();
@@ -680,6 +747,78 @@ TEST(EditedRuns, TouchingAnswersLikeTheMovedRuns) {
         }
     }
     ASSERT_EQ(runs.all(), plain);
+}
+
+TEST(TextLayoutEngine, AStretchOfFontRunsReplacedMatchesAFreshLayout) {
+    std::mt19937 random(20261229);
+    const auto pick = [&](std::size_t below) { return static_cast<std::size_t>(random() % below); };
+    std::u16string text;
+    for (int i = 0; i < 1500; ++i) {
+        text += i % 3 == 0 ? u"abcdef gh\n" : i % 3 == 1 ? u"\n" : u"ab\nabcd\n";
+    }
+    newui::Font font = testFont();
+    TextStorage storage(text);
+    EditedRuns<TextFontRun> runs;
+    std::vector<TextFontRun> plain;
+    TextLayoutEngine engine;
+    for (int round = 0; round < 250; ++round) {
+        SCOPED_TRACE("round " + std::to_string(round));
+        for (std::size_t n = 1 + pick(4); n > 0; --n) {   // some of them between two layouts
+            if (pick(2) == 0) {
+                const std::size_t at = pick(storage.length() + 1);
+                const std::size_t left = storage.length() - at;
+                const std::size_t removed = pick(2) == 0 ? pick((left < 5 ? left : 5) + 1) : 0;
+                const std::u16string inserted = pick(2) == 0 ? u"x\n" : u"y";
+                storage.replace(TextRange(at, removed), inserted);
+                runs.edit({ at, removed, inserted.size() });
+                newui::text::adjustForEdit(plain, TextEdit{ at, removed, inserted.size() });
+                continue;
+            }
+            const std::size_t from = pick(storage.length());
+            const std::size_t to = from + 1 + pick(round % 5 == 0 ? storage.length() - from : (storage.length() - from) / 20 + 1);
+            std::vector<TextFontRun> with;
+            for (std::size_t at = from; at < to; at += 6) {
+                if (pick(3) != 0) {
+                    with.push_back(boldRun(at, to - at < 3 ? to - at : 3));
+                    with.back().fontSize = static_cast<float>(10 + pick(3));
+                }
+            }
+            runs.replace(from, to, with);
+            std::vector<TextFontRun> all;
+            for (TextFontRun run : plain) {
+                if (run.start < from) {
+                    run.length = run.start + run.length < from ? run.length : from - run.start;
+                    all.push_back(run);
+                }
+            }
+            all.insert(all.end(), with.begin(), with.end());
+            for (TextFontRun run : plain) {
+                const std::size_t end = run.start + run.length;
+                if (end > to) {
+                    run.start = run.start > to ? run.start : to;
+                    run.length = end - run.start;
+                    all.push_back(run);
+                }
+            }
+            plain = all;
+        }
+        const std::size_t from = pick(storage.length());
+        std::vector<TextFontRun> expected;
+        for (const TextFontRun& run : plain) {
+            if (run.start < from + 50 && run.start + run.length > from) {
+                expected.push_back(run);
+            }
+        }
+        ASSERT_EQ(runs.touching(from, from + 50), expected);
+        ASSERT_TRUE(engine.update(storage, runs, font, 500.0f, 200.0f, false, {}, 4, {}));
+        if (round % 10 == 0) {
+            ASSERT_EQ(runs.all(), plain);
+            expectSameAsFresh(engine, storage, font, plain);
+        }
+        if (::testing::Test::HasFailure()) {
+            return;
+        }
+    }
 }
 
 TEST(TextLayoutEngine, FontRunsMovedWithTheTextMatchAFreshLayout) {

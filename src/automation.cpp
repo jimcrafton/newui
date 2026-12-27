@@ -571,7 +571,13 @@ std::string textStylesReply(const Request& request) {
         return failure(request, "'" + request.text("name") + "' is not a TextControl");
     }
     std::string ranges;
-    for (const text::TextStyleRange& range : edit->styledRanges()) {
+    std::vector<text::TextStyleRange> all;
+    for (const text::TextToken& token : edit->tokens().all()) {   // under the layers
+        all.push_back({ token.start, token.length, edit->tokenStyleAt(token.start) });
+    }
+    const std::vector<text::TextStyleRange> layers = edit->styledRanges();
+    all.insert(all.end(), layers.begin(), layers.end());
+    for (const text::TextStyleRange& range : all) {
         ranges += (ranges.empty() ? "" : ",") + std::string("{\"start\":") + std::to_string(range.start) +
                   ",\"length\":" + std::to_string(range.length) + ",\"style\":" + quote(range.style) + "}";
     }
