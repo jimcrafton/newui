@@ -2,6 +2,7 @@
 #include "newui/application.h"
 #include "newui/clipboardmgr.h"
 #include "newui/dragndrop.h"
+#include "controls_platform.h"
 #include "rootview_platform.h"
 #include "newui/frame.h"
 #include "newui/mouse_constants.h"
@@ -726,6 +727,11 @@ namespace newui {
 				hoveredSubView_->style().markDirty();
 			}
 		}
+	}
+
+	void RootView::takeKeyboard(SubView* target) {
+		setFocusedSubView(target);
+		detail::focusNativeWindow(*this);
 	}
 
 	void RootView::setFocusedSubView(SubView* target) {

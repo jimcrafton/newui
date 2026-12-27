@@ -339,6 +339,10 @@ namespace newui {
         // or target's canBecomeFocused() (View::, view.h) returns false.
         void setFocusedSubView(SubView* target);
 
+        // setFocusedSubView(), and the window's keyboard too: for a command that moves the user here from another RootView
+        // of the window (an editor in a native child window of its own), which would go on getting the keys.
+        void takeKeyboard(SubView* target);
+
         // Walks focusedSubView_'s own parent() chain - starting at
         // focusedSubView_ itself, ending at this RootView - looking for
         // the first View whose canPerformCommand(cmd)/performCommand(cmd)
