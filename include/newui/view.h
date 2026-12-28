@@ -669,9 +669,10 @@ namespace newui {
         }
 
         // False: a press on this view, or on anything in it, leaves the keyboard focus where it is, the native one too - a
-        // toolbar, whose buttons act on what the user is typing in. True by default.
+        // toolbar, whose buttons act on what the user is typing in. A view in it can say true again (a drop-down list). One
+        // that says nothing does as its parent; true when none says.
         bool clickTakesFocus() const {
-            return clickTakesFocus_;
+            return clickTakesFocus_ ? *clickTakesFocus_ : (parent() == nullptr || parent()->clickTakesFocus());
         }
 
         void setClickTakesFocus(bool value) {
@@ -926,7 +927,7 @@ namespace newui {
 
         // Backs acceptsFocus()/setAcceptsFocus() above.
         bool acceptsFocus_ = false;
-        bool clickTakesFocus_ = true;
+        std::optional<bool> clickTakesFocus_;
 
         // Backs isFocusScope()/setFocusScope() and wantsTabKey()/
         // setWantsTabKey() above.

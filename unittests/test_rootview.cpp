@@ -3425,3 +3425,35 @@ TEST(UIColorManagerRoles, ApplicationRolesHaveDefaultsOfTheirOwn) {
     EXPECT_TRUE(newui::Color::fromUIColorRoleName("contentbackground", byName));
     EXPECT_NE(newui::UIColorManager::colorFor(newui::UIColorRole::MutedText), newui::UIColorManager::colorFor(newui::UIColorRole::ControlText));
 }
+
+TEST(RootViewMouseEvents, APressInAViewThatDoesNotTakeFocusLeavesItUnlessTheTargetSaysOtherwise) {
+    auto* root = new TestableRootView(nullptr, newui::Rect(0, 0, 200, 200), "root");
+    const auto add = [](newui::View& parent, float x, float width) {
+        auto* view = new newui::SubView();
+        view->setBounds(newui::Rect(x, 0, width, 50));
+        view->setVisible(true);
+        view->setAcceptsFocus(true);
+        parent.addChild(view);
+        return view;
+    };
+    newui::SubView* editor = add(*root, 0, 50);
+    newui::SubView* bar = add(*root, 50, 100);
+    newui::SubView* button = add(*bar, 0, 50);
+    newui::SubView* list = add(*bar, 50, 50);
+    bar->setClickTakesFocus(false);
+    list->setClickTakesFocus(true);
+
+    root->mouseDown(newui::Point(10, 10), 1, 0);
+    root->mouseUp(newui::Point(10, 10), 1, 0);
+    EXPECT_EQ(root->focusedSubView(), editor);
+    root->mouseDown(newui::Point(60, 10), 1, 0);
+    root->mouseUp(newui::Point(60, 10), 1, 0);
+    EXPECT_FALSE(button->clickTakesFocus());
+    EXPECT_EQ(root->focusedSubView(), editor);
+    root->mouseDown(newui::Point(110, 10), 1, 0);
+    root->mouseUp(newui::Point(110, 10), 1, 0);
+    EXPECT_EQ(root->focusedSubView(), list);
+
+    root->destroy();
+    delete root;
+}
