@@ -217,6 +217,30 @@ TEST(TreeController, ExpandingANodeRevealsItsChildrenInPlace) {
     EXPECT_EQ(controller.pathAt(3), (std::vector<std::size_t>{ 1u }));
 }
 
+TEST(TreeController, SettingAllExpandedPathsTellsOnce) {
+    TestOwner owner;
+    auto& controller = *owner.make<TreeController>();
+    auto& model = *new StubTreeModel();
+    controller.setModel(&model);
+    int told = 0;
+    controller.onDataChanged += [&told](TreeController&) {
+        ++told;
+        return SyncReturn(SyncReturn::Ignored);
+    };
+
+    controller.setExpandedPaths({ { 0u }, { 1u } });
+    EXPECT_EQ(told, 1);
+    EXPECT_EQ(controller.visibleCount(), 4u);
+    EXPECT_TRUE(controller.isExpanded({ 1u }));
+
+    controller.setExpandedPaths({ { 0u }, { 1u } });
+    EXPECT_EQ(told, 1);
+
+    controller.setExpandedPaths({});
+    EXPECT_EQ(told, 2);
+    EXPECT_EQ(controller.visibleCount(), 2u);
+}
+
 TEST(TreeController, CollapsingHidesChildrenAgain) {
     TestOwner owner;
     auto& controller = *owner.make<TreeController>();
