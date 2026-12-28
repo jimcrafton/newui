@@ -229,8 +229,8 @@ namespace newui {
     }
 
     SyncReturn Button::handlePressStart(View& /*sender*/, const Point& /*pt*/,
-            std::uint32_t /*btnMask*/, std::uint32_t /*keyMask*/) {
-        if (!isEnabled()) {
+            std::uint32_t btnMask, std::uint32_t /*keyMask*/) {
+        if (!isEnabled() || !isClickPress(btnMask)) {
             return SyncReturn::Ignored;
         }
         pressing_ = true;
@@ -413,8 +413,8 @@ namespace newui {
     }
 
     SyncReturn Toggle::handlePressStart(View& /*sender*/, const Point& /*pt*/,
-            std::uint32_t /*btnMask*/, std::uint32_t /*keyMask*/) {
-        if (!isEnabled()) {
+            std::uint32_t btnMask, std::uint32_t /*keyMask*/) {
+        if (!isEnabled() || !isClickPress(btnMask)) {
             return SyncReturn::Ignored;
         }
         pressing_ = true;
@@ -2268,8 +2268,8 @@ namespace newui {
     }
 
     SyncReturn ToolbarButton::handlePressStart(View& /*sender*/, const Point& /*pt*/,
-            std::uint32_t /*btnMask*/, std::uint32_t /*keyMask*/) {
-        if (!isEnabled()) {
+            std::uint32_t btnMask, std::uint32_t /*keyMask*/) {
+        if (!isEnabled() || !isClickPress(btnMask)) {
             return SyncReturn::Ignored;
         }
         pressing_ = true;
@@ -7250,8 +7250,8 @@ namespace newui {
     }
 
     SyncReturn DropDownList::handleMouseDown(View& /*sender*/, const Point& pt,
-            std::uint32_t /*btnMask*/, std::uint32_t /*keyMask*/) {
-        if (!isEnabled()) {
+            std::uint32_t btnMask, std::uint32_t /*keyMask*/) {
+        if (!isEnabled() || !isClickPress(btnMask)) {
             return SyncReturn::Ignored;
         }
         if (!buttonRect().contains(pt)) {

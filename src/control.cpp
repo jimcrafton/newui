@@ -1,4 +1,5 @@
 #include "newui/control.h"
+#include "newui/mouse_constants.h"
 #include "newui/rootview.h"
 #include "newui/runloop.h"
 
@@ -43,9 +44,13 @@ namespace newui {
         onMouseUp.add(this, &Control::handleTrackingMouseUp);
     }
 
+    bool Control::isClickPress(std::uint32_t btnMask) {
+        return btnMask == mbmUndefined || (btnMask & mbmLeftButton) != 0;
+    }
+
     SyncReturn Control::handleTrackingMouseDown(View& /*sender*/, const Point& /*pt*/,
-            std::uint32_t /*btnMask*/, std::uint32_t /*keyMask*/) {
-        if (!isEnabled()) {
+            std::uint32_t btnMask, std::uint32_t /*keyMask*/) {
+        if (!isEnabled() || !isClickPress(btnMask)) {
             return SyncReturn::Ignored;
         }
         tracking_ = true;

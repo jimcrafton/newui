@@ -119,6 +119,11 @@ namespace newui {
         // isDefaultControl() just changed: a control that draws the difference (Button) updates its look.
         virtual void defaultControlChanged() {}
 
+    protected:
+        // Whether a press with this onMouseDown mask is one that clicks: the left button's (or no button named), so a right
+        // press is free to open a menu.
+        static bool isClickPress(std::uint32_t btnMask);
+
     private:
         // This Control (or an ancestor) was enabled or disabled: a disabled one gives up focus and abandons a pending click.
         void enabledChanged();
