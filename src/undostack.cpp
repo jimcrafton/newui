@@ -1,5 +1,6 @@
 #include "newui/undostack.h"
 
+#include <algorithm>
 #include <iterator>
 #include <memory>
 
@@ -41,9 +42,37 @@ namespace newui {
     void UndoStack::clear() {
         undoStack_.clear();
         redoStack_.clear();
+        dropped_ = 0;
+    }
+
+    std::size_t UndoStack::memoryBytes() const {
+        std::size_t bytes = 0;
+        for (const UndoableAction& action : undoStack_) {
+            bytes += action.undoBytes;
+        }
+        for (const UndoableAction& action : redoStack_) {
+            bytes += action.redoBytes;
+        }
+        return bytes;
+    }
+
+    std::size_t UndoStack::trim() {
+        if (memoryLimit_ == 0 || holds_ > 0) {
+            return 0;
+        }
+        std::size_t bytes = memoryBytes();
+        std::size_t drop = 0;
+        while (bytes > memoryLimit_ && drop + 1 < undoStack_.size()) {
+            bytes -= undoStack_[drop].undoBytes;
+            ++drop;
+        }
+        undoStack_.erase(undoStack_.begin(), undoStack_.begin() + drop);
+        dropped_ += drop;
+        return drop;
     }
 
     void UndoStack::mergeSince(std::size_t mark, const std::string& description) {
+        mark -= std::min(mark, dropped_);
         if (mark >= undoStack_.size()) {
             return;
         }
@@ -56,6 +85,10 @@ namespace newui {
         undoStack_.erase(undoStack_.begin() + mark, undoStack_.end());
         UndoableAction merged;
         merged.description = description;
+        for (const UndoableAction& part : *parts) {
+            merged.undoBytes += part.undoBytes;
+            merged.redoBytes += part.redoBytes;
+        }
         merged.doIt = [parts]() {
             for (UndoableAction& part : *parts) {
                 if (part.doIt) {
@@ -74,6 +107,7 @@ namespace newui {
     }
 
     void UndoStack::rollbackTo(std::size_t mark) {
+        mark -= std::min(mark, dropped_);
         if (mark >= undoStack_.size()) {
             return;
         }
