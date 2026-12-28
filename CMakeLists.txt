@@ -201,6 +201,7 @@ add_library(newui STATIC
     "include/newui/command.h" "src/command.cpp"
     "include/newui/clipboardmgr.h"
     "include/newui/dibimage.h"
+    "include/newui/imagedecode.h" "src/imagedecode_platform.h" "src/imagedecode.cpp"
     "include/newui/dragndrop.h"
     "include/newui/component.h"
     "include/newui/componentsettings.h" "src/componentsettings.cpp"
@@ -247,6 +248,7 @@ if(WIN32)
         "src/win32/popuptool_win32.cpp"
         "src/win32/clipboardmgr_win32.cpp"
         "src/dibimage.cpp"
+        "src/win32/imagedecode_win32.cpp"
         "src/dragndrop.cpp"
         "include/newui/win32/enum_format_etc.h" "include/newui/win32/dragndrop_com.h" "src/enum_format_etc.cpp"
         "src/win32/toolframe_win32.cpp"
@@ -299,11 +301,12 @@ if(APPLE)
         "src/apple/stringutils_apple.cpp"
         "src/apple/runloop_apple.cpp"
         "src/apple/text_apple.cpp"
+        "src/apple/imagedecode_apple.cpp"
         "src/text.cpp"
         "src/popuptool.cpp"
         "src/apple/controls_apple.cpp"
         "src/apple/themedstyles_apple.cpp")
-    target_link_libraries(newui PUBLIC "-framework CoreText" "-framework CoreGraphics" "-framework CoreFoundation" "-framework IOSurface" "-framework Metal")
+    target_link_libraries(newui PUBLIC "-framework CoreText" "-framework CoreGraphics" "-framework ImageIO" "-framework CoreFoundation" "-framework IOSurface" "-framework Metal")
 
     # Windows, views and the application object: AppKit on macOS, inert stand-ins on iOS until there is a UIKit half.
     if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
@@ -428,6 +431,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         "src/linux/runloop_linux.cpp"
         "src/linux/fontmanager_linux.cpp" "src/linux/fontfallback_linux.cpp"
         "src/linux/text_linux.cpp"
+        "src/linux/imagedecode_linux.cpp"
         "src/linux/textshaping_linux.h" "src/linux/textshaping_linux.cpp" "src/linux/colorglyphs_linux.cpp"
         "src/linux/bundle_linux.cpp"
         "src/linux/specialfolders_linux.cpp"

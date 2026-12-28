@@ -126,12 +126,15 @@ namespace newui {
     }
 
     // The extension is added as the Windows dialog adds it: when the name typed has none.
-    bool Dialog::showSaveFile(NativeWindowHandle owner, const FileDialogOptions& options, std::string& outPath) {
+    bool Dialog::showSaveFile(NativeWindowHandle owner, const FileDialogOptions& options, std::string& outPath, std::size_t* outFilter) {
         std::vector<std::string> paths;
         if (!chooseFiles(detail::PortalFileRequest::Kind::Save, false, owner, options, paths)) {
             return false;
         }
         outPath = detail::withDefaultExtension(paths.front(), options.defaultExtension);
+        if (outFilter != nullptr) {
+            *outFilter = options.filter;
+        }
         return true;
     }
 

@@ -14,7 +14,7 @@ namespace newui {
 
     bool Dialog::showOpenFileMulti(NativeWindowHandle, const FileDialogOptions&, std::vector<std::string>&) { return false; }
 
-    bool Dialog::showSaveFile(NativeWindowHandle, const FileDialogOptions&, std::string&) { return false; }
+    bool Dialog::showSaveFile(NativeWindowHandle, const FileDialogOptions&, std::string&, std::size_t*) { return false; }
 
     bool Dialog::showBrowseForFolder(NativeWindowHandle, const FileDialogOptions&, std::string&) { return false; }
 

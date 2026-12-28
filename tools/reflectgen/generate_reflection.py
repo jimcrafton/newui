@@ -104,15 +104,19 @@ def main():
     for h in headers:
         include_args += ["--include", h]
 
-    reflectgen_cmd = [args.python, os.path.join(SCRIPT_DIR, "reflectgen.py"), *headers, "-o", args.output, *include_args]
+    reflectgen_args = [*headers, "-o", args.output, *include_args]
     if args.sizeof_probe:
-        reflectgen_cmd += ["--sizeof-probe", args.sizeof_probe]
+        reflectgen_args += ["--sizeof-probe", args.sizeof_probe]
     if args.register_function:
-        reflectgen_cmd += ["--register-function", args.register_function]
+        reflectgen_args += ["--register-function", args.register_function]
     if args.clang_args:
-        reflectgen_cmd.append("--")
-        reflectgen_cmd += args.clang_args
-    subprocess.run(reflectgen_cmd, check=True)
+        reflectgen_args.append("--")
+        reflectgen_args += args.clang_args
+    # In a file: with many headers they are longer than a Windows command line may be (32767 characters).
+    args_file = args.output + ".args.txt"
+    with open(args_file, "w", encoding="utf-8") as f:
+        f.write("\n".join(reflectgen_args))
+    subprocess.run([args.python, os.path.join(SCRIPT_DIR, "reflectgen.py"), "@" + args_file], check=True)
 
     print(f"generate_reflection: done in {time.perf_counter() - run_start:.2f}s total")
 

@@ -305,7 +305,7 @@ bool Dialog::showOpenFileMulti(NativeWindowHandle ownerNative, const FileDialogO
     return result;
 }
 
-bool Dialog::showSaveFile(NativeWindowHandle ownerNative, const FileDialogOptions& options, std::string& outPath) {
+bool Dialog::showSaveFile(NativeWindowHandle ownerNative, const FileDialogOptions& options, std::string& outPath, std::size_t* outFilter) {
     HWND owner = newui::win32::toHWND(ownerNative);
     ComScope com;
     if (!com.valid()) {
@@ -321,8 +321,15 @@ bool Dialog::showSaveFile(NativeWindowHandle ownerNative, const FileDialogOption
     std::vector<std::wstring> filterStorage;
     std::vector<COMDLG_FILTERSPEC> filterSpecs;
     ApplyCommonOptions(dialog, options, filterStorage, filterSpecs);
+    if (options.filter < options.filters.size()) {
+        dialog->SetFileTypeIndex(UINT(options.filter) + 1);   // counted from 1
+    }
 
     bool result = SUCCEEDED(dialog->Show(owner)) && ExtractResultPath(dialog, outPath);
+    UINT chosen = 0;
+    if (result && outFilter != nullptr) {
+        *outFilter = SUCCEEDED(dialog->GetFileTypeIndex(&chosen)) && chosen > 0 ? std::size_t(chosen) - 1 : options.filter;
+    }
     dialog->Release();
     return result;
 }
