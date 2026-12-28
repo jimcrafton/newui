@@ -156,6 +156,14 @@ namespace newui {
                     ctx.stroke_path(arrow);
                     break;
                 }
+                case GutterMarkKind::Suggestion: {
+                    // A light bulb: the glass, and two lines of its base.
+                    ctx.set_fill_style(BLRgba32(0xFFE8A317u));
+                    ctx.fill_circle(cx, cy - half * 0.25, half * 0.75);
+                    ctx.fill_rect(cx - half * 0.35, cy + half * 0.35, half * 0.7, half * 0.25);
+                    ctx.fill_rect(cx - half * 0.35, cy + half * 0.75, half * 0.7, half * 0.25);
+                    break;
+                }
             }
         }
     }

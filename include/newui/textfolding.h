@@ -13,8 +13,8 @@ namespace newui {
     // one, Backspace/Delete against one expand it instead of deleting hidden text, and clicking
     // its placeholder expands it.
     // A glyph drawn in the gutter's mark column beside a text line (a debugger's breakpoint dot,
-    // the current-line arrow). Generic: the host decides what the marks mean.
-    enum class GutterMarkKind { Breakpoint, BreakpointDisabled, CurrentLine };
+    // the current-line arrow, a light bulb). Generic: the host decides what the marks mean.
+    enum class GutterMarkKind { Breakpoint, BreakpointDisabled, CurrentLine, Suggestion };
 
     struct GutterMark {
         std::size_t line = 0;   // 0-based text line (what the line-number column shows)
