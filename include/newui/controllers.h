@@ -762,6 +762,19 @@ namespace newui {
             onDataChanged(*this);
         }
 
+        // Replaces the whole expand state in one step: onDataChanged fires once, or not at all when nothing changes.
+        //@reflect ignore=true
+        void setExpandedPaths(std::set<std::vector<std::size_t>> paths) {
+            if (paths == expandedPaths_) {
+                return;
+            }
+            expandedPaths_ = std::move(paths);
+            invalidateVisibleList();
+            onDataChanged(*this);
+        }
+        //@reflect ignore=true
+        const std::set<std::vector<std::size_t>>& expandedPaths() const { return expandedPaths_; }
+
         void toggleExpanded(const std::vector<std::size_t>& path) {
             setExpanded(path, !isExpanded(path));
         }
