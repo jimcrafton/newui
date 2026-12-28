@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <functional>
 #include <string>
 #include <vector>
@@ -15,6 +16,9 @@ namespace newui {
         std::string description;
         std::function<void()> doIt;
         std::function<void()> undoIt;
+        // About how many bytes the action keeps in memory only to be undone, and only to be redone once it is. 0 where nobody counts.
+        std::size_t undoBytes = 0;
+        std::size_t redoBytes = 0;
     };
 
     // Generic undo/redo stack - no VS/editor dependency, usable by any
@@ -39,8 +43,24 @@ namespace newui {
 
         void clear();
 
-        // How many steps can be undone. Take it before a group of edits, then hand it to mergeSince() after them.
-        std::size_t depth() const { return undoStack_.size(); }
+        // How many steps are done, the dropped ones (trim) counted too, so that a mark stays right when old steps go. Take it before a group of
+        // edits, then hand it to mergeSince() after them.
+        std::size_t depth() const { return dropped_ + undoStack_.size(); }
+        // How many steps can be undone.
+        std::size_t undoCount() const { return undoStack_.size(); }
+        std::size_t redoCount() const { return redoStack_.size(); }
+
+        // What the steps to undo and to redo keep in memory (undoBytes and redoBytes).
+        std::size_t memoryBytes() const;
+        // How much that may be before trim() drops steps; 0 (the default) is no limit.
+        void setMemoryLimit(std::size_t bytes) { memoryLimit_ = bytes; }
+        std::size_t memoryLimit() const { return memoryLimit_; }
+        // Drops the oldest steps until memoryBytes() is within the limit, and returns how many. The last step done and the steps to redo stay
+        // whatever they take. Nothing trims by itself: call it when no group of edits is under way. Does nothing between hold() and release().
+        std::size_t trim();
+        // For a group of edits that goes on over turns of the run loop (a drag, a script): its steps stay until as many release() calls.
+        void hold() { ++holds_; }
+        void release() { holds_ -= holds_ > 0 ? 1 : 0; }
 
         // Makes the steps pushed since depth() was `mark` into one step named `description` (undo reverses them last to first, redo runs them
         // first to last). Does nothing when none were pushed; a single one is only renamed. A `mark` beyond the current depth (the stack was
@@ -64,6 +84,9 @@ namespace newui {
     private:
         std::vector<UndoableAction> undoStack_;
         std::vector<UndoableAction> redoStack_;
+        std::size_t dropped_ = 0;
+        std::size_t memoryLimit_ = 0;
+        std::size_t holds_ = 0;
     };
 
 }
