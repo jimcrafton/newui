@@ -2738,14 +2738,38 @@ namespace newui {
 
     void TextController::ensureLayoutUpToDate() {
         Rect clientBounds = textArea();
+        const std::vector<text::TextFold>& folds = traits_.isSecureTextEntry() ? secureFolds() : layoutFolds();
         layoutEngine_.update(model().storage(), fontRuns_, resolvedFont(), clientBounds.width(), clientBounds.height(),
-            multiline_ && wordWrap_, layoutFolds(), tabWidth_, inlays_);
+            multiline_ && wordWrap_, folds, tabWidth_, inlays_);
         if (!multiline_ && (textAlignment_ != TextAlignment::Left || verticalTextAlignment_ != VerticalTextAlignment::Top)) {
             // The shift came from the previous layout; settle it on this one.
             clientBounds = textArea();
             layoutEngine_.update(model().storage(), fontRuns_, resolvedFont(), clientBounds.width(), clientBounds.height(),
-                false, layoutFolds(), tabWidth_, inlays_);
+                false, folds, tabWidth_, inlays_);
         }
+    }
+
+    const std::vector<text::TextFold>& TextController::secureFolds() {
+        constexpr char16_t kDot = 0x2022;
+        const std::size_t length = model().length();
+        if (secureFolds_.size() != length) {
+            secureFolds_.resize(length);
+            for (std::size_t i = 0; i < length; ++i) {
+                secureFolds_[i].start = i;
+                secureFolds_[i].length = 1;
+                secureFolds_[i].placeholder.assign(1, kDot);
+                secureFolds_[i].collapsed = true;
+            }
+        }
+        return secureFolds_;
+    }
+
+    void TextController::setLineNote(text::LineAnnotation note) {
+        if (note.offset == lineNote_.offset && note.text == lineNote_.text && note.color == lineNote_.color) {
+            return;
+        }
+        lineNote_ = std::move(note);
+        control_.style().markDirty();
     }
 
     void TextController::setInlays(std::vector<text::TextInlay> inlays) {
@@ -3050,7 +3074,7 @@ namespace newui {
     }
 
     void TextController::drawLineAnnotations(BLContext& ctx, float visibleWidth, float visibleHeight) const {
-        if (lineAnnotations_.empty()) {
+        if (lineAnnotations_.empty() && lineNote_.text.empty()) {
             return;
         }
         Font font(resolvedFont().name(), resolvedFont().size() * kAnnotationFontScale);
@@ -3072,8 +3096,13 @@ namespace newui {
         ctx.save();
         ctx.clip_to_rect(BLRect(0.0, 0.0, visibleWidth, visibleHeight));
         ctx.translate(0.0f, -scrollOffsetY_);
+        std::vector<const text::LineAnnotation*> shownHere;
         for (std::size_t index : annotationsOnLines(layoutEngine_.lineAtY(scrollOffsetY_), layoutEngine_.lineAtY(scrollOffsetY_ + visibleHeight))) {
-            const text::LineAnnotation& annotation = lineAnnotations_[index];
+            shownHere.push_back(&lineAnnotations_[index]);
+        }
+        shownHere.push_back(&lineNote_);   // last: a line's own message wins
+        for (const text::LineAnnotation* shownOne : shownHere) {
+            const text::LineAnnotation& annotation = *shownOne;
             if (annotation.offset > length || annotation.text.empty()) {
                 continue;   // stale, or nothing to say
             }
@@ -3208,6 +3237,7 @@ namespace newui {
         for (text::LineAnnotation& annotation : lineAnnotations_) {
             annotation.offset = edit.moved(annotation.offset);
         }
+        lineNote_.offset = edit.moved(lineNote_.offset);
         // Extra cursors move with someone else's edit the same way (editAtCursors() places them itself).
         if (!editingAtCursors_ && !extraCursors_.empty()) {
             for (text::TextCursor& cursor : extraCursors_) {

@@ -263,7 +263,9 @@ std::string getTextReply(const Request& request) {
         return reply(request, true, "\"text\":" + quote(utf16ToUtf8(edit->text())));
     }
     if (auto* field = dynamic_cast<TextField*>(view)) {
-        return reply(request, true, "\"text\":" + quote(utf16ToUtf8(field->text())));
+        // A password only by its length.
+        const bool secure = field->inputTraits().isSecureTextEntry();
+        return reply(request, true, "\"text\":" + quote(secure ? std::string(field->text().size(), '*') : utf16ToUtf8(field->text())));
     }
     if (auto* list = dynamic_cast<DropDownList*>(view)) {
         // What it shows: the selected item's text ("" with nothing selected).

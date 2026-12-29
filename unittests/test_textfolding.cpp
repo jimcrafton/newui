@@ -1056,3 +1056,62 @@ TEST(TextControllerCursors, APasteWithOneLinePerCursorGivesEachCursorItsLine) {
     ASSERT_TRUE(c.paste());
     EXPECT_EQ(control.text(), u"p\nq\nr p\nq\nr") << "the whole text at each";
 }
+
+TEST(TextFoldingControl, ChangeLaneTakesItsOwnWidthAndClicks) {
+    TestOwner owner;
+    auto& control = *owner.make<TextFoldingControl>();
+    control.setBounds(Rect(0, 0, 300, 200));
+    control.setText(u"a\nb\nc\nd\ne");
+    TextFoldingController& folding = *control.foldingController();
+    const float before = folding.gutterWidth();
+    folding.setChangeLaneVisible(true);
+    EXPECT_GT(folding.gutterWidth(), before);
+    folding.setChangeMarks({ { 1, 2, ChangeMarkKind::Changed }, { 4, 0, ChangeMarkKind::Deleted } });
+    EXPECT_EQ(folding.changeMarkAt(0), nullptr);
+    ASSERT_NE(folding.changeMarkAt(2), nullptr);
+    EXPECT_EQ(folding.changeMarkAt(2)->line, 1u);
+    ASSERT_NE(folding.changeMarkAt(3), nullptr) << "the line above a deletion answers too";
+    EXPECT_EQ(folding.changeMarkAt(3)->kind, ChangeMarkKind::Deleted);
+    EXPECT_EQ(folding.changeMarkAt(4)->kind, ChangeMarkKind::Deleted);
+    std::vector<AutomationItem> items;
+    folding.ensureLayoutUpToDate();
+    control.automationItems(items);
+    ASSERT_EQ(items.size(), 2u);
+    EXPECT_EQ(items[0].kind, "changed");
+    EXPECT_EQ(items[0].text, "2");
+    EXPECT_EQ(items[1].text, "5");
+    EXPECT_GE(items[0].bounds.left(), folding.changeLane().left());
+}
+
+TEST(TextFoldingControl, ChangeMarksMoveWithLinesAddedAndTakenOut) {
+    TestOwner owner;
+    auto& control = *owner.make<TextFoldingControl>();
+    control.setBounds(Rect(0, 0, 300, 200));
+    control.setText(u"a\nb\nc\nd\ne");
+    TextFoldingController& folding = *control.foldingController();
+    folding.setChangeMarks({ { 1, 1, ChangeMarkKind::Changed }, { 3, 1, ChangeMarkKind::Added } });
+    control.model().insert(4, u"x\ny\n");   // before "c", line 2
+    EXPECT_EQ(folding.changeMarks()[0].line, 1u);
+    EXPECT_EQ(folding.changeMarks()[1].line, 5u);
+    control.model().remove(text::TextRange(4, 4));
+    EXPECT_EQ(folding.changeMarks()[1].line, 3u);
+    control.model().remove(text::TextRange(0, 6));   // "a" to "c"
+    EXPECT_EQ(folding.changeMarks()[1].line, 0u);
+}
+
+TEST(TextControllerSecure, LaysOutDotsNotTheText) {
+    TestOwner owner;
+    auto& field = *owner.make<TextField>();
+    field.setBounds(Rect(0, 0, 300, 30));
+    field.setText(u"iWiW");
+    field.inputTraits().setSecureTextEntry(true);
+    field.controller().ensureLayoutUpToDate();
+    const float one = field.controller().documentRectAt(1).left() - field.controller().documentRectAt(0).left();
+    EXPECT_GT(one, 0.0f);
+    for (std::size_t i = 1; i < 4; ++i) {   // "i" is as wide as "W"
+        EXPECT_NEAR(field.controller().documentRectAt(i + 1).left() - field.controller().documentRectAt(i).left(), one, 0.6f);
+    }
+    field.setText(u"mm");
+    field.controller().ensureLayoutUpToDate();
+    EXPECT_NEAR(field.controller().documentRectAt(2).left() - field.controller().documentRectAt(0).left(), 2.0f * one, 0.6f);
+}

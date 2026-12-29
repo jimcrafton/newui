@@ -44,6 +44,12 @@ namespace newui {
         constexpr float kEdgeInset = 3.0f;       // markers to the edge
         constexpr float kMarkColumnWidth = 16.0f;   // the optional breakpoint / arrow column, left of the numbers
         constexpr float kMarkGlyphSize = 10.0f;
+        constexpr float kChangeLaneWidth = 8.0f;    // the optional change bars, before the edge
+        constexpr float kChangeBarWidth = 4.0f;
+        // No theme role is an added green or a changed blue: fixed, readable on light and dark.
+        constexpr std::uint32_t kAddedColor = 0xFF3FA45Bu;
+        constexpr std::uint32_t kChangedColor = 0xFF3B8EDBu;
+        constexpr std::uint32_t kDeletedColor = 0xFFD9534Fu;
 
         std::size_t digitCount(std::size_t value) {
             std::size_t digits = 1;
@@ -74,6 +80,53 @@ namespace newui {
         control().style().markDirty();
     }
 
+    void TextFoldingController::setChangeLaneVisible(bool visible) {
+        if (changeLaneVisible_ != visible) {
+            changeLaneVisible_ = visible;
+            foldsChanged();
+        }
+    }
+
+    void TextFoldingController::setChangeMarks(std::vector<ChangeMark> marks) {
+        if (changes_ == marks) {
+            return;
+        }
+        changes_ = std::move(marks);
+        control().style().markDirty();
+    }
+
+    const ChangeMark* TextFoldingController::changeMarkAt(std::size_t textLine) const {
+        // The first mark that ends past the line; a deletion there is on the edge to the line above.
+        const auto it = std::lower_bound(changes_.begin(), changes_.end(), textLine, [](const ChangeMark& mark, std::size_t line) {
+            return mark.kind == ChangeMarkKind::Deleted ? mark.line < line : mark.line + mark.count <= line;
+        });
+        if (it == changes_.end() || it->line > textLine + (it->kind == ChangeMarkKind::Deleted ? 1 : 0)) {
+            return nullptr;
+        }
+        return &*it;
+    }
+
+    Rect TextFoldingController::changeLane() const {
+        const Rect client = control().getClientBounds();
+        return changeLaneVisible_ && gutterVisible_ ? Rect(gutterColumns().changeLeft, client.top(), kChangeLaneWidth, client.height()) : Rect();
+    }
+
+    void TextFoldingController::moveChanges(std::size_t offset) {
+        const std::size_t before = textLineCount_;
+        countTextLines();
+        if (changes_.empty() || textLineCount_ == before) {
+            return;
+        }
+        const std::size_t edited = model().storage().lineOfOffset(offset);
+        for (ChangeMark& mark : changes_) {
+            if (mark.line <= edited) {
+                continue;
+            }
+            const std::size_t moved = mark.line + textLineCount_;
+            mark.line = moved > before + edited ? moved - before : edited;
+        }
+    }
+
     TextFoldingController::GutterColumns TextFoldingController::gutterColumns() const {
         const std::size_t digits = digitCount(textLineCount_) < 2 ? 2 : digitCount(textLineCount_);
         GutterColumns columns;
@@ -81,6 +134,8 @@ namespace newui {
         columns.numbersRight = columns.markLeft + (markColumnVisible_ ? kMarkColumnWidth : 0.0f) + kGutterPad
             + static_cast<float>(digits) * resolvedFont().measureText("0").width;
         columns.markerLeft = columns.numbersRight + kNumbersGap;
+        columns.changeLeft = columns.markerLeft + kMarkerSize + kEdgeInset;
+        columns.edge = columns.changeLeft + (changeLaneVisible_ ? kChangeLaneWidth : 0.0f);
         return columns;
     }
 
@@ -89,7 +144,7 @@ namespace newui {
             return 0.0f;
         }
         // Whole pixels, so the text beside it starts on a pixel boundary (sharp, and ClearType-able).
-        return std::ceil(gutterColumns().markerLeft + kMarkerSize + kMarkerGap - control().getClientBounds().left());
+        return std::ceil(gutterColumns().edge - kEdgeInset + kMarkerGap - control().getClientBounds().left());
     }
 
     Rect TextFoldingController::textArea() const {
@@ -168,6 +223,33 @@ namespace newui {
         }
     }
 
+    // The part of the change marks beside one laid-out line (all its rows).
+    void TextFoldingController::drawChanges(BLContext& ctx, std::size_t line, float laneLeft, float top, float bottom) const {
+        const text::TextLayoutEngine& engine = layoutEngine();
+        const std::size_t first = engine.lineNumber(line);
+        // The text lines hidden in folds on it count too.
+        const std::size_t next = line + 1 < engine.lineCount() ? engine.lineNumber(line + 1) : textLineCount_;
+        const double x = std::floor(laneLeft + (kChangeLaneWidth - kChangeBarWidth) * 0.5f);
+        auto it = std::lower_bound(changes_.begin(), changes_.end(), first, [](const ChangeMark& mark, std::size_t at) {
+            return mark.kind == ChangeMarkKind::Deleted ? mark.line < at : mark.line + mark.count <= at;
+        });
+        for (; it != changes_.end() && it->line <= next; ++it) {
+            if (it->kind == ChangeMarkKind::Deleted) {
+                const bool above = it->line == first;
+                if (!above && it->line == next && next < textLineCount_) {
+                    continue;   // the next line draws it
+                }
+                // A wedge pointing at the gap, on the edge between the two lines.
+                const double y = above ? top : bottom;
+                const double reach = above && line == 0 ? 0.0 : 4.0;
+                ctx.fill_triangle(BLTriangle(x, y - reach, x, y + 4.0, x + kChangeBarWidth + 2.0, y), BLRgba32(kDeletedColor));
+            } else if (it->line < next) {
+                ctx.fill_rect(BLRect(x, top, kChangeBarWidth, bottom - top),
+                              BLRgba32(it->kind == ChangeMarkKind::Added ? kAddedColor : kChangedColor));
+            }
+        }
+    }
+
     void TextFoldingController::drawGutter(BLContext& ctx) const {
         const Rect client = control().getClientBounds();
         BLFont* blFont = resolvedFont().blFont();
@@ -197,7 +279,7 @@ namespace newui {
                 background.b + (ink.b - background.b) * amount, 1.0f).toBLRgba32();
         };
         ctx.fill_rect(BLRect(client.left(), client.top(), width, client.height()), toward(0.06f));
-        const double edge = std::floor(columns.markerLeft + kMarkerSize + kEdgeInset) + 0.5;
+        const double edge = std::floor(columns.edge) + 0.5;
         ctx.set_stroke_width(1.0);
         ctx.set_stroke_style(toward(0.28f));
         ctx.stroke_line(edge, client.top(), edge, client.bottom());
@@ -222,6 +304,12 @@ namespace newui {
                 ctx.set_fill_style(color);
                 ctx.set_stroke_style(color);
                 ctx.set_stroke_width(1.0);
+            }
+
+            if (changeLaneVisible_ && !changes_.empty()) {
+                const float bottom = line + 1 < engine.lineCount() ? client.top() + engine.lineTop(line + 1) - scrollOffsetY()
+                    : top + engine.contentHeight() - engine.lineTop(line);
+                drawChanges(ctx, line, columns.changeLeft, top, bottom);
             }
 
             const std::size_t fold = markerFold(line);
@@ -329,6 +417,13 @@ namespace newui {
                 onMarginClicked(*this, engine.lineNumber(line));
                 return SyncReturn::Handled;
             }
+            if (changeLaneVisible_ && pt.x >= gutterColumns().changeLeft) {
+                const ChangeMark* mark = changeMarkAt(engine.lineNumber(line));
+                if (mark != nullptr) {
+                    onChangeMarkClicked(*this, static_cast<std::size_t>(mark - changes_.data()));
+                    return SyncReturn::Handled;
+                }
+            }
             const std::size_t fold = markerFold(line);
             if (fold != kNoFold && pt.x >= gutterColumns().markerLeft - 2.0f) {
                 setFoldCollapsed(fold, !folds_[fold].collapsed);
@@ -398,13 +493,13 @@ namespace newui {
         } else {
             adjustFolds(offset, 1, 0);
         }
-        countTextLines();
+        moveChanges(offset);
         return SyncReturn::Handled;
     }
 
     SyncReturn TextFoldingController::handleModelAfterRangeChanged(text::TextModel& sender, const text::TextRange& range, const std::u16string& replacement) {
         adjustFolds(range.start(), range.length(), replacement.size());
-        countTextLines();
+        moveChanges(range.start());
         return SyncReturn::Handled;
     }
 
@@ -491,6 +586,34 @@ namespace newui {
         }
     }
 
+
+    void TextFoldingControl::automationItems(std::vector<AutomationItem>& out) const {
+        const TextFoldingController* folding = foldingController();
+        if (folding == nullptr || !folding->changeLaneVisible()) {
+            return;
+        }
+        const text::TextLayoutEngine& engine = folding->layoutEngine();
+        const Rect lane = folding->changeLane();
+        for (std::size_t line = engine.lineAtY(folding->scrollOffsetY()); line < engine.lineCount(); ++line) {
+            const float top = lane.top() + engine.lineTop(line) - folding->scrollOffsetY();
+            if (top >= lane.bottom()) {
+                break;
+            }
+            const std::size_t textLine = engine.lineNumber(line);
+            for (const ChangeMark& mark : folding->changeMarks()) {
+                const bool atEnd = mark.line == textLine + 1 && line + 1 == engine.lineCount();
+                if (mark.line != textLine && !(mark.kind == ChangeMarkKind::Deleted && atEnd)) {
+                    continue;
+                }
+                AutomationItem item;
+                item.kind = mark.kind == ChangeMarkKind::Added ? "added" : mark.kind == ChangeMarkKind::Changed ? "changed" : "deleted";
+                item.text = std::to_string(mark.line + 1);
+                item.detail = std::to_string(mark.kind == ChangeMarkKind::Deleted ? 0 : mark.count);
+                item.bounds = Rect(lane.left(), top, lane.width(), engine.lineBaseline(line));
+                out.push_back(std::move(item));
+            }
+        }
+    }
 
     void TextFoldingControl::paint(BLContext& ctx) {
         TextControl::paint(ctx);
