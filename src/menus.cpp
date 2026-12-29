@@ -280,6 +280,7 @@ MenuBar::MenuBar() {
     setName("MenuBar");
     setVisible(!detail::menuBarIsNative());
     setAcceptsFocus(true);
+    setClickTakesFocus(false);   // a menu's commands act on what had the focus when it was opened
     setStyle(detail::createMenuBarBackgroundStyle());
     setLayout(std::make_unique<FlexLayout>(Orientation::Horizontal));
     setDesiredSize(Size(0.0f, 32.0f));  // caller can override via setDesiredSize() afterward

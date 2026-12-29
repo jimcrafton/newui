@@ -4,6 +4,7 @@
 #include "newui/subview.h"
 #include "newui/controls.h"
 #include "newui/keyboard_constants.h"
+#include "newui/menus.h"
 #include "newui/uiinputmanager.h"
 #include "newui/uicolormanager.h"
 #include "newui/utils.h"
@@ -3453,6 +3454,33 @@ TEST(RootViewMouseEvents, APressInAViewThatDoesNotTakeFocusLeavesItUnlessTheTarg
     root->mouseDown(newui::Point(110, 10), 1, 0);
     root->mouseUp(newui::Point(110, 10), 1, 0);
     EXPECT_EQ(root->focusedSubView(), list);
+
+    root->destroy();
+    delete root;
+}
+
+// A menu's commands act on what the user was working in: opening it must not clear the focus.
+TEST(RootViewMouseEvents, AMenuBarLeavesTheFocusWhereItIs) {
+    auto* root = new TestableRootView(nullptr, newui::Rect(0, 0, 200, 200), "root");
+    auto* editor = new newui::SubView();
+    editor->setBounds(newui::Rect(0, 0, 50, 50));
+    editor->setVisible(true);
+    editor->setAcceptsFocus(true);
+    root->addChild(editor);
+    auto* bar = new newui::MenuBar();
+    root->addChild(bar);
+    auto* item = new newui::MenuItem("Edit");
+    bar->setMenuItems({ item });
+    bar->setBounds(newui::Rect(50, 0, 100, 50));
+    ASSERT_EQ(bar->childViews().size(), 1u);
+    bar->childViews()[0]->setBounds(newui::Rect(0, 0, 50, 50));
+
+    root->mouseDown(newui::Point(10, 10), 1, 0);
+    root->mouseUp(newui::Point(10, 10), 1, 0);
+    ASSERT_EQ(root->focusedSubView(), editor);
+    root->mouseDown(newui::Point(60, 10), 1, 0);
+    root->mouseUp(newui::Point(60, 10), 1, 0);
+    EXPECT_EQ(root->focusedSubView(), editor);
 
     root->destroy();
     delete root;
