@@ -13,6 +13,8 @@
 #include "../frame_platform.h"
 #include "newui/utils.h"
 
+#include <dwmapi.h>
+
 namespace newui {
 
 namespace detail {
@@ -22,6 +24,11 @@ namespace detail {
 		if (::IsWindow(hwnd)) {
 			::SetWindowTextW(hwnd, utf8ToWide(title).c_str());
 		}
+	}
+
+	void setNativeDarkFrame(NativeWindowHandle window, bool dark) {
+		const BOOL on = dark ? TRUE : FALSE;
+		::DwmSetWindowAttribute(newui::win32::toHWND(window), DWMWA_USE_IMMERSIVE_DARK_MODE, &on, sizeof(on));
 	}
 
 	bool nativeClientSize(NativeWindowHandle window, Size& out) {
@@ -117,6 +124,7 @@ NativeLResult Frame::WndProc(NativeWindowHandle hWndHandle, NativeMessage messag
 
 		// Save the handle inside the object
 		thisPtr->frameHandle_ = newui::win32::toNativeHandle(hWnd);
+		detail::setNativeDarkFrame(thisPtr->frameHandle_, UIColorManager::isDarkMode());
 	}
 	else {
 		thisPtr = reinterpret_cast<Frame*>(::GetWindowLongPtrW(hWnd, GWLP_USERDATA));

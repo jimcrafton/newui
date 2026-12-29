@@ -21,6 +21,16 @@ namespace newui {
         GutterMarkKind kind = GutterMarkKind::Breakpoint;
     };
 
+    // How lines differ from another version of the text, drawn as a bar in the gutter's change lane.
+    enum class ChangeMarkKind { Added, Changed, Deleted };
+
+    struct ChangeMark {
+        std::size_t line = 0;    // 0-based text line; Deleted: lines were taken out above it (the line count: at the end)
+        std::size_t count = 1;   // lines from there on; not used for Deleted
+        ChangeMarkKind kind = ChangeMarkKind::Changed;
+        bool operator==(const ChangeMark& other) const { return line == other.line && count == other.count && kind == other.kind; }
+    };
+
     class TextFoldingController : public TextController {
     public:
         explicit TextFoldingController(Control& owner);
@@ -38,6 +48,23 @@ namespace newui {
         // Fires with the 0-based text line when the mark column is clicked.
         typedef Delegate<TextFoldingController, std::size_t> MarginClickedDelegate;
         MarginClickedDelegate onMarginClicked;
+
+        // The change lane: a strip between the fold markers and the text for the marks below, which reports clicks on
+        // them. Off by default (the gutter is then as it was).
+        bool changeLaneVisible() const { return changeLaneVisible_; }
+        void setChangeLaneVisible(bool visible);
+        //@reflect ignore=true
+        const std::vector<ChangeMark>& changeMarks() const { return changes_; }
+        // Replaces the marks, in line order. An edit that adds or takes out lines moves the ones below it; the host sets
+        // them anew once it has compared the text again.
+        //@reflect ignore=true
+        void setChangeMarks(std::vector<ChangeMark> marks);
+        // The mark drawn beside a text line, or null. A Deleted one is between lines: the one above it answers too.
+        const ChangeMark* changeMarkAt(std::size_t textLine) const;
+        // Fires with changeMarks()' index when a mark is clicked.
+        Delegate<TextFoldingController, std::size_t> onChangeMarkClicked;
+        // Where the lane is, in the owner's local space.
+        Rect changeLane() const;
 
         // Sorted by start (outermost first where folds start together).
         //@reflect ignore=true
@@ -82,12 +109,16 @@ namespace newui {
         std::size_t stepOver(std::size_t offset, bool forward) const;
         void foldsChanged();
         void countTextLines();
+        // The lines are counted again after an edit at `offset`: the change marks below it move along.
+        void moveChanges(std::size_t offset);
 
         // x of the line numbers' right edge and the markers' column, in the owner's local space.
         struct GutterColumns {
             float markLeft = 0.0f;
             float numbersRight = 0.0f;
             float markerLeft = 0.0f;
+            float changeLeft = 0.0f;
+            float edge = 0.0f;
         };
         GutterColumns gutterColumns() const;
         void drawMarks(BLContext& ctx, std::size_t textLine, float columnLeft, float top, float baseline, float descent) const;
@@ -96,7 +127,10 @@ namespace newui {
         Connection afterCharConnection_;
         Connection afterRangeConnection_;
         std::vector<text::TextFold> folds_;
+        void drawChanges(BLContext& ctx, std::size_t line, float laneLeft, float top, float bottom) const;
         std::vector<GutterMark> marks_;
+        std::vector<ChangeMark> changes_;
+        bool changeLaneVisible_ = false;
         bool markColumnVisible_ = false;
         bool gutterVisible_ = true;
         std::size_t textLineCount_ = 1;   // sizes the line-number column
@@ -134,6 +168,9 @@ namespace newui {
 
         // TextControl's, then the placeholders' boxes and the gutter.
         void paint(BLContext& ctx) override;
+
+        // The change marks on screen: kind "added", "changed" or "deleted", text its 1-based line.
+        void automationItems(std::vector<AutomationItem>& out) const override;
     };
 
 }

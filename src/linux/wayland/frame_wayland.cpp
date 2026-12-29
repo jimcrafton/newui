@@ -65,6 +65,7 @@ namespace newui {
         // Wayland tells neither which screen a window is on nor the size it will be restored to.
         std::string nativeScreenName(NativeWindowHandle) { return std::string(); }
         bool nativeRestoredRect(NativeWindowHandle, Rect&) { return false; }
+        void setNativeDarkFrame(NativeWindowHandle, bool) {}
 
         bool nativeClientSize(NativeWindowHandle handle, Size& out) {
             WaylandWindow* window = windowOf(handle);

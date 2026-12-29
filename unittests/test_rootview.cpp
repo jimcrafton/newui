@@ -4,6 +4,7 @@
 #include "newui/subview.h"
 #include "newui/controls.h"
 #include "newui/keyboard_constants.h"
+#include "newui/menus.h"
 #include "newui/uiinputmanager.h"
 #include "newui/uicolormanager.h"
 #include "newui/utils.h"
@@ -2344,6 +2345,62 @@ TEST(RootViewStandaloneConstruction, InitializeSucceedsAgainstAnExternalParentHw
     ::DestroyWindow(externalParent);
 }
 
+namespace {
+
+    // The pointer, where a test says it is.
+    class FixedPointer : public newui::PointerDevice {
+    public:
+        newui::Point at;
+        newui::Point position() const override { return at; }
+        bool setPosition(const newui::Point& screen) override { at = screen; return true; }
+        void setVisible(bool) override {}
+    };
+
+}
+
+// Windows sends WM_MOUSELEAVE once per asking: the move after a leave has to ask again, or the view the pointer leaves the
+// window from stays highlighted.
+TEST(RootViewHover, IsClearedEveryTimeThePointerLeavesTheWindow) {
+    HINSTANCE moduleHandle = ::GetModuleHandleA(nullptr);
+    HWND parent = ::CreateWindowExA(0, "STATIC", "", WS_POPUP, 0, 0, 0, 0, nullptr, nullptr, moduleHandle, nullptr);
+    ASSERT_NE(parent, nullptr);
+    TestOwner owner;
+    auto& root = *owner.make<newui::RootView>(parent, moduleHandle, newui::Rect(0, 0, 100, 100), "hoverRoot");
+    ASSERT_TRUE(root.initialize());
+    auto* item = new newui::SubView();
+    item->setBounds(newui::Rect(0, 0, 50, 50));
+    item->setVisible(true);
+    root.addChild(item);
+    int asked = 0;   // mouseEntered() comes with each asking
+    root.onMouseEntered.add([&asked](newui::View&, const newui::Point&, std::uint32_t, std::uint32_t) {
+        ++asked;
+        return newui::SyncReturn::Handled;
+    });
+    HWND window = newui::win32::toHWND(root.windowHandle());
+    for (int time = 1; time <= 3; ++time) {
+        ::SendMessageW(window, WM_MOUSEMOVE, 0, MAKELPARAM(10, 10));
+        EXPECT_EQ(root.hoveredSubView(), item);
+        EXPECT_TRUE(item->isHighlighted());
+        EXPECT_EQ(asked, time);
+        ::SendMessageW(window, WM_MOUSELEAVE, 0, 0);
+        EXPECT_EQ(root.hoveredSubView(), nullptr);
+        EXPECT_FALSE(item->isHighlighted());
+    }
+
+    // A menu's own loop kept the moves to itself: what is under the pointer is asked for.
+    FixedPointer pointer;
+    newui::UIInputManager::instance().setPointerDevice(&pointer);
+    pointer.at = root.localToScreen(newui::Point(20.0f, 20.0f));
+    root.refreshHover();
+    EXPECT_EQ(root.hoveredSubView(), item);
+    pointer.at = root.localToScreen(newui::Point(20.0f, 500.0f));
+    root.refreshHover();
+    EXPECT_EQ(root.hoveredSubView(), nullptr);
+    newui::UIInputManager::instance().setPointerDevice(nullptr);
+    root.free();
+    ::DestroyWindow(parent);
+}
+
 TEST(KeyEventInfo, AKeyIsLookedUpOnlyWhileAltIsUp) {
     BYTE saved[256] = {};
     ASSERT_TRUE(::GetKeyboardState(saved));
@@ -3453,6 +3510,33 @@ TEST(RootViewMouseEvents, APressInAViewThatDoesNotTakeFocusLeavesItUnlessTheTarg
     root->mouseDown(newui::Point(110, 10), 1, 0);
     root->mouseUp(newui::Point(110, 10), 1, 0);
     EXPECT_EQ(root->focusedSubView(), list);
+
+    root->destroy();
+    delete root;
+}
+
+// A menu's commands act on what the user was working in: opening it must not clear the focus.
+TEST(RootViewMouseEvents, AMenuBarLeavesTheFocusWhereItIs) {
+    auto* root = new TestableRootView(nullptr, newui::Rect(0, 0, 200, 200), "root");
+    auto* editor = new newui::SubView();
+    editor->setBounds(newui::Rect(0, 0, 50, 50));
+    editor->setVisible(true);
+    editor->setAcceptsFocus(true);
+    root->addChild(editor);
+    auto* bar = new newui::MenuBar();
+    root->addChild(bar);
+    auto* item = new newui::MenuItem("Edit");
+    bar->setMenuItems({ item });
+    bar->setBounds(newui::Rect(50, 0, 100, 50));
+    ASSERT_EQ(bar->childViews().size(), 1u);
+    bar->childViews()[0]->setBounds(newui::Rect(0, 0, 50, 50));
+
+    root->mouseDown(newui::Point(10, 10), 1, 0);
+    root->mouseUp(newui::Point(10, 10), 1, 0);
+    ASSERT_EQ(root->focusedSubView(), editor);
+    root->mouseDown(newui::Point(60, 10), 1, 0);
+    root->mouseUp(newui::Point(60, 10), 1, 0);
+    EXPECT_EQ(root->focusedSubView(), editor);
 
     root->destroy();
     delete root;

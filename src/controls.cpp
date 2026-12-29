@@ -2738,14 +2738,38 @@ namespace newui {
 
     void TextController::ensureLayoutUpToDate() {
         Rect clientBounds = textArea();
+        const std::vector<text::TextFold>& folds = traits_.isSecureTextEntry() ? secureFolds() : layoutFolds();
         layoutEngine_.update(model().storage(), fontRuns_, resolvedFont(), clientBounds.width(), clientBounds.height(),
-            multiline_ && wordWrap_, layoutFolds(), tabWidth_, inlays_);
+            multiline_ && wordWrap_, folds, tabWidth_, inlays_);
         if (!multiline_ && (textAlignment_ != TextAlignment::Left || verticalTextAlignment_ != VerticalTextAlignment::Top)) {
             // The shift came from the previous layout; settle it on this one.
             clientBounds = textArea();
             layoutEngine_.update(model().storage(), fontRuns_, resolvedFont(), clientBounds.width(), clientBounds.height(),
-                false, layoutFolds(), tabWidth_, inlays_);
+                false, folds, tabWidth_, inlays_);
         }
+    }
+
+    const std::vector<text::TextFold>& TextController::secureFolds() {
+        constexpr char16_t kDot = 0x2022;
+        const std::size_t length = model().length();
+        if (secureFolds_.size() != length) {
+            secureFolds_.resize(length);
+            for (std::size_t i = 0; i < length; ++i) {
+                secureFolds_[i].start = i;
+                secureFolds_[i].length = 1;
+                secureFolds_[i].placeholder.assign(1, kDot);
+                secureFolds_[i].collapsed = true;
+            }
+        }
+        return secureFolds_;
+    }
+
+    void TextController::setLineNote(text::LineAnnotation note) {
+        if (note.offset == lineNote_.offset && note.text == lineNote_.text && note.color == lineNote_.color) {
+            return;
+        }
+        lineNote_ = std::move(note);
+        control_.style().markDirty();
     }
 
     void TextController::setInlays(std::vector<text::TextInlay> inlays) {
@@ -3050,7 +3074,7 @@ namespace newui {
     }
 
     void TextController::drawLineAnnotations(BLContext& ctx, float visibleWidth, float visibleHeight) const {
-        if (lineAnnotations_.empty()) {
+        if (lineAnnotations_.empty() && lineNote_.text.empty()) {
             return;
         }
         Font font(resolvedFont().name(), resolvedFont().size() * kAnnotationFontScale);
@@ -3072,8 +3096,13 @@ namespace newui {
         ctx.save();
         ctx.clip_to_rect(BLRect(0.0, 0.0, visibleWidth, visibleHeight));
         ctx.translate(0.0f, -scrollOffsetY_);
+        std::vector<const text::LineAnnotation*> shownHere;
         for (std::size_t index : annotationsOnLines(layoutEngine_.lineAtY(scrollOffsetY_), layoutEngine_.lineAtY(scrollOffsetY_ + visibleHeight))) {
-            const text::LineAnnotation& annotation = lineAnnotations_[index];
+            shownHere.push_back(&lineAnnotations_[index]);
+        }
+        shownHere.push_back(&lineNote_);   // last: a line's own message wins
+        for (const text::LineAnnotation* shownOne : shownHere) {
+            const text::LineAnnotation& annotation = *shownOne;
             if (annotation.offset > length || annotation.text.empty()) {
                 continue;   // stale, or nothing to say
             }
@@ -3208,6 +3237,7 @@ namespace newui {
         for (text::LineAnnotation& annotation : lineAnnotations_) {
             annotation.offset = edit.moved(annotation.offset);
         }
+        lineNote_.offset = edit.moved(lineNote_.offset);
         // Extra cursors move with someone else's edit the same way (editAtCursors() places them itself).
         if (!editingAtCursors_ && !extraCursors_.empty()) {
             for (text::TextCursor& cursor : extraCursors_) {
@@ -7465,6 +7495,9 @@ constexpr float kButtonMainAxisPadding = 24.0f;      // extra width/height beyon
 class TabItemButtonView : public newui::SubView {
 public:
     std::string text;
+    std::vector<std::string> icons;
+
+    float iconsWidth() const { return static_cast<float>(icons.size()) * (newui::TabPage::kIconSize + newui::TabPage::kIconGap); }
 
     // Non-owning - points into the owning TabControl's own tree, which
     // outlives this button (rebuilt/destroyed together in
@@ -7482,7 +7515,11 @@ public:
         newui::TextMetrics tm = font.measureText(text);
 
         newui::Rect bounds = getClientBounds();
-        float x = bounds.left() + (bounds.size().width - tm.width) * 0.5f;
+        float x = bounds.left() + (bounds.size().width - tm.width - iconsWidth()) * 0.5f;
+        for (const std::string& icon : icons) {
+            newui::Item::paintItemIcon(ctx, x, bounds.top() + bounds.size().height * 0.5f, icon, newui::TabPage::kIconSize, 0.0f);
+            x += newui::TabPage::kIconSize + newui::TabPage::kIconGap;
+        }
         float textHeight = tm.ascent + tm.descent;
         float baselineY = bounds.top() + (bounds.size().height - textHeight) * 0.5f + tm.ascent;
 
@@ -7516,7 +7553,7 @@ void ApplyButtonText(TabItemButtonView& button, const std::string& text, bool st
     newui::Font font = newui::FontManager::getSystemFont(newui::SystemUIFont::Message);
     newui::TextMetrics tm = font.measureText(text);
     button.setDesiredSize(stripHorizontal
-        ? newui::Size(tm.width + kButtonMainAxisPadding, kHorizontalStripThickness)
+        ? newui::Size(tm.width + button.iconsWidth() + kButtonMainAxisPadding, kHorizontalStripThickness)
         : newui::Size(kVerticalStripThickness, tm.ascent + tm.descent + kButtonMainAxisPadding * 0.5f));
 }
 
@@ -7647,6 +7684,9 @@ void TabControl::pageAdded(SubView* page) {
     button->owner = this;
     button->tabIndex = stripRow_->childViews().size();
     button->setStyle(makeTabStyle());
+    if (auto* tabPage = dynamic_cast<TabPage*>(page)) {
+        button->icons = tabPage->icons();
+    }
     ApplyButtonText(*button, text, stripHorizontal);
 
     button->onMouseDown.add(&TabItemButtonClicked);
@@ -7718,6 +7758,7 @@ void TabControl::refreshTabTitle(const TabPage* page) {
     const auto& buttons = stripRow_->childViews();
     for (std::size_t i = 0; i < pages.size() && i < buttons.size(); ++i) {
         if (pages[i] == page) {
+            static_cast<TabItemButtonView*>(buttons[i])->icons = page->icons();
             ApplyButtonText(*static_cast<TabItemButtonView*>(buttons[i]), page->title(), IsHorizontalStrip(alignment_));
             stripRow_->updateLayout();
             buttons[i]->style().markDirty();
@@ -7742,6 +7783,16 @@ TabPage::TabPage() {
 
 void TabPage::setTitle(const std::string& title) {
     title_ = title;
+    if (auto* container = dynamic_cast<TabPageContainer*>(parent()); container != nullptr && container->owner_ != nullptr) {
+        container->owner_->refreshTabTitle(this);
+    }
+}
+
+void TabPage::setIcons(std::vector<std::string> icons) {
+    if (icons == icons_) {
+        return;
+    }
+    icons_ = std::move(icons);
     if (auto* container = dynamic_cast<TabPageContainer*>(parent()); container != nullptr && container->owner_ != nullptr) {
         container->owner_->refreshTabTitle(this);
     }

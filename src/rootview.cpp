@@ -729,6 +729,13 @@ namespace newui {
 		}
 	}
 
+	void RootView::refreshHover() {
+		const Point at = screenToLocal(UIInputManager::instance().pointerScreenPosition());
+		Point local;
+		const bool inside = Rect(0.0f, 0.0f, bounds().size().width, bounds().size().height).contains(at);
+		updateHoveredSubView(inside ? resolveInteractiveHit(at, local) : nullptr, at);
+	}
+
 	void RootView::takeKeyboard(SubView* target) {
 		setFocusedSubView(target);
 		detail::focusNativeWindow(*this);

@@ -555,6 +555,7 @@ namespace newui {
 				auto btnMask = translateButtonMask(0);
 				auto keyMask = translateKeyMask(0);
 				
+				mouseEnteredControl_ = false;   // the next move asks for WM_MOUSELEAVE again: it comes once per asking
 				mouseLeft(pt2, btnMask, keyMask);
 				result = true;
 			}

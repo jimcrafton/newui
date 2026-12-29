@@ -5,6 +5,7 @@
 #include <newui/viewstyle.h>
 
 #include <algorithm>
+#include <cmath>
 #include <stdexcept>
 
 namespace newui {
@@ -37,6 +38,7 @@ namespace newui {
         if (loop_ != nullptr) {
             loop_->cancelPosts(this);
         }
+        listening_.clear();
         SubView::beforeDestruction();
     }
 
@@ -126,54 +128,77 @@ namespace newui {
             throw std::runtime_error("PanelDock: the layout has no panel \"" + id + "\"");
         }
         panels_[panel->id()] = panel;
+        listenTo(panel);
+        addChild(panel);
+        raiseOverlays();
+        configurePanel(*panel);
+        sync();
+    }
+
+    void PanelDock::releasePanel(Panel& panel) {
+        listening_.erase(panel.id());
+        panels_.erase(panel.id());
+    }
+
+    void PanelDock::adoptPanel(Panel& panel) {
+        panels_[panel.id()] = &panel;
+        listenTo(&panel);
+        const PanelInfo* info = layout_.find(panel.id());
+        if (info != nullptr && !info->floating) {
+            takeBack(panel);
+        }
+    }
+
+    void PanelDock::listenTo(Panel* panel) {
+        Connections& listening = listening_[panel->id()];
         // Only the address is compared: the panel may be no more than its Component part by now.
-        connect(panel->onFreeing(), [this, panel](Component&) {
+        listening.add(panel->onFreeing(), [this, panel](Component&) {
             for (auto entry = panels_.begin(); entry != panels_.end(); ++entry) {
                 if (entry->second == panel) {
+                    listening_.erase(entry->first);
                     panels_.erase(entry);
                     break;
                 }
             }
             return SyncReturn::Handled;
         });
-        addChild(panel);
-        raiseOverlays();
-        configurePanel(*panel);
-
-        panel->onCollapsedChanged += [this](Panel& p) {
+        listening.add(panel->onCollapsedChanged, [this](Panel& p) {
             layout_.setCollapsed(p.id(), p.collapsed());
             return SyncReturn::Handled;
-        };
-        panel->onActivateRequested += [this](Panel& p) {
+        });
+        listening.add(panel->onActivateRequested, [this](Panel& p) {
             layout_.setActive(p.id());
             return SyncReturn::Handled;
-        };
-        panel->onResizeFinished += [this](Panel& p) {
+        });
+        listening.add(panel->onResizeFinished, [this](Panel& p) {
             onPanelResized(*this, p);
             return SyncReturn::Handled;
-        };
-        panel->onBodyHeightChanged += [this](Panel&) {
+        });
+        listening.add(panel->onBodyHeightChanged, [this](Panel&) {
             layoutPanels();
             return SyncReturn::Handled;
-        };
-        panel->onCloseRequested += [this](Panel& p) {
+        });
+        listening.add(panel->onCloseRequested, [this](Panel& p) {
             requestClose(p);
             return SyncReturn::Handled;
-        };
-        panel->onMenuRequested += [this](Panel& p, const Point& at) {
+        });
+        listening.add(panel->onMenuRequested, [this](Panel& p, const Point& at) {
             onPanelMenu(*this, p, at);
             return SyncReturn::Handled;
-        };
-        panel->onTitleDragged += [this](Panel& p, const Point& screen) {
-            if (wouldTearOff(p, screen)) {
+        });
+        listening.add(panel->onTitleDragged, [this](Panel& p, const Point& screen) {
+            if (onPanelDragged.syncCallFirst(*this, p, screen, false).handled() || wouldTearOff(p, screen)) {
                 dropLine_->setVisible(false);
                 return SyncReturn::Handled;
             }
             showDropLine(p, screen);
             return SyncReturn::Handled;
-        };
-        panel->onTitleDragEnded += [this](Panel& p, const Point& screen) {
+        });
+        listening.add(panel->onTitleDragEnded, [this](Panel& p, const Point& screen) {
             dropLine_->setVisible(false);
+            if (onPanelDragged.syncCallFirst(*this, p, screen, true).handled()) {
+                return SyncReturn::Handled;
+            }
             if (wouldTearOff(p, screen)) {
                 // The window opens with its caption under the pointer.
                 layout_.tearOff(p.id(), screen.x - kTearOffGrabX, screen.y - kTearOffGrabY);
@@ -181,8 +206,7 @@ namespace newui {
                 layout_.move(p.id(), dropIndexAt(p, screen));
             }
             return SyncReturn::Handled;
-        };
-        sync();
+        });
     }
 
     std::vector<Panel*> PanelDock::dockedPanels() const {
@@ -413,6 +437,7 @@ namespace newui {
             return SyncReturn::Handled;
         };
         buttons_.push_back(button);
+        tabWidths_.push_back(kMinTabWidth);
         return button;
     }
 
@@ -433,10 +458,11 @@ namespace newui {
             ToolbarButton* button = i < buttons_.size() ? buttons_[i] : makeTab();
             Panel* p = shown[i];
             buttonIds_.push_back(p->id());
+            button->setName(p->id() + "DockTab");   // for automation
             if (button->text() != p->title()) {
                 button->setText(p->title());
                 const float width = button->style().resolvedFont().measureText(p->title()).width;
-                button->setDesiredSize(Size(width + kTabPadding, kStripHeight - 4.0f));
+                tabWidths_[i] = width + kTabPadding;
             }
             button->setChecked(p->id() == selected);
             button->setVisible(true);
@@ -452,6 +478,7 @@ namespace newui {
         const float height = bounds().height();
         strip_->setBounds(Rect(0.0f, 0.0f, width, kStripHeight));
         strip_->updateLayout();
+        fitTabs(tabs_->bounds().width());
         tabs_->updateLayout();
         const std::string active = layout_.activeId();
         for (Panel* p : shown) {
@@ -467,6 +494,26 @@ namespace newui {
         }
         if (current != nullptr) {
             current->setBounds(Rect(0.0f, kStripHeight, width, (std::max)(0.0f, height - kStripHeight)));
+        }
+    }
+
+    void TabbedPanelDock::fitTabs(float room) {
+        const std::size_t count = buttonIds_.size();
+        std::vector<float> widths(tabWidths_.begin(), tabWidths_.begin() + std::ptrdiff_t(count));
+        std::sort(widths.begin(), widths.end());
+        float left = room - float(count);   // the gaps between them
+        float most = widths.empty() ? 0.0f : widths.back();
+        for (std::size_t i = 0; i < count; ++i) {
+            const float share = left / float(count - i);
+            if (widths[i] > share) {   // this one and the wider ones share what is left
+                most = std::floor(share);
+                break;
+            }
+            left -= widths[i];
+        }
+        most = (std::max)(most, kMinTabWidth);
+        for (std::size_t i = 0; i < count; ++i) {
+            buttons_[i]->setDesiredSize(Size((std::min)(tabWidths_[i], most), kStripHeight - 4.0f));
         }
     }
 

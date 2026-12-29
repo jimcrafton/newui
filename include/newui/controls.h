@@ -1594,6 +1594,13 @@ namespace newui {
         //@reflect ignore=true
         void setLineAnnotations(std::vector<text::LineAnnotation> annotations);
 
+        // One more message, drawn like an annotation's when its line has none (who last changed the caret's line). Not in
+        // lineAnnotations(): it takes no clicks. No text: none. Moves with edits; the host replaces it.
+        //@reflect ignore=true
+        const text::LineAnnotation& lineNote() const { return lineNote_; }
+        //@reflect ignore=true
+        void setLineNote(text::LineAnnotation note);
+
         // Text laid out inline that isn't part of the document (text::TextInlay) - same keep-in-step
         // contract as setDecorations(). Their backgrounds are filled under the selection and text.
         //@reflect ignore=true
@@ -1982,6 +1989,10 @@ namespace newui {
         text::EditedRuns<text::TextFontRun> fontRuns_;
         text::EditedRuns<text::TextDecoration> decorations_;
         std::vector<text::LineAnnotation> lineAnnotations_;
+        text::LineAnnotation lineNote_;
+        // A secure entry's text as laid out: every character a fold shown as a dot.
+        const std::vector<text::TextFold>& secureFolds();
+        std::vector<text::TextFold> secureFolds_;
         // Indices into lineAnnotations_ by offset; edits shift offsets in order, so it stays sorted.
         std::vector<std::size_t> annotationOrder_;
         // Indices of the annotations on layout lines [firstLine, lastLine], in list order.
@@ -3348,9 +3359,18 @@ namespace newui {
         std::string title() const { return title_; }
         void setTitle(const std::string& title);
 
+        static constexpr float kIconSize = 16.0f;
+        static constexpr float kIconGap = 6.0f;   // after each
+        // Bundle resources drawn before the title, left to right. Not saved with the page.
+        // @reflect ignore=true
+        const std::vector<std::string>& icons() const { return icons_; }
+        // @reflect ignore=true
+        void setIcons(std::vector<std::string> icons);
+
     private:
         friend class TabControl;
         std::string title_;
+        std::vector<std::string> icons_;
     };
 
     // A TabControl's pages area: a plain SubView, except that attaching, detaching or reordering a

@@ -40,6 +40,9 @@ namespace newui {
         void addPanel(Panel* panel);
         // Null for an unknown id, and once that panel has been destroyed.
         Panel* panel(const std::string& id) const;
+        // Hands a panel to another dock: this one no longer knows it, that one has it from now on (adoptPanel). The view moves unless it floats.
+        void releasePanel(Panel& panel);
+        void adoptPanel(Panel& panel);
         // Moves a panel that floated back into this dock and sets it up for it.
         void takeBack(Panel& panel);
 
@@ -66,6 +69,9 @@ namespace newui {
 
         // A panel's menu button, for the owner to open a menu at a screen point.
         Delegate<PanelDock, Panel&, const Point&> onPanelMenu;
+        // A panel's title is dragged (or, with `released`, let go) at a screen point. Handled: the owner took it, for another dock; else
+        // this dock re-orders it or tears it off.
+        Delegate<PanelDock, Panel&, const Point&, bool> onPanelDragged;
         // The user finished dragging a panel's resize strip.
         Delegate<PanelDock, Panel&> onPanelResized;
 
@@ -89,10 +95,12 @@ namespace newui {
 
     private:
         void layoutPanels();
+        void listenTo(Panel* panel);
         bool wouldTearOff(const Panel& dragged, const Point& screen) const;
         void updateHint();
 
         std::unordered_map<std::string, Panel*> panels_;
+        std::unordered_map<std::string, Connections> listening_;   // to each of panels_
         SubView* outline_ = nullptr;
         SubView* hint_ = nullptr;
         float scroll_ = 0.0f;
@@ -110,6 +118,7 @@ namespace newui {
     public:
         static constexpr float kStripHeight = 26.0f;
         static constexpr float kTabPadding = 24.0f;
+        static constexpr float kMinTabWidth = 32.0f;   // tabs that don't fit get narrower down to this, the widest first
 
         TabbedPanelDock(DockLayout& layout, DockSide side);
 
@@ -129,6 +138,7 @@ namespace newui {
         ToolbarButton* makeTab();
         Panel* tabPanel(const ToolbarButton& button) const;
         Panel* selectedPanel() const;
+        void fitTabs(float room);
 
         SubView* strip_ = nullptr;
         SubView* tabs_ = nullptr;
@@ -136,6 +146,7 @@ namespace newui {
         PanelGlyphButton* close_ = nullptr;
         std::vector<ToolbarButton*> buttons_;   // pooled: never freed while the dock lives (a tab's own handler may change the list)
         std::vector<std::string> buttonIds_;
+        std::vector<float> tabWidths_;          // what each of buttons_ would like
     };
 
 }
