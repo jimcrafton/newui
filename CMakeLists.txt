@@ -61,11 +61,63 @@ add_custom_target(newui_version ALL
 # JIT dependency, vendored alongside it (commit
 # 0bd5787b54b575ed94bf32ac452153b34385c514); Blend2D's own CMakeLists.txt
 # add_subdirectory()s whatever ASMJIT_DIR points to.
+# Another Blend2D or asmjit can be used instead: README.md, "Using another Blend2D".
+
+set(NEWUI_BLEND2D_DIR ${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/blend2d CACHE PATH "Blend2D's source folder")
+set(NEWUI_ASMJIT_DIR ${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/asmjit CACHE PATH "The source folder of the asmjit Blend2D is built with")
+
+foreach(needed CMakeLists.txt blend2d/blend2d.h)
+    if(NOT EXISTS "${NEWUI_BLEND2D_DIR}/${needed}")
+        message(FATAL_ERROR "newui: NEWUI_BLEND2D_DIR is not a Blend2D source folder: \"${NEWUI_BLEND2D_DIR}\" has no ${needed}")
+    endif()
+endforeach()
+if(NOT EXISTS "${NEWUI_ASMJIT_DIR}/CMakeLists.txt")
+    message(FATAL_ERROR "newui: NEWUI_ASMJIT_DIR is not an asmjit source folder: \"${NEWUI_ASMJIT_DIR}\" has no CMakeLists.txt")
+endif()
+
+# For the parent project too (reflectgen's include folders, for one).
+set(NEWUI_BLEND2D_INCLUDE_DIR ${NEWUI_BLEND2D_DIR} CACHE INTERNAL "Blend2D's include folder")
+
+# Checked again when the folder or its format.h is another one.
+set(newui_blend2d_formats "")
+if(EXISTS "${NEWUI_BLEND2D_DIR}/blend2d/core/format.h")
+    file(SHA256 "${NEWUI_BLEND2D_DIR}/blend2d/core/format.h" newui_blend2d_formats)
+endif()
+if(NOT "${NEWUI_BLEND2D_DIR}|${newui_blend2d_formats}" STREQUAL "${NEWUI_BLEND2D_CHECKED}")
+    unset(NEWUI_BLEND2D_HAS_FLOAT CACHE)
+endif()
+include(CheckCXXSourceCompiles)
+include(CMakePushCheckState)
+cmake_push_check_state(RESET)
+set(CMAKE_REQUIRED_INCLUDES ${NEWUI_BLEND2D_DIR})
+set(CMAKE_REQUIRED_DEFINITIONS -DBL_STATIC)
+set(CMAKE_REQUIRED_QUIET ON)
+set(newui_try_compile_target_type ${CMAKE_TRY_COMPILE_TARGET_TYPE})
+set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
+check_cxx_source_compiles("#include <blend2d/blend2d.h>
+BLFormat floatFormat() { return BL_FORMAT_PRGB128F; }" NEWUI_BLEND2D_HAS_FLOAT)
+set(CMAKE_TRY_COMPILE_TARGET_TYPE ${newui_try_compile_target_type})
+cmake_pop_check_state()
+set(NEWUI_BLEND2D_CHECKED "${NEWUI_BLEND2D_DIR}|${newui_blend2d_formats}" CACHE INTERNAL "What NEWUI_BLEND2D_HAS_FLOAT was checked for")
+
+file(REAL_PATH "${NEWUI_BLEND2D_DIR}" newui_blend2d_chosen)
+file(REAL_PATH "${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/blend2d" newui_blend2d_vendored)
+if(newui_blend2d_chosen STREQUAL newui_blend2d_vendored)
+    set(newui_blend2d_kind "vendored")
+else()
+    set(newui_blend2d_kind "external")
+endif()
+if(NEWUI_BLEND2D_HAS_FLOAT)
+    set(newui_blend2d_pixels "float pixels")
+else()
+    set(newui_blend2d_pixels "no float pixels")
+endif()
+message(STATUS "newui: Blend2D from ${NEWUI_BLEND2D_DIR} (${newui_blend2d_kind}), ${newui_blend2d_pixels}")
 
 set(BLEND2D_STATIC ON CACHE BOOL "" FORCE)
-set(ASMJIT_DIR ${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/asmjit CACHE PATH "" FORCE)
+set(ASMJIT_DIR ${NEWUI_ASMJIT_DIR} CACHE PATH "" FORCE)
 
-add_subdirectory(3rdparty/blend2d)
+add_subdirectory(${NEWUI_BLEND2D_DIR} ${CMAKE_CURRENT_BINARY_DIR}/3rdparty/blend2d)
 
 # zlib - Dependency
 # =================
@@ -571,6 +623,9 @@ target_include_directories(newui PRIVATE
 # Shlwapi: SHCreateMemStream, used by VirtualFileDataObject (dragndrop.cpp)
 # to hand Explorer an in-memory CFSTR_FILECONTENTS IStream per virtual file.
 target_link_libraries(newui PUBLIC blend2d::blend2d)
+if(NEWUI_BLEND2D_HAS_FLOAT)
+    target_compile_definitions(newui PUBLIC NEWUI_BLEND2D_FLOAT=1)
+endif()
 if(WIN32)
     target_link_libraries(newui PUBLIC Comctl32.lib Imm32.lib Uxtheme.lib Ole32.lib Uuid.lib Shell32.lib Advapi32.lib Dwmapi.lib Shlwapi.lib d3d11.lib dxgi.lib dxguid.lib)
 endif()

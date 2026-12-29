@@ -233,6 +233,54 @@ cmake --build build --config Debug
 
 This builds the `newui` static library, the `newui_app` sample, the `sketch` and `manyrows` demos, and the test binaries.
 
+### Using another Blend2D
+
+Two CMake variables choose the sources, with the vendored copies as their defaults:
+
+| Variable | Folder |
+| --- | --- |
+| `NEWUI_BLEND2D_DIR` | Blend2D: the folder that holds its `CMakeLists.txt` and `blend2d/blend2d.h` |
+| `NEWUI_ASMJIT_DIR` | the AsmJit that Blend2D is built with |
+
+```sh
+cmake -S . -B build-blend2d -DNEWUI_BLEND2D_DIR=D:/src/blend2d
+```
+
+Configuring prints which one is used, and stops when a folder is not what it should be:
+
+```
+-- newui: Blend2D from D:/src/blend2d (external), float pixels
+```
+
+"float pixels" means that this Blend2D has the format `BL_FORMAT_PRGB128F`; `NEWUI_BLEND2D_FLOAT=1` is then defined for newui and everything that links
+it. The vendored copy has no float format, so code that needs one goes inside `#if NEWUI_BLEND2D_FLOAT`. A project that adds newui with
+`add_subdirectory()` finds Blend2D's include folder in `NEWUI_BLEND2D_INCLUDE_DIR`.
+
+**The other Blend2D must carry one fix.** MSVC 19.52 at `/O2` compiles the end of `adler32_update_simd()` in
+`blend2d/compression/checksumadler32simdimpl_p.h` wrongly (it drops the modulo of `s2`), and most PNGs written then have a wrong checksum, which
+strict readers refuse. In the vendored copy the two lines `s1 %= kAdler32Divisor;` and `s2 %= kAdler32Divisor;` are moved out of the last
+`if (size)` block, to just before `return s1 | (s2 << 16);`. Writing that block's loop as `for (size_t i = 0; i < size; i++)` over `data[i]` also
+avoids it. `ImageDecode.ReadsEveryRowOfWhatBlend2dWrites` in `newui_tests` tells whether the fix is there.
+
+To keep the choice to yourself, put it in a `CMakeUserPresets.json` beside the project's `CMakePresets.json` (git ignores it). For curvy, whose
+presets include `x64-release`; the new preset has a build folder of its own:
+
+```json
+{
+  "version": 6,
+  "configurePresets": [
+    {
+      "name": "x64-release-blend2d",
+      "inherits": "x64-release",
+      "cacheVariables": { "NEWUI_BLEND2D_DIR": "D:/src/blend2d" }
+    }
+  ],
+  "buildPresets": [
+    { "name": "x64-release-blend2d", "configurePreset": "x64-release-blend2d" }
+  ]
+}
+```
+
 ### Running the tests
 
 ```sh

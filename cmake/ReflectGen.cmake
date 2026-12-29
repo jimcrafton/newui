@@ -117,7 +117,7 @@ set(NEWUI_REFLECTGEN_BASE_INCLUDE_DIRS
     ${CMAKE_CURRENT_SOURCE_DIR}/include
     ${CMAKE_CURRENT_BINARY_DIR}/include
     ${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/json5/include
-    ${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/blend2d
+    ${NEWUI_BLEND2D_INCLUDE_DIR}
 )
 
 # libclang, called from Python, doesn't know where Apple's SDK or libc++ headers are (without these every parse
