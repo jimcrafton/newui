@@ -37,6 +37,38 @@ def make_bmp(width, height, pixels, bpp=32, bottom_up=True):
     return header + info + data
 
 
+@unittest.skipUnless(sys.platform == "win32", "the Windows driver")
+class FrontWindow(unittest.TestCase):
+    """What _send checks before it injects: nothing is sent here."""
+
+    def setUp(self):
+        from newui_guitest.app import App
+        self.app = App.__new__(App)                 # no process
+        self.app.pid, self.app.FOREGROUND_TIMEOUT = -1, 0.0
+        self.app._pointer = (10, 10)
+        self.app._pipe, self.app._job, self.app._process = w.INVALID_HANDLE_VALUE, None, None
+
+    def check(self, *inputs):
+        self.app._require_front_for(inputs)
+
+    def test_a_key_or_a_press_for_another_programs_window_is_refused(self):
+        from newui_guitest.app import GuiTestError
+        for event in (self.app._key(VK["a"]), self.app._mouse(0x0002), self.app._mouse(0x0008), self.app._mouse(0x0800, 120)):
+            with self.assertRaisesRegex(GuiTestError, "window not in front"):
+                self.check(event)
+
+    def test_releases_and_moves_always_go(self):
+        self.check(self.app._key(VK["a"], up=True))
+        self.check(self.app._mouse(0x0004))
+        self.check(self.app._mouse(0x0001))
+
+    def test_our_own_window_is_let_through(self):
+        self.app._is_ours = lambda window: True
+        self.app.foreground_class = lambda: ("", True)
+        self.check(self.app._key(VK["a"]), self.app._mouse(0x0002))
+        self.check(self.app._mouse(0x0002))
+
+
 class KeyCombinations(unittest.TestCase):
     def test_a_bare_key(self):
         self.assertEqual(([], VK["enter"]), parse_key_combination("enter"))

@@ -213,11 +213,13 @@ The skill is guidance, not enforcement: a rule that must always hold (such as "n
 - Before it injects anything it waits until nobody has touched the mouse or keyboard for 1.5 s (`GetLastInputInfo`), gives up
   after 30 s (`UserBusyError`), and **aborts the test** if outside input arrives mid-test, releasing a held mouse button first.
   `--no-guard` (or `App.user_input_guard = False`) turns the guard off for an unattended VM.
-- Before every click it checks `WindowFromPoint` belongs to the app (nothing covers the target).
+- Before it sends anything it checks that the app gets it: keys need one of the app's windows in the foreground, a press or the wheel
+  one under the pointer (`WindowFromPoint`), raw `_send` calls included. A window that covers the app gets 3 s to go; the app's main
+  window is also lifted over windows that stay on top.
 - It waits with the `idle` command, never `Sleep`. `idle` means the UI loop is empty, not that background work is done: for
   that, use `wait_until`.
 
-"another window covers", "could not bring the app to the foreground" and "input from outside" mean the person was busy,
+"window not in front" (it names the window that is) and "input from outside" mean the person was busy,
 not that the app is broken. Rerun when the machine is idle.
 
 ## What an app has to provide

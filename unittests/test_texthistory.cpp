@@ -2,6 +2,7 @@
 #include "newui/win32/winheaders.h"
 #include "newui/utils.h"
 
+#include "clipboardturn.h"
 #include "newui/clipboardmgr.h"
 #include "newui/controls.h"
 
@@ -505,31 +506,34 @@ TEST(TextControlUndo, APlainTextModelHasNoHistory) {
 }
 
 namespace {
-    std::u16string clipboardText() {
-        std::u16string out;
-        newui::ClipboardManager::getText(out);
-        return out;
-    }
+    class TextControlClipboard : public ClipboardTest {
+    protected:
+        static std::u16string clipboardText() {
+            std::u16string out;
+            EXPECT_TRUE(whenFree([&] { return newui::ClipboardManager::getText(out); }));
+            return out;
+        }
+    };
 }
 
-TEST(TextControlClipboard, CopyPutsTheSelectionOnTheClipboardAndLeavesTheText) {
+TEST_F(TextControlClipboard, CopyPutsTheSelectionOnTheClipboardAndLeavesTheText) {
     TestOwner owner;
     auto& control = *owner.make<newui::TextControl>();
     control.setText(u"hello world");
     EXPECT_FALSE(control.copy());   // nothing selected
     control.selection().setRange(TextRange(6, 5));
-    ASSERT_TRUE(control.copy());
+    ASSERT_TRUE(whenFree([&] { return control.copy(); }));
     EXPECT_EQ(clipboardText(), u"world");
     EXPECT_EQ(control.text(), u"hello world");
 }
 
-TEST(TextControlClipboard, CutRemovesTheSelectionAndPlacesTheCaretWhereItWas) {
+TEST_F(TextControlClipboard, CutRemovesTheSelectionAndPlacesTheCaretWhereItWas) {
     TestOwner owner;
     auto& control = *owner.make<newui::TextControl>();
     control.setModel(new HistoryTextModel());
     control.setText(u"hello world");
     control.selection().setRange(TextRange(0, 6));
-    ASSERT_TRUE(control.cut());
+    ASSERT_TRUE(whenFree([&] { return control.cut(); }));
     EXPECT_EQ(clipboardText(), u"hello ");
     EXPECT_EQ(control.text(), u"world");
     EXPECT_EQ(control.caret().position().offset(), 0u);
@@ -538,19 +542,19 @@ TEST(TextControlClipboard, CutRemovesTheSelectionAndPlacesTheCaretWhereItWas) {
     EXPECT_EQ(control.text(), u"hello world");
 }
 
-TEST(TextControlClipboard, PasteReplacesTheSelectionOrInsertsAtTheCaretAndIsOneUndoStep) {
+TEST_F(TextControlClipboard, PasteReplacesTheSelectionOrInsertsAtTheCaretAndIsOneUndoStep) {
     TestOwner owner;
     auto& control = *owner.make<newui::TextControl>();
     control.setModel(new HistoryTextModel());
-    ASSERT_TRUE(newui::ClipboardManager::setText(u"XYZ"));
+    ASSERT_TRUE(whenFree([&] { return newui::ClipboardManager::setText(u"XYZ"); }));
     control.setText(u"abcdef");
     control.selection().setRange(TextRange(1, 2));
-    ASSERT_TRUE(control.paste());
+    ASSERT_TRUE(whenFree([&] { return control.paste(); }));
     EXPECT_EQ(control.text(), u"aXYZdef");
     EXPECT_EQ(control.caret().position().offset(), 4u);
 
     control.caret().setPosition(newui::text::TextPosition(7));
-    ASSERT_TRUE(control.paste());
+    ASSERT_TRUE(whenFree([&] { return control.paste(); }));
     EXPECT_EQ(control.text(), u"aXYZdefXYZ");
 
     ASSERT_TRUE(control.undo());
@@ -559,29 +563,29 @@ TEST(TextControlClipboard, PasteReplacesTheSelectionOrInsertsAtTheCaretAndIsOneU
     EXPECT_EQ(control.text(), u"abcdef");
 }
 
-TEST(TextControlClipboard, PasteIntoASingleLineFieldTurnsLineBreaksIntoSpaces) {
+TEST_F(TextControlClipboard, PasteIntoASingleLineFieldTurnsLineBreaksIntoSpaces) {
     TestOwner owner;
     auto& field = *owner.make<newui::TextField>();
-    ASSERT_TRUE(newui::ClipboardManager::setText(u"a\r\nb\nc\rd"));
-    ASSERT_TRUE(field.paste());
+    ASSERT_TRUE(whenFree([&] { return newui::ClipboardManager::setText(u"a\r\nb\nc\rd"); }));
+    ASSERT_TRUE(whenFree([&] { return field.paste(); }));
     EXPECT_EQ(field.text(), u"a b c d");
 }
 
-TEST(TextControlClipboard, PasteWithNoTextOnTheClipboardDoesNothing) {
+TEST_F(TextControlClipboard, PasteWithNoTextOnTheClipboardDoesNothing) {
     TestOwner owner;
     auto& control = *owner.make<newui::TextControl>();
     control.setText(u"abc");
-    ASSERT_TRUE(newui::ClipboardManager::setText(u""));
+    ASSERT_TRUE(whenFree([&] { return newui::ClipboardManager::setText(u""); }));
     EXPECT_FALSE(control.paste());
     EXPECT_EQ(control.text(), u"abc");
 }
 
-TEST(TextControlClipboard, SecureEntryNeverCopiesAndReadOnlyNeverChanges) {
+TEST_F(TextControlClipboard, SecureEntryNeverCopiesAndReadOnlyNeverChanges) {
     TestOwner owner;
     auto& secret = *owner.make<newui::TextControl>();
     secret.setText(u"hunter2");
     secret.selection().setRange(TextRange(0, 7));
-    ASSERT_TRUE(newui::ClipboardManager::setText(u"untouched"));
+    ASSERT_TRUE(whenFree([&] { return newui::ClipboardManager::setText(u"untouched"); }));
     secret.inputTraits().setSecureTextEntry(true);
     EXPECT_FALSE(secret.copy());
     EXPECT_FALSE(secret.cut());
@@ -592,7 +596,7 @@ TEST(TextControlClipboard, SecureEntryNeverCopiesAndReadOnlyNeverChanges) {
     locked.setText(u"fixed");
     locked.selection().setRange(TextRange(0, 5));
     locked.inputTraits().setReadOnly(true);
-    EXPECT_TRUE(locked.copy());          // reading is fine
+    EXPECT_TRUE(whenFree([&] { return locked.copy(); }));          // reading is fine
     EXPECT_FALSE(locked.cut());
     EXPECT_FALSE(locked.paste());
     EXPECT_EQ(locked.text(), u"fixed");

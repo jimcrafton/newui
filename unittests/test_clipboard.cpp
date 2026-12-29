@@ -7,6 +7,7 @@
 
 #include <gtest/gtest.h>
 
+#include "clipboardturn.h"
 #include "testowner.h"
 
 #include <algorithm>
@@ -15,17 +16,13 @@
 
 namespace {
 
-    // OpenClipboard() for the test's own use. Only one process can have the clipboard open, and clipboard history and
-    // other watchers open it each time it changes, so a single attempt right after a write fails now and then.
-    bool openClipboardWithRetry(HWND owner) {
-        for (int attempt = 0; attempt < 50; ++attempt) {
-            if (::OpenClipboard(owner)) {
-                return true;
-            }
-            ::Sleep(10);
+    class ClipboardManager : public ClipboardTest {
+    protected:
+        // OpenClipboard() for the test's own use.
+        static bool openClipboard(HWND owner) {
+            return whenFree([owner] { return ::OpenClipboard(owner) != FALSE; });
         }
-        return false;
-    }
+    };
 
     // Destroys a test's Frame window however the test ends: a failed ASSERT returns early, and Frame's destructor
     // throws (ending the whole run) while its window is still live.
@@ -40,25 +37,25 @@ namespace {
 
 }
 
-TEST(ClipboardManager, SetTextThenGetTextRoundTripsUnicodeContent) {
+TEST_F(ClipboardManager, SetTextThenGetTextRoundTripsUnicodeContent) {
     std::u16string written = u"Hello, 世界! éèê";
-    ASSERT_TRUE(newui::ClipboardManager::setText(written));
+    ASSERT_TRUE(whenFree([&] { return newui::ClipboardManager::setText(written); }));
 
     std::u16string read;
-    ASSERT_TRUE(newui::ClipboardManager::getText(read));
+    ASSERT_TRUE(whenFree([&] { return newui::ClipboardManager::getText(read); }));
     EXPECT_EQ(read, written);
 }
 
-TEST(ClipboardManager, SetTextWithEmptyStringRoundTrips) {
-    ASSERT_TRUE(newui::ClipboardManager::setText(u""));
+TEST_F(ClipboardManager, SetTextWithEmptyStringRoundTrips) {
+    ASSERT_TRUE(whenFree([&] { return newui::ClipboardManager::setText(u""); }));
 
     std::u16string read;
-    ASSERT_TRUE(newui::ClipboardManager::getText(read));
+    ASSERT_TRUE(whenFree([&] { return newui::ClipboardManager::getText(read); }));
     EXPECT_EQ(read, u"");
 }
 
-TEST(ClipboardManager, GetTextReturnsFalseWhenClipboardHoldsNoText) {
-    ASSERT_TRUE(openClipboardWithRetry(nullptr));
+TEST_F(ClipboardManager, GetTextReturnsFalseWhenClipboardHoldsNoText) {
+    ASSERT_TRUE(openClipboard(nullptr));
     ::EmptyClipboard();
     ::CloseClipboard();
 
@@ -67,7 +64,7 @@ TEST(ClipboardManager, GetTextReturnsFalseWhenClipboardHoldsNoText) {
     EXPECT_EQ(read, u"unchanged");
 }
 
-TEST(ClipboardManager, RegisterCustomFormatIsStableAcrossCalls) {
+TEST_F(ClipboardManager, RegisterCustomFormatIsStableAcrossCalls) {
     UINT first = newui::ClipboardManager::registerCustomFormat(L"application/x-newui-test");
     UINT second = newui::ClipboardManager::registerCustomFormat(L"application/x-newui-test");
 
@@ -75,7 +72,7 @@ TEST(ClipboardManager, RegisterCustomFormatIsStableAcrossCalls) {
     EXPECT_EQ(first, second);
 }
 
-TEST(ClipboardManager, RegisterCustomFormatRoundTripsTheNameViaGetClipboardFormatNameW) {
+TEST_F(ClipboardManager, RegisterCustomFormatRoundTripsTheNameViaGetClipboardFormatNameW) {
     UINT format = newui::ClipboardManager::registerCustomFormat(L"application/x-newui-test-roundtrip");
     ASSERT_NE(format, 0u);
 
@@ -85,18 +82,18 @@ TEST(ClipboardManager, RegisterCustomFormatRoundTripsTheNameViaGetClipboardForma
     EXPECT_EQ(std::wstring(buffer, static_cast<std::size_t>(length)), L"application/x-newui-test-roundtrip");
 }
 
-TEST(ClipboardManager, SetCustomDataThenGetCustomDataRoundTrips) {
+TEST_F(ClipboardManager, SetCustomDataThenGetCustomDataRoundTrips) {
     UINT format = newui::ClipboardManager::registerCustomFormat(L"application/x-newui-test-custom-data");
     std::vector<std::uint8_t> written = {1, 2, 3, 4, 5, 250};
 
-    ASSERT_TRUE(newui::ClipboardManager::setCustomData(format, written));
+    ASSERT_TRUE(whenFree([&] { return newui::ClipboardManager::setCustomData(format, written); }));
 
     std::vector<std::uint8_t> read;
-    ASSERT_TRUE(newui::ClipboardManager::getCustomData(format, read));
+    ASSERT_TRUE(whenFree([&] { return newui::ClipboardManager::getCustomData(format, read); }));
     EXPECT_EQ(read, written);
 }
 
-TEST(ClipboardManager, SetCustomDataWithEmptyDataSucceeds) {
+TEST_F(ClipboardManager, SetCustomDataWithEmptyDataSucceeds) {
     UINT format = newui::ClipboardManager::registerCustomFormat(L"application/x-newui-test-custom-data-empty");
 
     // GlobalAlloc()/SetClipboardData() don't reliably support a genuine
@@ -104,15 +101,15 @@ TEST(ClipboardManager, SetCustomDataWithEmptyDataSucceeds) {
     // 1 byte internally to work around it, see clipboardmgr.cpp), so
     // this only confirms writing "no real content" doesn't fail outright -
     // not that any particular byte count comes back.
-    ASSERT_TRUE(newui::ClipboardManager::setCustomData(format, {}));
+    ASSERT_TRUE(whenFree([&] { return newui::ClipboardManager::setCustomData(format, {}); }));
 
     std::vector<std::uint8_t> read;
-    EXPECT_TRUE(newui::ClipboardManager::getCustomData(format, read));
+    EXPECT_TRUE(whenFree([&] { return newui::ClipboardManager::getCustomData(format, read); }));
 }
 
-TEST(ClipboardManager, GetCustomDataReturnsFalseForAFormatNotOnTheClipboard) {
+TEST_F(ClipboardManager, GetCustomDataReturnsFalseForAFormatNotOnTheClipboard) {
     UINT format = newui::ClipboardManager::registerCustomFormat(L"application/x-newui-test-custom-data-absent");
-    ASSERT_TRUE(openClipboardWithRetry(nullptr));
+    ASSERT_TRUE(openClipboard(nullptr));
     ::EmptyClipboard();
     ::CloseClipboard();
 
@@ -120,7 +117,7 @@ TEST(ClipboardManager, GetCustomDataReturnsFalseForAFormatNotOnTheClipboard) {
     EXPECT_FALSE(newui::ClipboardManager::getCustomData(format, read));
 }
 
-TEST(ClipboardManager, SetDelayedRendererFailsWhenOwnerHasNoRealWindow) {
+TEST_F(ClipboardManager, SetDelayedRendererFailsWhenOwnerHasNoRealWindow) {
     // Never initialize()'d - windowHandle() stays nullptr, same pattern
     // test_rootview.cpp's TestableRootView instances rely on.
     TestOwner owner;
@@ -138,7 +135,7 @@ TEST(ClipboardManager, SetDelayedRendererFailsWhenOwnerHasNoRealWindow) {
     newui::ClipboardManager::clearDelayedRenderer(format);
 }
 
-TEST(ClipboardManager, DelayedRendererProducesDataOnlyWhenAskedFor) {
+TEST_F(ClipboardManager, DelayedRendererProducesDataOnlyWhenAskedFor) {
     TestOwner owner;
     auto& frame = *owner.make<newui::Frame>();
     ASSERT_TRUE(frame.initialize());
@@ -148,10 +145,10 @@ TEST(ClipboardManager, DelayedRendererProducesDataOnlyWhenAskedFor) {
     std::vector<std::uint8_t> payload = {9, 8, 7, 6};
     int renderCount = 0;
 
-    ASSERT_TRUE(newui::ClipboardManager::setDelayedRenderer(
+    ASSERT_TRUE(whenFree([&] { return newui::ClipboardManager::setDelayedRenderer(
         format,
         [payload, &renderCount]() { ++renderCount; return payload; },
-        &frame.rootView()));
+        &frame.rootView()); }));
 
     EXPECT_EQ(renderCount, 0);
 
@@ -159,20 +156,20 @@ TEST(ClipboardManager, DelayedRendererProducesDataOnlyWhenAskedFor) {
     // does - a unit test has no second real process available to
     // actually trigger the message, but WM_RENDERFORMAT's own contract
     // (clipboard already open) is easy to reproduce directly.
-    ASSERT_TRUE(openClipboardWithRetry(newui::win32::toHWND(frame.rootView().windowHandle())));
+    ASSERT_TRUE(openClipboard(newui::win32::toHWND(frame.rootView().windowHandle())));
     newui::ClipboardManager::handleRenderFormat(format);
     ::CloseClipboard();
 
     EXPECT_EQ(renderCount, 1);
 
     std::vector<std::uint8_t> read;
-    ASSERT_TRUE(newui::ClipboardManager::getCustomData(format, read));
+    ASSERT_TRUE(whenFree([&] { return newui::ClipboardManager::getCustomData(format, read); }));
     EXPECT_EQ(read, payload);
 
     newui::ClipboardManager::clearDelayedRenderer(format);
 }
 
-TEST(ClipboardManager, HandleRenderAllFormatsRendersEveryRegisteredFormat) {
+TEST_F(ClipboardManager, HandleRenderAllFormatsRendersEveryRegisteredFormat) {
     TestOwner owner;
     auto& frame = *owner.make<newui::Frame>();
     ASSERT_TRUE(frame.initialize());
@@ -181,10 +178,10 @@ TEST(ClipboardManager, HandleRenderAllFormatsRendersEveryRegisteredFormat) {
     UINT format = newui::ClipboardManager::registerCustomFormat(L"application/x-newui-test-render-all-formats");
     std::vector<std::uint8_t> payload = {42};
 
-    ASSERT_TRUE(newui::ClipboardManager::setDelayedRenderer(
+    ASSERT_TRUE(whenFree([&] { return newui::ClipboardManager::setDelayedRenderer(
         format,
         [payload]() { return payload; },
-        &frame.rootView()));
+        &frame.rootView()); }));
 
     // Unlike handleRenderFormat() above, WM_RENDERALLFORMATS' own
     // contract is that the *handler* opens the clipboard itself -
@@ -192,13 +189,13 @@ TEST(ClipboardManager, HandleRenderAllFormatsRendersEveryRegisteredFormat) {
     newui::ClipboardManager::handleRenderAllFormats(newui::win32::toHWND(frame.rootView().windowHandle()));
 
     std::vector<std::uint8_t> read;
-    ASSERT_TRUE(newui::ClipboardManager::getCustomData(format, read));
+    ASSERT_TRUE(whenFree([&] { return newui::ClipboardManager::getCustomData(format, read); }));
     EXPECT_EQ(read, payload);
 
     newui::ClipboardManager::clearDelayedRenderer(format);
 }
 
-TEST(ClipboardManager, ClearDelayedRendererStopsItFromBeingInvoked) {
+TEST_F(ClipboardManager, ClearDelayedRendererStopsItFromBeingInvoked) {
     TestOwner owner;
     auto& frame = *owner.make<newui::Frame>();
     ASSERT_TRUE(frame.initialize());
@@ -207,14 +204,14 @@ TEST(ClipboardManager, ClearDelayedRendererStopsItFromBeingInvoked) {
     UINT format = newui::ClipboardManager::registerCustomFormat(L"application/x-newui-test-clear-delayed");
     bool rendererCalled = false;
 
-    ASSERT_TRUE(newui::ClipboardManager::setDelayedRenderer(
+    ASSERT_TRUE(whenFree([&] { return newui::ClipboardManager::setDelayedRenderer(
         format,
         [&rendererCalled]() { rendererCalled = true; return std::vector<std::uint8_t>{1}; },
-        &frame.rootView()));
+        &frame.rootView()); }));
 
     newui::ClipboardManager::clearDelayedRenderer(format);
 
-    ASSERT_TRUE(openClipboardWithRetry(newui::win32::toHWND(frame.rootView().windowHandle())));
+    ASSERT_TRUE(openClipboard(newui::win32::toHWND(frame.rootView().windowHandle())));
     newui::ClipboardManager::handleRenderFormat(format);
     ::CloseClipboard();
 
@@ -240,22 +237,22 @@ TEST(ClipboardDetail, UnwrapCfHtmlReturnsInputUnchangedWhenHeaderTokensAreMissin
     EXPECT_EQ(newui::detail::unwrapCfHtml(notCfHtml), notCfHtml);
 }
 
-TEST(ClipboardManager, GetOrRegisterFormatReturnsThePreSeededStandardFormatForTextPlain) {
+TEST_F(ClipboardManager, GetOrRegisterFormatReturnsThePreSeededStandardFormatForTextPlain) {
     EXPECT_EQ(newui::ClipboardManager::getOrRegisterFormat(L"text/plain"), static_cast<UINT>(CF_UNICODETEXT));
 }
 
-TEST(ClipboardManager, GetOrRegisterFormatIsStableForACustomMimeType) {
+TEST_F(ClipboardManager, GetOrRegisterFormatIsStableForACustomMimeType) {
     UINT first = newui::ClipboardManager::getOrRegisterFormat(L"application/x-newui-test-mime");
     UINT second = newui::ClipboardManager::getOrRegisterFormat(L"application/x-newui-test-mime");
     EXPECT_NE(first, 0u);
     EXPECT_EQ(first, second);
 }
 
-TEST(ClipboardManager, FormatNameResolvesAStandardMimeTypesFormatBack) {
+TEST_F(ClipboardManager, FormatNameResolvesAStandardMimeTypesFormatBack) {
     EXPECT_EQ(newui::ClipboardManager::formatName(CF_UNICODETEXT), L"text/plain");
 }
 
-TEST(ClipboardManager, FormatNameFallsBackToGetClipboardFormatNameWForAnUnknownFormat) {
+TEST_F(ClipboardManager, FormatNameFallsBackToGetClipboardFormatNameWForAnUnknownFormat) {
     // Registered directly, bypassing getOrRegisterFormat() - not in
     // ClipboardManager's own cache, so formatName() has to fall back to
     // GetClipboardFormatNameW() to resolve it, the same way it would for
@@ -266,54 +263,54 @@ TEST(ClipboardManager, FormatNameFallsBackToGetClipboardFormatNameWForAnUnknownF
     EXPECT_EQ(newui::ClipboardManager::formatName(format), L"application/x-newui-test-external-format");
 }
 
-TEST(ClipboardManager, SetMimeDataThenGetMimeDataRoundTripsApplicationJson) {
+TEST_F(ClipboardManager, SetMimeDataThenGetMimeDataRoundTripsApplicationJson) {
     std::vector<std::uint8_t> written = {'{', '"', 'a', '"', ':', '1', '}'};
-    ASSERT_TRUE(newui::ClipboardManager::setMimeData(L"application/json", written));
+    ASSERT_TRUE(whenFree([&] { return newui::ClipboardManager::setMimeData(L"application/json", written); }));
 
     std::vector<std::uint8_t> read;
-    ASSERT_TRUE(newui::ClipboardManager::getMimeData(L"application/json", read));
+    ASSERT_TRUE(whenFree([&] { return newui::ClipboardManager::getMimeData(L"application/json", read); }));
     EXPECT_EQ(read, written);
 }
 
-TEST(ClipboardManager, SetMimeDataWrapsTextHtmlAndGetMimeDataUnwrapsIt) {
+TEST_F(ClipboardManager, SetMimeDataWrapsTextHtmlAndGetMimeDataUnwrapsIt) {
     std::vector<std::uint8_t> rawHtml = {'<', 'b', '>', 'H', 'i', '<', '/', 'b', '>'};
-    ASSERT_TRUE(newui::ClipboardManager::setMimeData(L"text/html", rawHtml));
+    ASSERT_TRUE(whenFree([&] { return newui::ClipboardManager::setMimeData(L"text/html", rawHtml); }));
 
     // The raw clipboard payload under "HTML Format" is the *wrapped*
     // form, not rawHtml verbatim.
     std::vector<std::uint8_t> wrapped;
-    ASSERT_TRUE(newui::ClipboardManager::getCustomData(newui::ClipboardManager::getOrRegisterFormat(L"text/html"), wrapped));
+    ASSERT_TRUE(whenFree([&] { return newui::ClipboardManager::getCustomData(newui::ClipboardManager::getOrRegisterFormat(L"text/html"), wrapped); }));
     std::string wrappedText(wrapped.begin(), wrapped.end());
     EXPECT_NE(wrappedText.find("StartFragment"), std::string::npos);
 
     // getMimeData() transparently unwraps it back to the original.
     std::vector<std::uint8_t> read;
-    ASSERT_TRUE(newui::ClipboardManager::getMimeData(L"text/html", read));
+    ASSERT_TRUE(whenFree([&] { return newui::ClipboardManager::getMimeData(L"text/html", read); }));
     EXPECT_EQ(read, rawHtml);
 }
 
-TEST(ClipboardManager, GetAvailableMimeTypesIncludesAKnownWrittenFormat) {
-    ASSERT_TRUE(newui::ClipboardManager::setText(u"some text"));
+TEST_F(ClipboardManager, GetAvailableMimeTypesIncludesAKnownWrittenFormat) {
+    ASSERT_TRUE(whenFree([&] { return newui::ClipboardManager::setText(u"some text"); }));
 
     std::vector<std::wstring> mimeTypes = newui::ClipboardManager::getAvailableMimeTypes();
     EXPECT_NE(std::find(mimeTypes.begin(), mimeTypes.end(), L"text/plain"), mimeTypes.end());
 }
 
-TEST(ClipboardManager, SetFileListThenGetFileListRoundTrips) {
+TEST_F(ClipboardManager, SetFileListThenGetFileListRoundTrips) {
     std::vector<std::wstring> written = {L"C:\\fake\\file1.txt", L"C:\\fake\\file2.txt"};
-    ASSERT_TRUE(newui::ClipboardManager::setFileList(written));
+    ASSERT_TRUE(whenFree([&] { return newui::ClipboardManager::setFileList(written); }));
 
     std::vector<std::wstring> read;
-    ASSERT_TRUE(newui::ClipboardManager::getFileList(read));
+    ASSERT_TRUE(whenFree([&] { return newui::ClipboardManager::getFileList(read); }));
     EXPECT_EQ(read, written);
 }
 
-TEST(ClipboardManager, SetFileListWithEmptyListFails) {
+TEST_F(ClipboardManager, SetFileListWithEmptyListFails) {
     EXPECT_FALSE(newui::ClipboardManager::setFileList({}));
 }
 
-TEST(ClipboardManager, GetFileListReturnsFalseWhenClipboardHasNoFileList) {
-    ASSERT_TRUE(openClipboardWithRetry(nullptr));
+TEST_F(ClipboardManager, GetFileListReturnsFalseWhenClipboardHasNoFileList) {
+    ASSERT_TRUE(openClipboard(nullptr));
     ::EmptyClipboard();
     ::CloseClipboard();
 
@@ -321,20 +318,20 @@ TEST(ClipboardManager, GetFileListReturnsFalseWhenClipboardHasNoFileList) {
     EXPECT_FALSE(newui::ClipboardManager::getFileList(read));
 }
 
-TEST(ClipboardManager, GetPreferredDropEffectDefaultsToCopyWhenAbsent) {
-    ASSERT_TRUE(openClipboardWithRetry(nullptr));
+TEST_F(ClipboardManager, GetPreferredDropEffectDefaultsToCopyWhenAbsent) {
+    ASSERT_TRUE(openClipboard(nullptr));
     ::EmptyClipboard();
     ::CloseClipboard();
 
     EXPECT_EQ(newui::ClipboardManager::getPreferredDropEffect(), newui::ClipboardManager::DropEffect::Copy);
 }
 
-TEST(ClipboardManager, SetFileListWithMoveEffectRoundTripsThroughGetPreferredDropEffect) {
-    ASSERT_TRUE(newui::ClipboardManager::setFileList({L"C:\\fake\\cut-me.txt"}, newui::ClipboardManager::DropEffect::Move));
+TEST_F(ClipboardManager, SetFileListWithMoveEffectRoundTripsThroughGetPreferredDropEffect) {
+    ASSERT_TRUE(whenFree([&] { return newui::ClipboardManager::setFileList({L"C:\\fake\\cut-me.txt"}, newui::ClipboardManager::DropEffect::Move); }));
     EXPECT_EQ(newui::ClipboardManager::getPreferredDropEffect(), newui::ClipboardManager::DropEffect::Move);
 }
 
-TEST(ClipboardManager, SetImageThenGetImageRoundTripsDimensionsAndPixels) {
+TEST_F(ClipboardManager, SetImageThenGetImageRoundTripsDimensionsAndPixels) {
     BLImage written(4, 4, BL_FORMAT_PRGB32);
     {
         BLContext ctx(written);
@@ -343,10 +340,10 @@ TEST(ClipboardManager, SetImageThenGetImageRoundTripsDimensionsAndPixels) {
         ctx.end();
     }
 
-    ASSERT_TRUE(newui::ClipboardManager::setImage(written));
+    ASSERT_TRUE(whenFree([&] { return newui::ClipboardManager::setImage(written); }));
 
     BLImage read;
-    ASSERT_TRUE(newui::ClipboardManager::getImage(read));
+    ASSERT_TRUE(whenFree([&] { return newui::ClipboardManager::getImage(read); }));
     EXPECT_EQ(read.size().w, written.size().w);
     EXPECT_EQ(read.size().h, written.size().h);
 
@@ -362,13 +359,13 @@ TEST(ClipboardManager, SetImageThenGetImageRoundTripsDimensionsAndPixels) {
     EXPECT_EQ(pixel[2], 0xFF); // R
 }
 
-TEST(ClipboardManager, SetImageWithAnEmptyImageFails) {
+TEST_F(ClipboardManager, SetImageWithAnEmptyImageFails) {
     BLImage empty;
     EXPECT_FALSE(newui::ClipboardManager::setImage(empty));
 }
 
-TEST(ClipboardManager, GetImageReturnsFalseWhenClipboardHasNoImage) {
-    ASSERT_TRUE(openClipboardWithRetry(nullptr));
+TEST_F(ClipboardManager, GetImageReturnsFalseWhenClipboardHasNoImage) {
+    ASSERT_TRUE(openClipboard(nullptr));
     ::EmptyClipboard();
     ::CloseClipboard();
 
@@ -376,21 +373,21 @@ TEST(ClipboardManager, GetImageReturnsFalseWhenClipboardHasNoImage) {
     EXPECT_FALSE(newui::ClipboardManager::getImage(read));
 }
 
-TEST(ClipboardManager, SetMimeDataSetPutsEveryFormatOnTheClipboardAtOnce) {
+TEST_F(ClipboardManager, SetMimeDataSetPutsEveryFormatOnTheClipboardAtOnce) {
     const std::vector<std::uint8_t> privateData = { 'a', 'b', 'c' };
-    ASSERT_TRUE(newui::ClipboardManager::setMimeDataSet({
+    ASSERT_TRUE(whenFree([&] { return newui::ClipboardManager::setMimeDataSet({
         { L"application/x-newui-test-multi", privateData },
         { L"text/plain", newui::ClipboardManager::textMimeData(u"plain version") },
-    }));
+    }); }));
 
     std::vector<std::uint8_t> read;
-    ASSERT_TRUE(newui::ClipboardManager::getMimeData(L"application/x-newui-test-multi", read));
+    ASSERT_TRUE(whenFree([&] { return newui::ClipboardManager::getMimeData(L"application/x-newui-test-multi", read); }));
     EXPECT_EQ(read, privateData);
     std::u16string text;
-    ASSERT_TRUE(newui::ClipboardManager::getText(text));
+    ASSERT_TRUE(whenFree([&] { return newui::ClipboardManager::getText(text); }));
     EXPECT_EQ(text, u"plain version");
 }
 
-TEST(ClipboardManager, SetMimeDataSetWithNothingToWriteFails) {
+TEST_F(ClipboardManager, SetMimeDataSetWithNothingToWriteFails) {
     EXPECT_FALSE(newui::ClipboardManager::setMimeDataSet({}));
 }

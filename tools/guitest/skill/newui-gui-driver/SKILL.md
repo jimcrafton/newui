@@ -91,7 +91,7 @@ itself (with a case in `tools/guitest/tests/test_pure.py` when it needs no deskt
 ## User-input guard
 
 The driver waits for 1.5 s of user idle before injecting (up to 30 s, then raises `UserBusyError`) and aborts if outside input arrives mid-test.
-"another window covers", "could not bring the app to the foreground", "input from outside" mean the person was active, not a bug: report it,
+"window not in front" (it names the window that is) and "input from outside" mean the person was active, not a bug: report it,
 rerun when they are idle. Turn the guard off (`--no-guard`) only on a machine the person says is unattended.
 
 ## Adding an automation command (app side)

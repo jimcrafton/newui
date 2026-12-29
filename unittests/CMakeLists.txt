@@ -95,6 +95,7 @@ if(NOT WIN32)
 endif()
 
 add_executable(newui_tests
+    privatefolders_win32.cpp
     test_version.cpp
     test_automation.cpp
     test_application.cpp
