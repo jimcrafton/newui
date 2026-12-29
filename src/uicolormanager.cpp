@@ -123,6 +123,22 @@ namespace newui {
 				return Color(isDarkMode() ? 0x8C98F5u : 0x6673D9u, false);
 			case UIColorRole::DiffFillerHatch:
 				return Color(isDarkMode() ? 0x3C3C3Cu : 0xDADADAu, false);
+			case UIColorRole::SeriesColor1:
+				return Color(isDarkMode() ? 0x4CA0FFu : 0x0A64C8u, false);
+			case UIColorRole::SeriesColor2:
+				return Color(isDarkMode() ? 0xFF7B72u : 0xB3261Eu, false);
+			case UIColorRole::SeriesColor3:
+				return Color(isDarkMode() ? 0x6CC47Fu : 0x1E7B34u, false);
+			case UIColorRole::SeriesColor4:
+				return Color(isDarkMode() ? 0xD2A0F5u : 0x8E3BB8u, false);
+			case UIColorRole::SeriesColor5:
+				return Color(isDarkMode() ? 0xFFAB5Cu : 0xB35C00u, false);
+			case UIColorRole::SeriesColor6:
+				return Color(isDarkMode() ? 0x4FD0E0u : 0x00798Cu, false);
+			case UIColorRole::SeriesColor7:
+				return Color(isDarkMode() ? 0xFF8AC0u : 0xC2246Fu, false);
+			case UIColorRole::SeriesColor8:
+				return Color(isDarkMode() ? 0xC8D64Fu : 0x5B6B00u, false);
 
 			default:
 				break;

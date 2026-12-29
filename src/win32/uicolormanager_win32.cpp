@@ -153,10 +153,20 @@ namespace {
 	// (always the current, non-dark-aware visual style's actual color -
 	// see UIColorManager::colorFor()'s own doc comment) into an
 	// approximate dark equivalent.
+	// Not down to black: white becomes kDarkControl, and the rest lies between that and white. Kept in step by hand with
+	// tools/themesgen/themesgen.py.
+	constexpr std::uint32_t kDarkWindow = 0x202020u;   // Windows 11's own dark window
+	constexpr std::uint32_t kDarkControl = 0x2B2B2Bu;
+
 	newui::Color invertLightness(const newui::Color& color) {
 		newui::HSLColor hsl = color.toHSL();
 		hsl.l = 1.0f - hsl.l;
-		return newui::Color::fromHSL(hsl);
+		newui::Color inverted = newui::Color::fromHSL(hsl);
+		const newui::Color floor(kDarkControl, false);
+		inverted.r = floor.r + inverted.r * (1.0f - floor.r);
+		inverted.g = floor.g + inverted.g * (1.0f - floor.g);
+		inverted.b = floor.b + inverted.b * (1.0f - floor.b);
+		return inverted;
 	}
 
 }
@@ -232,6 +242,9 @@ namespace newui {
 		// makes this respond to it; querying still means the light-mode
 		// starting point (and therefore the derived dark one) reflects
 		// the real current visual style instead of a hand-guessed value.
+		if (role == UIColorRole::WindowBackground && UIColorManager::isDarkMode()) {
+			return Color(kDarkWindow, false);
+		}
 		Color base;
 		switch (role) {
 			case UIColorRole::WindowBackground:

@@ -121,6 +121,14 @@ namespace newui {
             {"DiffRemovedMark", UIColorRole::DiffRemovedMark},
             {"DiffReindentedMark", UIColorRole::DiffReindentedMark},
             {"DiffFillerHatch", UIColorRole::DiffFillerHatch},
+            {"SeriesColor1", UIColorRole::SeriesColor1},
+            {"SeriesColor2", UIColorRole::SeriesColor2},
+            {"SeriesColor3", UIColorRole::SeriesColor3},
+            {"SeriesColor4", UIColorRole::SeriesColor4},
+            {"SeriesColor5", UIColorRole::SeriesColor5},
+            {"SeriesColor6", UIColorRole::SeriesColor6},
+            {"SeriesColor7", UIColorRole::SeriesColor7},
+            {"SeriesColor8", UIColorRole::SeriesColor8},
         };
 
         for (const auto& entry : kRoles) {

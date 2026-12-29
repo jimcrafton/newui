@@ -64,6 +64,16 @@ namespace newui {
         DiffRemovedMark,
         DiffReindentedMark,
         DiffFillerHatch,            // slanted lines where the other version has a line and this one doesn't
+
+        // Lines that are told apart by color, on an ordinary background: a graph's branches, a chart's series.
+        SeriesColor1,
+        SeriesColor2,
+        SeriesColor3,
+        SeriesColor4,
+        SeriesColor5,
+        SeriesColor6,
+        SeriesColor7,
+        SeriesColor8,
     };
 
     // Tracks Windows' system-wide Light/Dark mode setting and hands back
