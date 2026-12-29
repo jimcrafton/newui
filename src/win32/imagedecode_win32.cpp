@@ -154,35 +154,59 @@ namespace newui::detail {
                    SUCCEEDED(pixels->CopyPixels(nullptr, UINT(to.stride), UINT(to.stride) * height, static_cast<BYTE*>(to.pixel_data)));
         }
 
+        // The first frame of a file's bytes, with what it needs to stay alive.
+        struct Opened {
+            ComPtr<IWICImagingFactory> factory;
+            ComPtr<IWICStream> stream;
+            ComPtr<IWICBitmapDecoder> decoder;
+            ComPtr<IWICBitmapFrameDecode> frame;
+            UINT width = 0;
+            UINT height = 0;
+
+            bool open(const void* data, std::size_t size) {
+                return size <= 0xFFFFFFFFull && SUCCEEDED(::CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&factory))) &&
+                       SUCCEEDED(factory->CreateStream(&stream)) && SUCCEEDED(stream->InitializeFromMemory(static_cast<BYTE*>(const_cast<void*>(data)), DWORD(size))) &&
+                       SUCCEEDED(factory->CreateDecoderFromStream(stream.Get(), nullptr, WICDecodeMetadataCacheOnDemand, &decoder)) &&
+                       SUCCEEDED(decoder->GetFrame(0, &frame)) && SUCCEEDED(frame->GetSize(&width, &height)) && width > 0 && height > 0 &&
+                       width <= BL_RUNTIME_MAX_IMAGE_SIZE && height <= BL_RUNTIME_MAX_IMAGE_SIZE;
+            }
+        };
+
     }
 
     bool decodeImageNative(const void* data, std::size_t size, BLImage& out, int& orientation) {
-        if (size > 0xFFFFFFFFull) {
-            return false;
-        }
         const ComScope com;
-        ComPtr<IWICImagingFactory> factory;
-        ComPtr<IWICStream> stream;
-        ComPtr<IWICBitmapDecoder> decoder;
-        ComPtr<IWICBitmapFrameDecode> frame;
-        UINT width = 0, height = 0;
-        if (FAILED(::CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&factory))) || FAILED(factory->CreateStream(&stream)) ||
-            FAILED(stream->InitializeFromMemory(static_cast<BYTE*>(const_cast<void*>(data)), DWORD(size))) ||
-            FAILED(factory->CreateDecoderFromStream(stream.Get(), nullptr, WICDecodeMetadataCacheOnDemand, &decoder)) || FAILED(decoder->GetFrame(0, &frame)) ||
-            FAILED(frame->GetSize(&width, &height)) || width == 0 || height == 0 || width > BL_RUNTIME_MAX_IMAGE_SIZE || height > BL_RUNTIME_MAX_IMAGE_SIZE) {
+        Opened file;
+        if (!file.open(data, size)) {
             return false;
         }
-        orientation = orientationOf(frame.Get());
-        if (const ComPtr<IWICColorContext> profile = profileOf(factory.Get(), frame.Get())) {
+        IWICImagingFactory* const factory = file.factory.Get();
+        IWICBitmapFrameDecode* const frame = file.frame.Get();
+        orientation = orientationOf(frame);
+        if (const ComPtr<IWICColorContext> profile = profileOf(factory, frame)) {
             // A profile fits the channels it was made for, so only colour pictures are made BGRA first.
-            const bool asStored = isCmyk(frame.Get()) || isColourless(factory.Get(), frame.Get());
-            const ComPtr<IWICBitmapSource> own = asStored ? ComPtr<IWICBitmapSource>(frame) : converted(factory.Get(), frame.Get(), GUID_WICPixelFormat32bppBGRA);
-            const ComPtr<IWICBitmapSource> srgb = own != nullptr ? inSrgb(factory.Get(), own.Get(), profile.Get()) : nullptr;
-            if (srgb != nullptr && read(factory.Get(), srgb.Get(), width, height, out)) {
+            const bool asStored = isCmyk(frame) || isColourless(factory, frame);
+            const ComPtr<IWICBitmapSource> own = asStored ? ComPtr<IWICBitmapSource>(frame) : converted(factory, frame, GUID_WICPixelFormat32bppBGRA);
+            const ComPtr<IWICBitmapSource> srgb = own != nullptr ? inSrgb(factory, own.Get(), profile.Get()) : nullptr;
+            if (srgb != nullptr && read(factory, srgb.Get(), file.width, file.height, out)) {
                 return true;
             }
         }
-        return read(factory.Get(), frame.Get(), width, height, out);
+        return read(factory, frame, file.width, file.height, out);
+    }
+
+    bool decodeInksNative(const void* data, std::size_t size, std::vector<std::uint8_t>& inks, int& width, int& height) {
+        const ComScope com;
+        Opened file;
+        WICPixelFormatGUID format;
+        if (!file.open(data, size) || FAILED(file.frame->GetPixelFormat(&format)) || format != GUID_WICPixelFormat32bppCMYK ||
+            std::uint64_t(file.width) * file.height * 4 > 0xFFFFFFFFull) {
+            return false;
+        }
+        inks.resize(std::size_t(file.width) * file.height * 4);
+        width = int(file.width);
+        height = int(file.height);
+        return SUCCEEDED(file.frame->CopyPixels(nullptr, file.width * 4, UINT(inks.size()), inks.data()));
     }
 
 }

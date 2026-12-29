@@ -113,4 +113,8 @@ namespace newui {
         return true;
     }
 
+    bool decodeInks(const void* data, std::size_t size, std::vector<std::uint8_t>& inks, int& width, int& height) {
+        return data != nullptr && size > 0 && detail::decodeInksNative(data, size, inks, width, height);
+    }
+
 }

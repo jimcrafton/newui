@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <string>
 #include <thread>
+#include <vector>
 
 using namespace newui;
 
@@ -98,9 +99,36 @@ BLImage numbered(int w, int h) {
     return image;
 }
 
+// An 8x8 CMYK JPEG as Photoshop writes it: cyan on the left, black on the right.
+const unsigned char kInkJpeg[] = {
+    255, 216, 255, 238, 0, 14, 65, 100, 111, 98, 101, 0, 100, 0, 0, 0, 0, 0, 255, 219, 0, 67, 0, 3,
+    2, 2, 3, 2, 2, 3, 3, 3, 3, 4, 3, 3, 4, 5, 8, 5, 5, 4, 4, 5, 10, 7, 7, 6,
+    8, 12, 10, 12, 12, 11, 10, 11, 11, 13, 14, 18, 16, 13, 14, 17, 14, 11, 11, 16, 22, 16, 17, 19,
+    20, 21, 21, 21, 12, 15, 23, 24, 22, 20, 24, 18, 20, 21, 20, 255, 192, 0, 20, 8, 0, 8, 0, 8,
+    4, 67, 17, 0, 77, 17, 0, 89, 17, 0, 75, 17, 0, 255, 196, 0, 21, 0, 1, 1, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 9, 255, 196, 0, 24, 16, 0, 2, 3, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 9, 71, 133, 196, 255, 218, 0, 14, 4, 67, 0, 77, 0, 89,
+    0, 75, 0, 0, 63, 0, 17, 140, 217, 73, 188, 170, 101, 83, 7, 157, 9, 221, 224, 63, 255, 217,
+};
+
 }  // namespace
 
 #if defined(_WIN32) || defined(__APPLE__)
+
+TEST(ImageDecode, TheInksOfACmykJpegAreReadAsTheyAre) {
+    std::vector<std::uint8_t> inks;
+    int width = 0, height = 0;
+    ASSERT_TRUE(decodeInks(kInkJpeg, sizeof(kInkJpeg), inks, width, height));
+    ASSERT_EQ(width, 8);
+    ASSERT_EQ(height, 8);
+    ASSERT_EQ(inks.size(), 256u);
+    const int cyan[] = {255, 0, 0, 0}, black[] = {0, 0, 0, 255};
+    for (int i = 0; i < 4; ++i) {
+        EXPECT_NEAR(inks[std::size_t(4 * 8 + 1) * 4 + i], cyan[i], 6) << i;
+        EXPECT_NEAR(inks[std::size_t(4 * 8 + 6) * 4 + i], black[i], 6) << i;
+    }
+    EXPECT_FALSE(decodeInks(kTurnedJpeg, sizeof(kTurnedJpeg), inks, width, height)) << "it has no inks";
+}
 
 TEST(ImageDecode, ReadsTiff) {
     BLImage image;

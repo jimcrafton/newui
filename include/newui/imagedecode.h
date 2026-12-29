@@ -16,6 +16,10 @@ namespace newui {
     // JPEG, BMP, QOI) and leaves colour profiles unconverted.
     bool decodeImage(const void* data, std::size_t size, BLImage& out, std::string* error = nullptr);
 
+    // The inks of a CMYK picture's bytes (a JPEG or TIFF for print), 4 bytes a pixel: cyan, magenta, yellow, black, from 0 for none to 255. Not
+    // turned and not converted. False for a picture in other colours, and always on Linux. May be called on any thread.
+    bool decodeInks(const void* data, std::size_t size, std::vector<std::uint8_t>& inks, int& width, int& height);
+
     // The EXIF orientation (1 to 8) in a JPEG's bytes; 1 when there is none.
     int jpegOrientation(const void* data, std::size_t size);
 
