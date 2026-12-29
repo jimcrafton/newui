@@ -797,6 +797,19 @@ TEST(ScrollView, BarsHiddenWhenContentFitsViewport) {
     delete view;
 }
 
+TEST(ScrollView, AnAlwaysShownBarTakesItsRoom) {
+    TestOwner owner;
+    auto& view = *owner.make<ScrollView>();
+    view.setBounds(Rect(0, 0, 200, 200));
+    view.setContentSize(Size(100.0f, 1000.0f));
+    const float all = view.vBar()->pageSize();
+    view.setHBarAlwaysShown(true);
+    EXPECT_TRUE(view.hBar()->isVisible());
+    EXPECT_LT(view.vBar()->pageSize(), all);
+    view.setHBarAlwaysShown(false);
+    EXPECT_FALSE(view.hBar()->isVisible());
+}
+
 TEST(ScrollView, AcceptsFocusByDefault) {
     // Lets keyboard users Tab into a scrollable region that hosts no
     // focusable content of its own (e.g. read-only text) and page/arrow
@@ -4708,6 +4721,28 @@ TEST(TextControlLineAnnotations, AMessageIsDrawnAfterItsLineInItsColor) {
     annotation.color = Color(1.0f, 0.0f, 0.0f, 1.0f);
     textControl.setLineAnnotations({ annotation });
     EXPECT_GT(colorPixels(textControl, 0), 20u);
+}
+
+TEST(TextControlLineAnnotations, ABadgeIsAtTheRightEdgeHoweverLongTheLine) {
+    TestOwner owner;
+    auto& textControl = *owner.make<TextControl>();
+    decoratedText(textControl);
+    text::LineAnnotation annotation;
+    annotation.offset = 3;
+    annotation.text = "indent -4";
+    annotation.badge = Color(1.0f, 0.0f, 0.0f, 1.0f);
+    textControl.setLineAnnotations({ annotation });
+    EXPECT_GT(colorPixels(textControl, 0), 100u) << "a filled box";
+
+    Point lineEnd;
+    float height = 0.0f;
+    TextController& controller = textControl.controller();
+    controller.layoutEngine().hitTestPosition(text::TextPosition(16), lineEnd, height);
+    const float y = controller.textArea().top() + lineEnd.y + height * 0.5f;
+    const float right = controller.textArea().right();
+    EXPECT_EQ(controller.annotationAt(Point(right - 12.0f, y)), 0u);
+    EXPECT_EQ(controller.annotationAt(Point(right - 2.0f, y)), TextController::npos);
+    EXPECT_EQ(controller.annotationAt(Point(controller.textArea().left() + 2.0f, y)), TextController::npos);
 }
 
 TEST(TextControlLineAnnotations, AnnotationAtFindsTheMessageNotTheCodeBesideIt) {

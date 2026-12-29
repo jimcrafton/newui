@@ -1006,6 +1006,10 @@ namespace newui {
         // an ignore annotation, keeps vBar_/hBar_ (also real childViews
         // entries, added via SubView::addChild(), controls.cpp) from being
         // written out twice.
+        // Shown even when everything fits: two of these side by side then have the same height.
+        bool hBarAlwaysShown() const { return hBarAlwaysShown_; }
+        void setHBarAlwaysShown(bool always);
+
         ScrollBar* vBar() const { return vBar_; }
         ScrollBar* hBar() const { return hBar_; }
 
@@ -1117,6 +1121,7 @@ namespace newui {
         // to tell "caller wants manual control" apart from "caller's
         // value just happened to match."
         bool contentSizeOverridden_ = false;
+        bool hBarAlwaysShown_ = false;
         int wheelLines_ = 3;
         bool lineStepOverridden_ = false;
         Point scrollRemainder_;  // the part of a pixel a trackpad has asked for and not yet been given
@@ -1517,6 +1522,9 @@ namespace newui {
 
         // Fired when the caret moves, the selection changes or overwrite mode flips - what a
         // status bar shows.
+        // Query: the text of a range about to go to the clipboard; a listener may put another in its place (none: no copy).
+        Delegate<TextController, const text::TextRange&, std::u16string&> onCopying;
+
         typedef Delegate<TextController> EditStateChangedDelegate;
         EditStateChangedDelegate onEditStateChanged;
 
@@ -1745,6 +1753,14 @@ namespace newui {
         static constexpr float kAnnotationGap = 24.0f;       // between the line's text and its annotation
         static constexpr float kAnnotationFontScale = 0.9f;  // of the control's font size
         void drawLineAnnotations(BLContext& ctx, float visibleWidth, float visibleHeight) const;
+        static constexpr float kBadgePadding = 7.0f;           // around a badge's text, and from the view's edge
+        static constexpr double kBadgeRadius = 3.0;
+        static constexpr std::uint32_t kBadgeOutlineAlpha = 90;   // of its text's color
+        std::u16string copiedText(const text::TextRange& range);
+        Font annotationFont(bool badge) const;
+        static std::string shownAnnotation(const text::LineAnnotation& annotation);   // its first line
+        // The message in layout space; empty before there is a layout.
+        Rect annotationBounds(const text::LineAnnotation& annotation, BLFont& font, float visibleWidth) const;
         // Marks for spaces, tabs and line endings (showsWhitespace()), faintly over the text.
         void drawWhitespace(BLContext& ctx, float visibleHeight) const;
 

@@ -1060,6 +1060,37 @@ TEST(TextControllerCursors, APasteWithOneLinePerCursorGivesEachCursorItsLine) {
     EXPECT_EQ(control.text(), u"p\nq\nr p\nq\nr") << "the whole text at each";
 }
 
+TEST(TextFoldingControl, GutterLabelsStandInForTheLineNumbers) {
+    TestOwner owner;
+    auto& control = *owner.make<TextFoldingControl>();
+    control.setBounds(Rect(0.0f, 0.0f, 300.0f, 100.0f));
+    control.setText(u"a\nb\n");
+    TextFoldingController& folding = *control.foldingController();
+    const float plain = folding.gutterWidth();
+    folding.setGutterLabels({ { { "1200", "" }, "-" }, { { "", "1201" }, "+" } });
+    const float two = folding.gutterWidth();
+    EXPECT_GT(two, plain);
+    folding.setGutterLabels({ { { "1200" }, "" }, { { "1201" }, "" } });
+    EXPECT_LT(folding.gutterWidth(), two);
+    folding.setGutterLabels({});
+    EXPECT_EQ(folding.gutterWidth(), plain);
+}
+
+TEST(TextFoldingControl, ACopyIsWhatTheListenerMakesOfIt) {
+    TestOwner owner;
+    auto& control = *owner.make<TextFoldingControl>();
+    control.setText(u"one two");
+    std::u16string got;
+    control.controller().onCopying.add([&got](TextController&, const text::TextRange& range, std::u16string& copied) {
+        got = copied + (range.start() == 4 ? u"!" : u"?");
+        copied.clear();   // no copy: the user's clipboard stays
+        return SyncReturn::Handled;
+    });
+    control.selection().setRange(text::TextRange(4, 3));
+    EXPECT_FALSE(control.copy());
+    EXPECT_EQ(got, u"two!");
+}
+
 TEST(TextFoldingControl, ChangeLaneTakesItsOwnWidthAndClicks) {
     TestOwner owner;
     auto& control = *owner.make<TextFoldingControl>();

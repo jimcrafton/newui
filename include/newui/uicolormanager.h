@@ -56,6 +56,14 @@ namespace newui {
         // A changed line's background in a diff (ordinary text on it).
         DiffAddedBackground,
         DiffRemovedBackground,
+        DiffAddedWordBackground,    // what changed inside such a line
+        DiffRemovedWordBackground,
+        DiffReindentedBackground,   // only the spaces before it changed
+        DiffReindentedText,         // a note about that, on it
+        DiffAddedMark,              // a sign or a tick for such a line, on an ordinary background
+        DiffRemovedMark,
+        DiffReindentedMark,
+        DiffFillerHatch,            // slanted lines where the other version has a line and this one doesn't
     };
 
     // Tracks Windows' system-wide Light/Dark mode setting and hands back

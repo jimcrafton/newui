@@ -31,6 +31,18 @@ namespace newui {
         bool operator==(const ChangeMark& other) const { return line == other.line && count == other.count && kind == other.kind; }
     };
 
+    // What the gutter shows beside a text line in place of its number: numbers in columns of their own (say, a line's in two
+    // versions of a text), then a sign.
+    struct GutterLabel {
+        std::vector<std::string> numbers;      // "" leaves a column empty
+        std::string sign;
+        Color signColor = Color::null();       // null: the numbers'
+        Color background = Color::null();      // null: the gutter's
+        bool operator==(const GutterLabel& other) const {
+            return numbers == other.numbers && sign == other.sign && signColor == other.signColor && background == other.background;
+        }
+    };
+
     class TextFoldingController : public TextController {
     public:
         explicit TextFoldingController(Control& owner);
@@ -65,6 +77,13 @@ namespace newui {
         Delegate<TextFoldingController, std::size_t> onChangeMarkClicked;
         // Where the lane is, in the owner's local space.
         Rect changeLane() const;
+
+        // One for each text line, in place of the line numbers (and the fold markers); none: the line numbers. Not moved by
+        // edits: for a text that is only read.
+        //@reflect ignore=true
+        const std::vector<GutterLabel>& gutterLabels() const { return labels_; }
+        //@reflect ignore=true
+        void setGutterLabels(std::vector<GutterLabel> labels);
 
         // Sorted by start (outermost first where folds start together).
         //@reflect ignore=true
@@ -121,6 +140,7 @@ namespace newui {
             float edge = 0.0f;
         };
         GutterColumns gutterColumns() const;
+        void drawLabel(BLContext& ctx, const GutterLabel& label, const BLRgba32& color, float right, float top, float bottom, float baseline) const;
         void drawMarks(BLContext& ctx, std::size_t textLine, float columnLeft, float top, float baseline, float descent) const;
 
         // To the attached model, which may be shared; moved on each modelAttached().
@@ -129,6 +149,9 @@ namespace newui {
         std::vector<text::TextFold> folds_;
         void drawChanges(BLContext& ctx, std::size_t line, float laneLeft, float top, float bottom) const;
         std::vector<GutterMark> marks_;
+        std::vector<GutterLabel> labels_;
+        std::vector<std::size_t> labelDigits_;   // the longest number in each column
+        bool labelSigns_ = false;
         std::vector<ChangeMark> changes_;
         bool changeLaneVisible_ = false;
         bool markColumnVisible_ = false;

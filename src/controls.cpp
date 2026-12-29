@@ -1849,6 +1849,13 @@ namespace newui {
         updateLayout();
     }
 
+    void ScrollView::setHBarAlwaysShown(bool always) {
+        if (hBarAlwaysShown_ != always) {
+            hBarAlwaysShown_ = always;
+            updateLayout();
+        }
+    }
+
     Point ScrollView::contentOrigin() const {
         return viewport_->origin();
     }
@@ -1934,7 +1941,7 @@ namespace newui {
         // overriding it doesn't change whether a virtualizedChild's
         // *natural* answer would have been self-referential.
         bool needV = contentSize_.height > client.size().height;
-        bool needH = contentSize_.width > client.size().width;
+        bool needH = hBarAlwaysShown_ || contentSize_.width > client.size().width;
         if (needV && !needH && !virtualizedChild && contentSize_.width > (client.size().width - vBarWidth)) {
             needH = true;
         }
@@ -2983,7 +2990,7 @@ namespace newui {
         ctx.translate(0.0f, -scrollOffsetY_);
         for (std::size_t index : annotationsOnLines(layoutEngine_.lineAtY(scrollOffsetY_), layoutEngine_.lineAtY(scrollOffsetY_ + visibleHeight))) {
             const text::LineAnnotation& annotation = lineAnnotations_[index];
-            if (annotation.offset > length || annotation.lineBackground.isNull()) {
+            if (annotation.offset > length || (annotation.lineBackground.isNull() && annotation.hatch.isNull())) {
                 continue;
             }
             const std::size_t line = layoutEngine_.lineAt(annotation.offset);
@@ -3008,26 +3015,61 @@ namespace newui {
             if (bottom < scrollOffsetY_ || top > scrollOffsetY_ + visibleHeight) {
                 continue;
             }
-            ctx.set_fill_style(annotation.lineBackground.toBLRgba32());
-            ctx.fill_rect(BLRect(0.0, top, visibleWidth, bottom - top));
+            if (!annotation.lineBackground.isNull()) {
+                ctx.set_fill_style(annotation.lineBackground.toBLRgba32());
+                ctx.fill_rect(BLRect(0.0, top, visibleWidth, bottom - top));
+            }
+            if (!annotation.hatch.isNull()) {
+                // Where x + y is a multiple of the step, so they go on from one line to the next.
+                constexpr float kStep = 7.0f;
+                BLPath lines;
+                for (float sum = std::ceil(top / kStep) * kStep; sum < visibleWidth + bottom; sum += kStep) {
+                    lines.move_to(sum - top, top);
+                    lines.line_to(sum - bottom, bottom);
+                }
+                ctx.set_stroke_width(1.0);
+                ctx.stroke_path(lines, annotation.hatch.toBLRgba32());
+            }
             tintedLines.push_back(line);
         }
         ctx.restore();
     }
 
-    std::size_t TextController::annotationAt(const Point& localPt) const {
-        if (lineAnnotations_.empty()) {
-            return npos;
-        }
+    Font TextController::annotationFont(bool badge) const {
         Font font(resolvedFont().name(), resolvedFont().size() * kAnnotationFontScale);
-        font.setItalic(true);
-        if (font.blFont() == nullptr) {
-            font.setItalic(false);
+        if (!badge) {
+            font.setItalic(true);
+            if (font.blFont() == nullptr) {
+                font.setItalic(false);   // a face with no italic of its own
+            }
         }
-        BLFont* blFont = font.blFont();
-        if (blFont == nullptr || !blFont->is_valid()) {
-            return npos;
+        return font;
+    }
+
+    std::string TextController::shownAnnotation(const text::LineAnnotation& annotation) {
+        return annotation.text.substr(0, annotation.text.find('\n'));
+    }
+
+    Rect TextController::annotationBounds(const text::LineAnnotation& annotation, BLFont& font, float visibleWidth) const {
+        const std::size_t line = layoutEngine_.lineAt(annotation.offset);
+        const std::size_t lineEnd = layoutEngine_.lineStart(line) + layoutEngine_.lineLength(line);
+        Point topLeft;
+        float height = 0.0f;
+        layoutEngine_.hitTestPosition(text::TextPosition(lineEnd), topLeft, height);
+        if (height <= 0.0f) {
+            return Rect();
         }
+        const float width = static_cast<float>(textWidth(font, shownAnnotation(annotation)));
+        if (annotation.badge.isNull()) {
+            const float x = topLeft.x + kAnnotationGap;
+            return Rect(x, topLeft.y, width, height);
+        }
+        const float badgeWidth = width + 2.0f * kBadgePadding;
+        const float left = visibleWidth - kBadgePadding - badgeWidth;
+        return Rect(scrollOffsetX_ + (left > 0.0f ? left : 0.0f), topLeft.y + 1.0f, badgeWidth, height - 2.0f);
+    }
+
+    std::size_t TextController::annotationAt(const Point& localPt) const {
         const Point pt = toLayoutSpace(localPt);
         const std::size_t length = model().storage().length();
         const std::size_t line = layoutEngine_.lineAtY(pt.y);
@@ -3036,19 +3078,14 @@ namespace newui {
             if (annotation.offset > length || annotation.text.empty()) {
                 continue;
             }
-            const std::size_t lineEnd = layoutEngine_.lineStart(line) + layoutEngine_.lineLength(line);
-
-            Point topLeft;
-            float height = 0.0f;
-            layoutEngine_.hitTestPosition(text::TextPosition(lineEnd), topLeft, height);
-            if (height <= 0.0f || pt.y < topLeft.y || pt.y >= topLeft.y + height) {
-                return npos;   // another row of a wrapped line
+            Font font = annotationFont(!annotation.badge.isNull());
+            BLFont* blFont = font.blFont();
+            if (blFont == nullptr || !blFont->is_valid()) {
+                return npos;
             }
-            const std::size_t newline = annotation.text.find('\n');
-            const std::string shown = newline == std::string::npos ? annotation.text : annotation.text.substr(0, newline);
-            const double x = topLeft.x + kAnnotationGap;
-            const double width = textWidth(*blFont, shown);
-            return pt.x >= x && pt.x < x + width ? i : npos;   // only the line's first is drawn
+            const Rect bounds = annotationBounds(annotation, *blFont, textArea().width());
+            const bool hit = pt.x >= bounds.left() && pt.x < bounds.right() && pt.y >= bounds.top() && pt.y < bounds.bottom();
+            return hit ? i : npos;   // only the line's first is drawn
         }
         return npos;
     }
@@ -3077,21 +3114,12 @@ namespace newui {
         if (lineAnnotations_.empty() && lineNote_.text.empty()) {
             return;
         }
-        Font font(resolvedFont().name(), resolvedFont().size() * kAnnotationFontScale);
-        font.setItalic(true);
-        if (font.blFont() == nullptr) {
-            font.setItalic(false);   // a face with no italic of its own
-        }
-        BLFont* blFont = font.blFont();
-        if (blFont == nullptr || !blFont->is_valid()) {
-            return;
-        }
-        const BLFontMetrics& metrics = blFont->metrics();
-        const double textHeight = metrics.ascent + metrics.descent;
-
         const std::size_t length = model().storage().length();
         std::vector<std::size_t> drawnLines;
 
+        Font messageFont = annotationFont(false);
+        Font badgeFont = annotationFont(true);
+        const float viewWidth = visibleWidth;
         visibleWidth += scrollOffsetX_;   // layout space, as in drawLineBackgrounds
         ctx.save();
         ctx.clip_to_rect(BLRect(0.0, 0.0, visibleWidth, visibleHeight));
@@ -3110,23 +3138,29 @@ namespace newui {
             if (std::find(drawnLines.begin(), drawnLines.end(), line) != drawnLines.end()) {
                 continue;   // one per line
             }
-            const std::size_t lineEnd = layoutEngine_.lineStart(line) + layoutEngine_.lineLength(line);
-
-            Point topLeft;
-            float height = 0.0f;
-            layoutEngine_.hitTestPosition(text::TextPosition(lineEnd), topLeft, height);
-            if (height <= 0.0f || topLeft.y + height < scrollOffsetY_ || topLeft.y > scrollOffsetY_ + visibleHeight) {
+            BLFont* blFont = (annotation.badge.isNull() ? messageFont : badgeFont).blFont();
+            if (blFont == nullptr || !blFont->is_valid()) {
                 continue;
             }
-            const double x = topLeft.x + kAnnotationGap;
-            if (x >= visibleWidth) {
+            const Rect bounds = annotationBounds(annotation, *blFont, viewWidth);
+            if (bounds.height() <= 0.0f || bounds.bottom() < scrollOffsetY_ || bounds.top() > scrollOffsetY_ + visibleHeight || bounds.left() >= visibleWidth) {
                 continue;
             }
-            const std::size_t newline = annotation.text.find('\n');
-            const std::string shown = newline == std::string::npos ? annotation.text : annotation.text.substr(0, newline);
             const Color color = annotation.color.isNull() ? textColor() : annotation.color;
+            double x = bounds.left();
+            if (!annotation.badge.isNull()) {
+                const BLRoundRect box(bounds.left() + 0.5, bounds.top() + 0.5, bounds.width() - 1.0, bounds.height() - 1.0, kBadgeRadius);
+                ctx.fill_round_rect(box, annotation.badge.toBLRgba32());
+                const BLRgba32 ink = color.toBLRgba32();
+                const BLRgba32 outline(ink.r(), ink.g(), ink.b(), kBadgeOutlineAlpha);
+                ctx.set_stroke_width(1.0);
+                ctx.stroke_round_rect(box, outline);
+                x += kBadgePadding;
+            }
+            const BLFontMetrics& metrics = blFont->metrics();
+            const double textHeight = metrics.ascent + metrics.descent;
             ctx.set_fill_style(color.toBLRgba32());
-            fillText(ctx, pixelSnappedText(ctx, BLPoint(x, topLeft.y + (height - textHeight) * 0.5 + metrics.ascent)), *blFont, shown);
+            fillText(ctx, pixelSnappedText(ctx, BLPoint(x, bounds.top() + (bounds.height() - textHeight) * 0.5 + metrics.ascent)), *blFont, shownAnnotation(annotation));
             drawnLines.push_back(line);
         }
         ctx.restore();
@@ -3308,6 +3342,12 @@ namespace newui {
         selection_.clear();
     }
 
+    std::u16string TextController::copiedText(const text::TextRange& range) {
+        std::u16string copied = model().storage().substring(range);
+        onCopying.syncCallFirst(*this, range, copied);
+        return copied;
+    }
+
     bool TextController::copy() {
         if (traits_.isSecureTextEntry()) {
             return false;
@@ -3321,7 +3361,7 @@ namespace newui {
             for (const text::TextCursor& cursor : all) {
                 if (cursor.hasSelection()) {
                     joined += any ? u"\n" : u"";
-                    joined += model().storage().substring(text::TextRange(cursor.start(), cursor.end() - cursor.start()));
+                    joined += copiedText(text::TextRange(cursor.start(), cursor.end() - cursor.start()));
                     any = true;
                 }
             }
@@ -3330,7 +3370,8 @@ namespace newui {
         if (selection_.isEmpty()) {
             return false;
         }
-        return ClipboardManager::setText(model().storage().substring(selection_.ranges()[0]), &control_);
+        const std::u16string copied = copiedText(selection_.ranges()[0]);
+        return !copied.empty() && ClipboardManager::setText(copied, &control_);
     }
 
     bool TextController::cut() {

@@ -80,6 +80,47 @@ namespace newui {
         control().style().markDirty();
     }
 
+    void TextFoldingController::setGutterLabels(std::vector<GutterLabel> labels) {
+        if (labels_ == labels) {
+            return;
+        }
+        labels_ = std::move(labels);
+        labelDigits_.clear();
+        labelSigns_ = false;
+        for (const GutterLabel& label : labels_) {
+            labelSigns_ = labelSigns_ || !label.sign.empty();
+            if (labelDigits_.size() < label.numbers.size()) {
+                labelDigits_.resize(label.numbers.size(), 1);
+            }
+            for (std::size_t i = 0; i < label.numbers.size(); ++i) {
+                labelDigits_[i] = std::max(labelDigits_[i], label.numbers[i].size());
+            }
+        }
+        foldsChanged();
+    }
+
+    void TextFoldingController::drawLabel(BLContext& ctx, const GutterLabel& label, const BLRgba32& color, float right, float top, float bottom,
+                                          float baseline) const {
+        BLFont& font = *resolvedFont().blFont();
+        const float digit = resolvedFont().measureText("0").width;
+        if (!label.background.isNull()) {
+            const double left = control().getClientBounds().left();
+            ctx.fill_rect(BLRect(left, top, std::floor(gutterColumns().edge) - left, bottom - top), label.background.toBLRgba32());
+        }
+        if (labelSigns_) {
+            ctx.set_fill_style(label.signColor.isNull() ? color : label.signColor.toBLRgba32());
+            fillText(ctx, pixelSnappedText(ctx, BLPoint(right - digit, baseline)), font, label.sign);
+            right -= digit + kNumbersGap;
+        }
+        ctx.set_fill_style(color);
+        for (std::size_t i = labelDigits_.size(); i-- > 0;) {
+            if (i < label.numbers.size() && !label.numbers[i].empty()) {
+                fillText(ctx, pixelSnappedText(ctx, BLPoint(right - resolvedFont().measureText(label.numbers[i]).width, baseline)), font, label.numbers[i]);
+            }
+            right -= static_cast<float>(labelDigits_[i]) * digit + kNumbersGap;
+        }
+    }
+
     void TextFoldingController::setChangeLaneVisible(bool visible) {
         if (changeLaneVisible_ != visible) {
             changeLaneVisible_ = visible;
@@ -131,10 +172,17 @@ namespace newui {
         const std::size_t digits = digitCount(textLineCount_) < 2 ? 2 : digitCount(textLineCount_);
         GutterColumns columns;
         columns.markLeft = control().getClientBounds().left();
-        columns.numbersRight = columns.markLeft + (markColumnVisible_ ? kMarkColumnWidth : 0.0f) + kGutterPad
-            + static_cast<float>(digits) * resolvedFont().measureText("0").width;
+        const float digit = resolvedFont().measureText("0").width;
+        float numbers = static_cast<float>(digits) * digit;
+        if (!labels_.empty()) {
+            numbers = labelSigns_ ? digit : 0.0f;
+            for (const std::size_t column : labelDigits_) {
+                numbers += static_cast<float>(column) * digit + kNumbersGap;
+            }
+        }
+        columns.numbersRight = columns.markLeft + (markColumnVisible_ ? kMarkColumnWidth : 0.0f) + kGutterPad + numbers;
         columns.markerLeft = columns.numbersRight + kNumbersGap;
-        columns.changeLeft = columns.markerLeft + kMarkerSize + kEdgeInset;
+        columns.changeLeft = columns.markerLeft + (labels_.empty() ? kMarkerSize + kEdgeInset : 0.0f);
         columns.edge = columns.changeLeft + (changeLaneVisible_ ? kChangeLaneWidth : 0.0f);
         return columns;
     }
@@ -295,7 +343,12 @@ namespace newui {
                 break;
             }
             const float baseline = top + engine.lineBaseline(line);
-            const std::string number = std::to_string(engine.lineNumber(line) + 1);
+            const float bottom = line + 1 < engine.lineCount() ? client.top() + engine.lineTop(line + 1) - scrollOffsetY()
+                : top + engine.contentHeight() - engine.lineTop(line);
+            const std::string number = labels_.empty() ? std::to_string(engine.lineNumber(line) + 1) : std::string();
+            if (engine.lineNumber(line) < labels_.size()) {
+                drawLabel(ctx, labels_[engine.lineNumber(line)], color, columns.numbersRight, top, bottom, baseline);
+            }
             fillText(ctx, pixelSnappedText(ctx, BLPoint(columns.numbersRight - resolvedFont().measureText(number).width, baseline)), *blFont, number);
 
             if (markColumnVisible_) {
@@ -307,12 +360,10 @@ namespace newui {
             }
 
             if (changeLaneVisible_ && !changes_.empty()) {
-                const float bottom = line + 1 < engine.lineCount() ? client.top() + engine.lineTop(line + 1) - scrollOffsetY()
-                    : top + engine.contentHeight() - engine.lineTop(line);
                 drawChanges(ctx, line, columns.changeLeft, top, bottom);
             }
 
-            const std::size_t fold = markerFold(line);
+            const std::size_t fold = labels_.empty() ? markerFold(line) : kNoFold;
             if (fold == kNoFold) {
                 continue;
             }
@@ -424,7 +475,7 @@ namespace newui {
                     return SyncReturn::Handled;
                 }
             }
-            const std::size_t fold = markerFold(line);
+            const std::size_t fold = labels_.empty() ? markerFold(line) : kNoFold;
             if (fold != kNoFold && pt.x >= gutterColumns().markerLeft - 2.0f) {
                 setFoldCollapsed(fold, !folds_[fold].collapsed);
                 return SyncReturn::Handled;

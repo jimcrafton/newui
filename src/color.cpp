@@ -113,6 +113,14 @@ namespace newui {
             {"WarningText", UIColorRole::WarningText},
             {"DiffAddedBackground", UIColorRole::DiffAddedBackground},
             {"DiffRemovedBackground", UIColorRole::DiffRemovedBackground},
+            {"DiffAddedWordBackground", UIColorRole::DiffAddedWordBackground},
+            {"DiffRemovedWordBackground", UIColorRole::DiffRemovedWordBackground},
+            {"DiffReindentedBackground", UIColorRole::DiffReindentedBackground},
+            {"DiffReindentedText", UIColorRole::DiffReindentedText},
+            {"DiffAddedMark", UIColorRole::DiffAddedMark},
+            {"DiffRemovedMark", UIColorRole::DiffRemovedMark},
+            {"DiffReindentedMark", UIColorRole::DiffReindentedMark},
+            {"DiffFillerHatch", UIColorRole::DiffFillerHatch},
         };
 
         for (const auto& entry : kRoles) {

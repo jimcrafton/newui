@@ -107,6 +107,22 @@ namespace newui {
 				return Color(isDarkMode() ? 0x23382Au : 0xDDF5E3u, false);
 			case UIColorRole::DiffRemovedBackground:
 				return Color(isDarkMode() ? 0x4B2628u : 0xFBE2E2u, false);
+			case UIColorRole::DiffAddedWordBackground:
+				return Color(isDarkMode() ? 0x35704Au : 0x9FE0B0u, false);
+			case UIColorRole::DiffRemovedWordBackground:
+				return Color(isDarkMode() ? 0x8B3A40u : 0xF4B0B0u, false);
+			case UIColorRole::DiffReindentedBackground:
+				return Color(isDarkMode() ? 0x262B45u : 0xE9ECFFu, false);
+			case UIColorRole::DiffReindentedText:
+				return Color(isDarkMode() ? 0xC5CCFFu : 0x38449Cu, false);
+			case UIColorRole::DiffAddedMark:
+				return Color(isDarkMode() ? 0x58B877u : 0x2C8A48u, false);
+			case UIColorRole::DiffRemovedMark:
+				return Color(isDarkMode() ? 0xE36A6Au : 0xC43C3Cu, false);
+			case UIColorRole::DiffReindentedMark:
+				return Color(isDarkMode() ? 0x8C98F5u : 0x6673D9u, false);
+			case UIColorRole::DiffFillerHatch:
+				return Color(isDarkMode() ? 0x3C3C3Cu : 0xDADADAu, false);
 
 			default:
 				break;
