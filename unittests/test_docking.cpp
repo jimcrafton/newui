@@ -246,11 +246,13 @@ TEST_F(DockingTest, ASavedStateIsAppliedOnRestore) {
 TEST_F(DockingTest, ATabbedPanelsMenuHasNoCollapse) {
     buildIde();
     const auto entries = docks_->panelMenuEntries(*docks_->panel("output"), newui::Point(0.0f, 0.0f));
-    ASSERT_EQ(entries.size(), 2u);
+    ASSERT_EQ(entries.size(), 3u);
     EXPECT_EQ(entries[0].text, "Float");
-    EXPECT_EQ(entries[1].text, "Hide");
+    EXPECT_EQ(entries[1].text, "Move to Left");
+    EXPECT_EQ(entries[2].text, "Hide");
     const auto stacked = docks_->panelMenuEntries(*docks_->panel("explorer"), newui::Point(0.0f, 0.0f));
-    ASSERT_EQ(stacked.size(), 3u);
+    ASSERT_EQ(stacked.size(), 4u);
+    EXPECT_EQ(stacked[2].text, "Move to Bottom");
     EXPECT_EQ(stacked[0].text, "Collapse");
 }
 
@@ -293,4 +295,135 @@ TEST_F(DockingTest, ASideWithoutPanelsKeepsItsAreaShut) {
     docks_->toggle(DockSide::Left);
     EXPECT_FALSE(docks_->dockArea(DockSide::Left)->isVisible()) << "nothing to show";
     EXPECT_TRUE(docks_->dockArea(DockSide::Bottom)->isVisible());
+}
+
+TEST_F(DockingTest, APanelMovesToAnotherSideAndIsSavedThere) {
+    buildIde();
+    Panel& explorer = *docks_->panel("explorer");
+    explorer.setCollapsed(true);
+    docks_->toggle(DockSide::Bottom);
+    docks_->movePanel("explorer", DockSide::Bottom, 1);
+
+    EXPECT_EQ(explorer.parent(), &bottom());
+    EXPECT_EQ(docks_->panel("explorer"), &explorer);
+    EXPECT_FALSE(explorer.titleBarVisible()) << "set up for tabs";
+    EXPECT_FALSE(docks_->dockCollapsed(DockSide::Bottom)) << "shown where it went";
+    ASSERT_EQ(bottom().tabCount(), 4u);
+    EXPECT_EQ(bottom().tabPanelId(1), "explorer");
+    EXPECT_TRUE(explorer.isVisible());
+    EXPECT_GT(explorer.bodyHeight(), 0.0f);
+    EXPECT_EQ(docks_->dock(DockSide::Left)->panel("explorer"), nullptr);
+
+    // Its old dock no longer listens: one close, one change.
+    int reports = 0;
+    docks_->onStateChanged += [&](DockController&) {
+        ++reports;
+        return newui::SyncReturn(newui::SyncReturn::Handled);
+    };
+    explorer.onCloseRequested(explorer);
+    EXPECT_FALSE(docks_->panelShown("explorer"));
+    EXPECT_EQ(reports, 1);
+
+    for (const DockState::PanelState& state : docks_->state().panels) {
+        EXPECT_EQ(state.side, state.id == "explorer" ? "bottom" : "") << state.id;
+    }
+    docks_->resetLayout();
+    EXPECT_EQ(docks_->layout().docked(DockSide::Left), (std::vector<std::string>{"explorer", "outline"}));
+    EXPECT_EQ(explorer.parent(), docks_->dock(DockSide::Left));
+    EXPECT_TRUE(explorer.titleBarVisible());
+}
+
+TEST_F(DockingTest, ASavedSideIsAppliedAndAnUnknownOneIsnt) {
+    DockState saved;
+    DockState::PanelState debug;
+    debug.id = "debug";
+    debug.side = "left";
+    DockState::PanelState output;
+    output.id = "output";
+    output.side = "right";   // no such area in this window
+    saved.panels = {debug, output};
+    buildIde(saved);
+    EXPECT_EQ(docks_->layout().docked(DockSide::Left), (std::vector<std::string>{"explorer", "outline", "debug"}));
+    EXPECT_EQ(docks_->panel("debug")->parent(), docks_->dock(DockSide::Left));
+    EXPECT_EQ(docks_->layout().find("output")->side, DockSide::Bottom);
+}
+
+TEST_F(DockingTest, AnAreaWithoutPanelsShutsAndOpensAgain) {
+    buildIde();
+    docks_->movePanel("explorer", DockSide::Bottom);
+    EXPECT_TRUE(docks_->dockArea(DockSide::Left)->isVisible());
+    docks_->movePanel("outline", DockSide::Bottom);
+    EXPECT_FALSE(docks_->dockArea(DockSide::Left)->isVisible());
+    EXPECT_FLOAT_EQ(docks_->dockSplitter(DockSide::Left)->splitPosition(), 0.0f);
+    EXPECT_FALSE(docks_->dockSplitter(DockSide::Left)->isResizable());
+    docks_->movePanel("output", DockSide::Left);
+    EXPECT_TRUE(docks_->dockArea(DockSide::Left)->isVisible());
+    EXPECT_FLOAT_EQ(docks_->dockSplitter(DockSide::Left)->splitPosition(), docks_->dockSize(DockSide::Left));
+    EXPECT_TRUE(docks_->dockSplitter(DockSide::Left)->isResizable());
+}
+
+TEST_F(DockingTest, AFloatingPanelDocksOnTheSideItIsDroppedOn) {
+    ASSERT_TRUE(frame_.initialize());
+    ::ShowWindow(newui::win32::toHWND(frame_.frameHandle()), SW_HIDE);
+    buildIde();
+    frame_.rootView().setBounds(newui::Rect(0.0f, 0.0f, 1000.0f, 700.0f));   // the hidden window has no size
+    frame_.rootView().updateLayout();
+    Panel& output = *docks_->panel("output");
+    docks_->layout().tearOff("output", 100.0f, 100.0f);
+    newui::View& left = *docks_->dock(DockSide::Left);
+    const newui::Point over = left.localToScreen(newui::Point(20.0f, left.bounds().height() - 5.0f));
+    docks_->hoverFloating("output", over);
+    EXPECT_TRUE(docks_->dock(DockSide::Left)->dropTargetShowing());
+    EXPECT_FALSE(bottom().dropTargetShowing());
+    docks_->dropFloating("output", over);
+    EXPECT_FALSE(docks_->dock(DockSide::Left)->dropTargetShowing());
+    EXPECT_EQ(output.parent(), docks_->dock(DockSide::Left));
+    EXPECT_FALSE(docks_->floatingShowing("output"));
+
+    // A hidden area: near its edge of the window.
+    docks_->toggle(DockSide::Left);
+    docks_->layout().tearOff("output", 100.0f, 100.0f);
+    newui::View& splitter = *docks_->dockSplitter(DockSide::Left);
+    docks_->hoverFloating("output", splitter.localToScreen(newui::Point(DockController::kEdgeDrop + 5.0f, 50.0f)));
+    EXPECT_FALSE(docks_->edgeDropShowing());
+    const newui::Point edge = splitter.localToScreen(newui::Point(10.0f, 50.0f));
+    docks_->hoverFloating("output", edge);
+    EXPECT_TRUE(docks_->edgeDropShowing());
+    docks_->dropFloating("output", edge);
+    EXPECT_FALSE(docks_->edgeDropShowing());
+    EXPECT_FALSE(docks_->dockCollapsed(DockSide::Left));
+    EXPECT_EQ(output.parent(), docks_->dock(DockSide::Left));
+}
+
+TEST_F(DockingTest, AFixedPanelStaysAndItsSideTakesNoOthers) {
+    PanelSpec bar;
+    bar.id = "bar";
+    bar.title = "bar";
+    bar.side = DockSide::Left;
+    bar.canTearOff = false;
+    bar.panel = new Panel("bar", "bar");
+    docks_->add(bar);
+    add("output", DockSide::Bottom);
+    docks_->build();
+    docks_->restore(DockState());
+    EXPECT_FALSE(docks_->takesPanels(DockSide::Left));
+    EXPECT_THROW(docks_->movePanel("output", DockSide::Left), std::runtime_error);
+    EXPECT_THROW(docks_->movePanel("bar", DockSide::Bottom), std::runtime_error);
+    EXPECT_THROW(docks_->layout().dockTo("bar", DockSide::Bottom), std::runtime_error);
+}
+
+TEST_F(DockingTest, TabsThatDontFitGetNarrowerWidestFirst) {
+    buildIde();
+    const float problems = bottom().tab(1)->bounds().width();   // the longest title
+    const float debug = bottom().tab(2)->bounds().width();
+    ASSERT_GT(problems, debug);
+    newui::RootView& root = frame_.rootView();
+    const float enough = bottom().tab(2)->bounds().left() + debug;
+    root.setBounds(newui::Rect(0.0f, 0.0f, enough + 44.0f, 700.0f));   // less the menu and close buttons
+    root.updateLayout();
+    EXPECT_LT(bottom().tab(1)->bounds().width(), problems);
+    EXPECT_FLOAT_EQ(bottom().tab(2)->bounds().width(), debug) << "only as much as it takes";
+    root.setBounds(newui::Rect(0.0f, 0.0f, 1000.0f, 700.0f));
+    root.updateLayout();
+    EXPECT_FLOAT_EQ(bottom().tab(1)->bounds().width(), problems);
 }

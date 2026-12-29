@@ -608,3 +608,22 @@ TEST(TabControl, ReorderingPagesReordersTheButtonsAndKeepsTheSameTabSelected) {
     tabs->destroy();
     delete tabs;
 }
+
+TEST(TabControl, APagesIconsMakeRoomInItsButton) {
+    auto* tabs = new newui::TabControl();
+    auto* page = new newui::TabPage();
+    tabs->addTab("First", page);
+    const float plain = tabs->tabButton(0)->desiredSize().width;
+    page->setIcons({ "a.svg", "b.svg" });
+    EXPECT_FLOAT_EQ(tabs->tabButton(0)->desiredSize().width, plain + 2.0f * (newui::TabPage::kIconSize + newui::TabPage::kIconGap));
+    page->setIcons({});
+    EXPECT_FLOAT_EQ(tabs->tabButton(0)->desiredSize().width, plain);
+
+    auto* second = new newui::TabPage();   // set before it is attached
+    second->setIcons({ "a.svg" });
+    tabs->addTab("First", second);
+    EXPECT_FLOAT_EQ(tabs->tabButton(1)->desiredSize().width, plain + newui::TabPage::kIconSize + newui::TabPage::kIconGap);
+
+    tabs->destroy();
+    delete tabs;
+}

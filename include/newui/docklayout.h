@@ -65,6 +65,8 @@ namespace newui {
         void moveFloating(const std::string& id, float x, float y);
         // Puts a floating panel back into its dock at `index` (as move()). Closing a floating frame is dock(id) with no index: it goes to the bottom.
         void dock(const std::string& id, std::size_t index = kEnd);
+        // Docks a panel, floating or docked, on `side`: the dock it lives in from now on. Throws for one that is fixed in its dock.
+        void dockTo(const std::string& id, DockSide side, std::size_t index = kEnd);
 
         void setUserHidden(const std::string& id, bool hidden);
         void setContextVisible(const std::string& id, bool visible);

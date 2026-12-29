@@ -136,6 +136,16 @@ namespace newui {
         changed();
     }
 
+    void DockLayout::dockTo(const std::string& id, DockSide side, std::size_t index) {
+        PanelInfo& panel = at(id);
+        if (!panel.canTearOff) {
+            throw std::runtime_error("panel \"" + id + "\" is fixed in its dock");
+        }
+        panel.side = side;
+        place(id, index);
+        changed();
+    }
+
     void DockLayout::setUserHidden(const std::string& id, bool hidden) {
         PanelInfo& panel = at(id);
         if (panel.userHidden != hidden) {

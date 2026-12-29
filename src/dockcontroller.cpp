@@ -31,6 +31,9 @@ namespace newui {
             parts_[i].splitter = dynamic_cast<Splitter*>(frame.rootView().findView(prefix + "Splitter"));
             parts_[i].area = dynamic_cast<SubView*>(frame.rootView().findView(prefix + "Area"));
             parts_[i].body = dynamic_cast<SubView*>(frame.rootView().findView(prefix + "AreaBody"));
+            if (parts_[i].splitter != nullptr) {
+                parts_[i].resizable = parts_[i].splitter->isResizable();
+            }
             bindDock(DockSide(i));
             applyDock(DockSide(i));
         }
@@ -59,30 +62,19 @@ namespace newui {
 
     void DockController::build() {
         for (const PanelSpec& spec : specs_) {
-            const int side = int(spec.side);
-            if (parts_[side].body == nullptr) {
+            if (parts_[int(spec.side)].body == nullptr) {
                 throw std::runtime_error(std::string("DockController: panel \"") + spec.id + "\" needs a view named \"" + sideName(spec.side) + "AreaBody\"");
             }
-            if (docks_[side] == nullptr) {
-                PanelDock* dock = styles_[side] == DockStyle::Tabbed ? new TabbedPanelDock(layout_, spec.side) : new PanelDock(layout_, spec.side);
-                dock->setLayoutParams(std::make_unique<FlexLayoutParams>(1.0f));
-                parts_[side].body->addChild(dock);
-                connect(dock->onPanelMenu, [this](PanelDock&, Panel& panel, const Point& at) {
-                    showPanelMenu(panel, at);
-                    return SyncReturn::Handled;
-                });
-                connect(dock->onPanelResized, [this](PanelDock&, Panel&) {
-                    changed();
-                    return SyncReturn::Handled;
-                });
-                docks_[side] = dock;
-            }
+            ensureDock(spec.side);
         }
         built_ = true;
         for (int i = 0; i < DockState::kDockCount; ++i) {
+            parts_[i].shut = layout_.docked(DockSide(i)).empty();
             applyDock(DockSide(i));
         }
         connect(layout_.onChanged, [this](DockLayout&) {
+            syncSides();
+            syncAreas();
             syncFloating();   // panels leave and enter their frames first, then the docks place what they have
             for (PanelDock* dock : docks_) {
                 if (dock != nullptr) {
@@ -100,6 +92,165 @@ namespace newui {
                 docks_[int(spec.side)]->addPanel(spec.panel);
             }
         }
+    }
+
+    PanelDock& DockController::ensureDock(DockSide side) {
+        PanelDock*& dock = docks_[int(side)];
+        if (dock != nullptr) {
+            return *dock;
+        }
+        SubView* body = parts_[int(side)].body;
+        if (body == nullptr) {
+            throw std::runtime_error(std::string("DockController::ensureDock: there is no view named \"") + sideName(side) + "AreaBody\"");
+        }
+        dock = styles_[int(side)] == DockStyle::Tabbed ? new TabbedPanelDock(layout_, side) : new PanelDock(layout_, side);
+        dock->setLayoutParams(std::make_unique<FlexLayoutParams>(1.0f));
+        body->addChild(dock);
+        connect(dock->onPanelMenu, [this](PanelDock&, Panel& panel, const Point& at) {
+            showPanelMenu(panel, at);
+            return SyncReturn::Handled;
+        });
+        connect(dock->onPanelResized, [this](PanelDock&, Panel&) {
+            changed();
+            return SyncReturn::Handled;
+        });
+        connect(dock->onPanelDragged, [this](PanelDock& from, Panel& panel, const Point& screen, bool released) {
+            const PanelInfo* info = layout_.find(panel.id());
+            std::optional<DockSide> side = info != nullptr && info->canTearOff ? dropSideAt(screen) : std::nullopt;
+            if (side == from.side()) {
+                side.reset();   // its own business
+            }
+            showDrop(&panel, released ? std::nullopt : side, screen);
+            if (released && side) {
+                dropOn(panel.id(), *side, screen);
+            }
+            return side ? SyncReturn::Handled : SyncReturn::Ignored;
+        });
+        return *dock;
+    }
+
+    void DockController::syncSides() {
+        const std::vector<PanelInfo> infos = layout_.panels();   // a copy: a panel set up for its new dock may report a change
+        for (const PanelInfo& info : infos) {
+            Panel* p = panel(info.id);
+            if (p == nullptr || (docks_[int(info.side)] != nullptr && docks_[int(info.side)]->panel(info.id) == p)) {
+                continue;
+            }
+            PanelDock& to = ensureDock(info.side);
+            for (PanelDock* from : docks_) {
+                if (from != nullptr && from->panel(info.id) == p) {
+                    from->releasePanel(*p);
+                }
+            }
+            to.adoptPanel(*p);
+        }
+    }
+
+    void DockController::syncAreas() {
+        for (int i = 0; i < DockState::kDockCount; ++i) {
+            const bool shut = layout_.docked(DockSide(i)).empty();
+            if (parts_[i].shut != shut) {
+                parts_[i].shut = shut;
+                applyDock(DockSide(i));
+            }
+        }
+    }
+
+    bool DockController::isOpen(DockSide side) const {
+        return docks_[int(side)] != nullptr && !parts_[int(side)].shut && !dockCollapsed(side);
+    }
+
+    bool DockController::takesPanels(DockSide side) const {
+        const Part& part = parts_[int(side)];
+        if (part.body == nullptr || part.splitter == nullptr || part.area == nullptr) {
+            return false;
+        }
+        const auto here = [side](const PanelSpec& spec) { return spec.side == side; };
+        return std::none_of(specs_.begin(), specs_.end(), here) ||
+               std::any_of(specs_.begin(), specs_.end(), [&here](const PanelSpec& spec) { return here(spec) && spec.canTearOff; });
+    }
+
+    void DockController::movePanel(const std::string& id, DockSide side, std::size_t index) {
+        const PanelInfo* info = layout_.find(id);
+        if (info == nullptr || !info->canTearOff || !takesPanels(side)) {
+            throw std::runtime_error("DockController::movePanel: \"" + id + "\" can't go to the " + sideName(side));
+        }
+        layout_.setUserHidden(id, false);
+        layout_.dockTo(id, side, index);
+        ensureShown(side);
+        layout_.select(id);
+    }
+
+    std::optional<DockSide> DockController::dropSideAt(const Point& screen) const {
+        for (int i = 0; i < DockState::kDockCount; ++i) {
+            if (isOpen(DockSide(i)) && takesPanels(DockSide(i)) && docks_[i]->containsScreen(screen)) {
+                return DockSide(i);
+            }
+        }
+        std::optional<DockSide> nearest;
+        float least = kEdgeDrop;
+        for (int i = 0; i < DockState::kDockCount; ++i) {
+            const DockSide side = DockSide(i);
+            if (isOpen(side) || !takesPanels(side)) {
+                continue;
+            }
+            const Splitter& splitter = *parts_[i].splitter;
+            const Point at = splitter.screenToLocal(screen);
+            const float width = splitter.bounds().width();
+            const float height = splitter.bounds().height();
+            if (at.x < 0.0f || at.y < 0.0f || at.x > width || at.y > height) {
+                continue;
+            }
+            const float distance = side == DockSide::Left ? at.x : side == DockSide::Right ? width - at.x : side == DockSide::Top ? at.y : height - at.y;
+            if (distance <= least) {
+                least = distance;
+                nearest = side;
+            }
+        }
+        return nearest;
+    }
+
+    void DockController::showDrop(const Panel* panel, std::optional<DockSide> side, const Point& screen) {
+        for (int i = 0; i < DockState::kDockCount; ++i) {
+            if (docks_[i] != nullptr && (!side || *side != DockSide(i) || !isOpen(*side))) {
+                docks_[i]->hideDropTarget();
+            }
+        }
+        const bool atEdge = side && !isOpen(*side);
+        if (edgeDrop_ != nullptr && !atEdge) {
+            edgeDrop_->setVisible(false);
+        }
+        if (!side) {
+            return;
+        }
+        if (!atEdge) {
+            docks_[int(*side)]->showDropTarget(*panel, screen);
+            return;
+        }
+        if (edgeDrop_ == nullptr) {
+            edgeDrop_ = new SubView();
+            edgeDrop_->setLayoutIgnored(true);
+            edgeDrop_->setRaised(true);
+            edgeDrop_->style().setBorderWidth(2.0f);
+            edgeDrop_->style().setBorderRole("HighlightBackground");
+            frame_.rootView().addChild(edgeDrop_);
+        }
+        const Splitter& splitter = *parts_[int(*side)].splitter;
+        const Point origin = frame_.rootView().screenToLocal(splitter.localToScreen(Point(0.0f, 0.0f)));
+        const float width = splitter.bounds().width();
+        const float height = splitter.bounds().height();
+        const bool across = *side == DockSide::Left || *side == DockSide::Right;
+        const float extent = across ? width : height;
+        const float size = dockSize(*side) < extent ? dockSize(*side) : extent;
+        const float left = *side == DockSide::Right ? origin.x + width - size : origin.x;
+        const float top = *side == DockSide::Bottom ? origin.y + height - size : origin.y;
+        edgeDrop_->setBounds(Rect(left, top, across ? size : width, across ? height : size));
+        edgeDrop_->setVisible(true);
+    }
+
+    void DockController::dropOn(const std::string& id, DockSide side, const Point& screen) {
+        const Panel* p = panel(id);
+        movePanel(id, side, p != nullptr && isOpen(side) ? docks_[int(side)]->dropIndexAt(*p, screen) : DockLayout::kEnd);
     }
 
     void DockController::restore(const DockState& saved) {
@@ -128,6 +279,12 @@ namespace newui {
                 p->setCollapsed(state.collapsed);
             }
             layout_.setUserHidden(state.id, state.userHidden);
+            for (int i = 0; i < DockState::kDockCount; ++i) {
+                if (state.side == sideName(DockSide(i)) && info->canTearOff && takesPanels(DockSide(i))) {
+                    layout_.dockTo(state.id, DockSide(i));
+                    info = layout_.find(state.id);   // the list was re-ordered
+                }
+            }
             if (state.floating && info->canTearOff) {
                 layout_.tearOff(state.id, state.floatX, state.floatY);
             } else if (!state.userHidden && info->canTearOff) {
@@ -166,6 +323,10 @@ namespace newui {
                 state.collapsed = p->collapsed();
                 state.bodyHeight = p->userResized() ? p->bodyHeight() : 0.0f;   // a height the content chose is not saved
             }
+            const auto spec = std::find_if(specs_.begin(), specs_.end(), [&info](const PanelSpec& one) { return one.id == info.id; });
+            if (spec != specs_.end() && spec->side != info.side) {
+                state.side = sideName(info.side);
+            }
             states.push_back(state);
         }
         state_.panels = std::move(states);
@@ -175,18 +336,13 @@ namespace newui {
     }
 
     Panel* DockController::panel(const std::string& id) const {
-        for (const PanelSpec& spec : specs_) {
-            if (spec.id == id) {
-                PanelDock* dock = docks_[int(spec.side)];
-                return dock == nullptr ? nullptr : dock->panel(id);
+        for (const PanelDock* dock : docks_) {
+            Panel* found = dock == nullptr ? nullptr : dock->panel(id);
+            if (found != nullptr) {
+                return found;
             }
         }
         return nullptr;
-    }
-
-    PanelDock* DockController::dockFor(const std::string& id) const {
-        const PanelInfo* info = layout_.find(id);
-        return info == nullptr ? nullptr : docks_[int(info->side)];
     }
 
     void DockController::docksChanged() {
@@ -202,7 +358,9 @@ namespace newui {
             return;
         }
         connect(splitter->onMouseDblClick, [this, side](View&, const Point&, std::uint32_t, std::uint32_t) {
-            setDockCollapsed(side, !dockCollapsed(side));
+            if (!built_ || !parts_[int(side)].shut) {
+                setDockCollapsed(side, !dockCollapsed(side));
+            }
             return SyncReturn(SyncReturn::Handled);
         });
         connect(splitter->onMouseMove, [this, side](View&, const Point&, std::uint32_t, std::uint32_t) {
@@ -218,7 +376,7 @@ namespace newui {
     void DockController::applyDock(DockSide side) {
         const Part& part = parts_[int(side)];
         const DockState::Area& state = state_.areas[int(side)];
-        if (built_ && docks_[int(side)] == nullptr) {   // no panels on this side: its area stays shut
+        if (built_ && part.shut) {
             if (part.splitter != nullptr) {
                 part.splitter->setMinPaneSize(0.0f);
                 part.splitter->setSplitPosition(0.0f);
@@ -230,6 +388,7 @@ namespace newui {
             return;
         }
         if (part.splitter != nullptr) {
+            part.splitter->setResizable(part.resizable);
             // The minimum keeps a dragged divider off the window edge; a hidden area is the one case below it.
             part.splitter->setMinPaneSize(state.collapsed ? 0.0f : kMinDockSize);
             part.splitter->setSplitPosition(state.collapsed ? 0.0f : state.size);
@@ -265,7 +424,7 @@ namespace newui {
     void DockController::guardDockDrag(DockSide side) {
         DockState::Area& state = state_.areas[int(side)];
         Splitter* splitter = parts_[int(side)].splitter;
-        if (splitter == nullptr) {
+        if (splitter == nullptr || (built_ && parts_[int(side)].shut)) {
             return;
         }
         if (state.collapsed) {
@@ -292,7 +451,7 @@ namespace newui {
     void DockController::dockDragged(DockSide side) {
         DockState::Area& state = state_.areas[int(side)];
         Splitter* splitter = parts_[int(side)].splitter;
-        if (splitter == nullptr || state.collapsed) {
+        if (splitter == nullptr || state.collapsed || (built_ && parts_[int(side)].shut)) {
             return;
         }
         state.size = (std::max)(splitter->splitPosition(), kMinDockSize);
@@ -304,12 +463,13 @@ namespace newui {
     }
 
     void DockController::toggle(DockSide side) {
-        if (built_ && docks_[int(side)] == nullptr) {
+        std::string label = sideName(side);
+        label[0] = char(std::toupper(static_cast<unsigned char>(label[0])));
+        if (built_ && parts_[int(side)].shut) {
+            onStatusText(*this, label + " area has no panels");
             return;
         }
         setDockCollapsed(side, !dockCollapsed(side));
-        std::string label = sideName(side);
-        label[0] = char(std::toupper(static_cast<unsigned char>(label[0])));
         onStatusText(*this, label + " area " + (dockCollapsed(side) ? "hidden" : "shown"));
     }
 
@@ -386,26 +546,21 @@ namespace newui {
     }
 
     void DockController::hoverFloating(const std::string& id, const Point& screen) {
-        PanelDock* dock = dockFor(id);
-        Panel* p = dock == nullptr ? nullptr : dock->panel(id);
+        const Panel* p = panel(id);
         if (p != nullptr && floatingFrames_.count(id) != 0) {
-            if (dockCollapsed(dock->side())) {
-                return;
-            }
-            dock->showDropTarget(*p, screen);
+            showDrop(p, dropSideAt(screen), screen);
         }
     }
 
     void DockController::dropFloating(const std::string& id, const Point& screen) {
         const PanelInfo* info = layout_.find(id);
-        PanelDock* dock = dockFor(id);
-        Panel* p = dock == nullptr ? nullptr : dock->panel(id);
-        if (p == nullptr || floatingFrames_.count(id) == 0) {
+        if (panel(id) == nullptr || floatingFrames_.count(id) == 0) {
             return;
         }
-        dock->hideDropTarget();
-        if (info->floating && dock->containsScreen(screen)) {
-            layout_.dock(id, dock->dropIndexAt(*p, screen));
+        showDrop(nullptr, std::nullopt, screen);
+        const std::optional<DockSide> side = dropSideAt(screen);
+        if (info->floating && side) {
+            dropOn(id, *side, screen);
         }
     }
 
@@ -495,12 +650,9 @@ namespace newui {
             if (info == nullptr) {
                 continue;
             }
-            if (info->floating) {
-                layout_.dock(spec.id);
-            }
             layout_.setUserHidden(spec.id, false);
             if (layout_.find(spec.id)->canTearOff) {
-                layout_.move(spec.id, DockLayout::kEnd);   // one after another, in table order
+                layout_.dockTo(spec.id, spec.side);   // one after another, in table order
             }
             Panel* p = panel(spec.id);
             if (p != nullptr && p->collapsible()) {
@@ -527,15 +679,23 @@ namespace newui {
             entries.push_back(collapse);
         }
         if (info->canTearOff) {
-            PopupMenuEntry place;
-            if (info->floating) {
-                place.text = "Dock";
-                place.run = [this, id = panel.id()]() { layout_.dock(id); };
-            } else {
+            if (!info->floating) {
+                PopupMenuEntry place;
                 place.text = "Float";
                 place.run = [this, id = panel.id(), floatAt]() { layout_.tearOff(id, floatAt.x, floatAt.y); };
+                entries.push_back(place);
             }
-            entries.push_back(place);
+            for (const DockSide side : {DockSide::Left, DockSide::Right, DockSide::Top, DockSide::Bottom}) {
+                if (!takesPanels(side) || (!info->floating && side == info->side)) {
+                    continue;
+                }
+                std::string name = sideName(side);
+                name[0] = char(std::toupper(static_cast<unsigned char>(name[0])));
+                PopupMenuEntry place;
+                place.text = (info->floating ? "Dock " : "Move to ") + name;
+                place.run = [this, id = panel.id(), side]() { movePanel(id, side); };
+                entries.push_back(place);
+            }
         }
         PopupMenuEntry hide;
         hide.text = "Hide";

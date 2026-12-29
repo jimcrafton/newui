@@ -3359,9 +3359,18 @@ namespace newui {
         std::string title() const { return title_; }
         void setTitle(const std::string& title);
 
+        static constexpr float kIconSize = 16.0f;
+        static constexpr float kIconGap = 6.0f;   // after each
+        // Bundle resources drawn before the title, left to right. Not saved with the page.
+        // @reflect ignore=true
+        const std::vector<std::string>& icons() const { return icons_; }
+        // @reflect ignore=true
+        void setIcons(std::vector<std::string> icons);
+
     private:
         friend class TabControl;
         std::string title_;
+        std::vector<std::string> icons_;
     };
 
     // A TabControl's pages area: a plain SubView, except that attaching, detaching or reordering a

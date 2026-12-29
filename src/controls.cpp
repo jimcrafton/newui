@@ -7495,6 +7495,9 @@ constexpr float kButtonMainAxisPadding = 24.0f;      // extra width/height beyon
 class TabItemButtonView : public newui::SubView {
 public:
     std::string text;
+    std::vector<std::string> icons;
+
+    float iconsWidth() const { return static_cast<float>(icons.size()) * (newui::TabPage::kIconSize + newui::TabPage::kIconGap); }
 
     // Non-owning - points into the owning TabControl's own tree, which
     // outlives this button (rebuilt/destroyed together in
@@ -7512,7 +7515,11 @@ public:
         newui::TextMetrics tm = font.measureText(text);
 
         newui::Rect bounds = getClientBounds();
-        float x = bounds.left() + (bounds.size().width - tm.width) * 0.5f;
+        float x = bounds.left() + (bounds.size().width - tm.width - iconsWidth()) * 0.5f;
+        for (const std::string& icon : icons) {
+            newui::Item::paintItemIcon(ctx, x, bounds.top() + bounds.size().height * 0.5f, icon, newui::TabPage::kIconSize, 0.0f);
+            x += newui::TabPage::kIconSize + newui::TabPage::kIconGap;
+        }
         float textHeight = tm.ascent + tm.descent;
         float baselineY = bounds.top() + (bounds.size().height - textHeight) * 0.5f + tm.ascent;
 
@@ -7546,7 +7553,7 @@ void ApplyButtonText(TabItemButtonView& button, const std::string& text, bool st
     newui::Font font = newui::FontManager::getSystemFont(newui::SystemUIFont::Message);
     newui::TextMetrics tm = font.measureText(text);
     button.setDesiredSize(stripHorizontal
-        ? newui::Size(tm.width + kButtonMainAxisPadding, kHorizontalStripThickness)
+        ? newui::Size(tm.width + button.iconsWidth() + kButtonMainAxisPadding, kHorizontalStripThickness)
         : newui::Size(kVerticalStripThickness, tm.ascent + tm.descent + kButtonMainAxisPadding * 0.5f));
 }
 
@@ -7677,6 +7684,9 @@ void TabControl::pageAdded(SubView* page) {
     button->owner = this;
     button->tabIndex = stripRow_->childViews().size();
     button->setStyle(makeTabStyle());
+    if (auto* tabPage = dynamic_cast<TabPage*>(page)) {
+        button->icons = tabPage->icons();
+    }
     ApplyButtonText(*button, text, stripHorizontal);
 
     button->onMouseDown.add(&TabItemButtonClicked);
@@ -7748,6 +7758,7 @@ void TabControl::refreshTabTitle(const TabPage* page) {
     const auto& buttons = stripRow_->childViews();
     for (std::size_t i = 0; i < pages.size() && i < buttons.size(); ++i) {
         if (pages[i] == page) {
+            static_cast<TabItemButtonView*>(buttons[i])->icons = page->icons();
             ApplyButtonText(*static_cast<TabItemButtonView*>(buttons[i]), page->title(), IsHorizontalStrip(alignment_));
             stripRow_->updateLayout();
             buttons[i]->style().markDirty();
@@ -7772,6 +7783,16 @@ TabPage::TabPage() {
 
 void TabPage::setTitle(const std::string& title) {
     title_ = title;
+    if (auto* container = dynamic_cast<TabPageContainer*>(parent()); container != nullptr && container->owner_ != nullptr) {
+        container->owner_->refreshTabTitle(this);
+    }
+}
+
+void TabPage::setIcons(std::vector<std::string> icons) {
+    if (icons == icons_) {
+        return;
+    }
+    icons_ = std::move(icons);
     if (auto* container = dynamic_cast<TabPageContainer*>(parent()); container != nullptr && container->owner_ != nullptr) {
         container->owner_->refreshTabTitle(this);
     }
