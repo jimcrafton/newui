@@ -5470,6 +5470,93 @@ TEST(TokenRuns, AreAPlainListOfTokensWhateverIsDoneToThem) {
     }
 }
 
+TEST(TokenRuns, AnEditCanDropWhatItTouches) {
+    std::mt19937 rng(5);
+    for (int round = 0; round < 40; ++round) {
+        SCOPED_TRACE(round);
+        std::vector<text::TextToken> plain;
+        text::TokenRuns runs;
+        std::size_t length = 0;
+        for (int i = 0; i < 3000; ++i) {
+            plain.push_back({ length, 1 + rng() % 5, static_cast<std::uint16_t>(rng() % 3) });
+            length += plain.back().length + rng() % 2;
+            runs.append(plain.back());
+        }
+        for (int step = 0; step < 30; ++step) {
+            text::TextEdit edit;
+            // Where a token (now and then one a block starts with) begins, or anywhere.
+            edit.start = step % 2 == 0 ? rng() % length : plain[(rng() % (plain.size() / 1024 + 1)) * 1024 % plain.size()].start;
+            edit.removed = rng() % 3 == 0 ? rng() % 9 : 0;
+            edit.removed = edit.removed < length - edit.start ? edit.removed : length - edit.start;
+            edit.inserted = 1 + rng() % 3;
+            runs.edit(edit, true);
+            std::vector<text::TextToken> left;
+            for (const text::TextToken& token : plain) {
+                if (token.start + token.length < edit.start) {
+                    left.push_back(token);
+                } else if (token.start > edit.start + edit.removed) {
+                    left.push_back({ token.start - edit.removed + edit.inserted, token.length, token.kind });
+                }
+            }
+            plain = left;
+            length = length - edit.removed + edit.inserted;
+            ASSERT_EQ(kindsOver(runs.all(), length), kindsOver(plain, length)) << "step " << step;
+        }
+    }
+}
+
+TEST(TextStyles, AParsersTokensTakeThePlaceOfTheLexers) {
+    TextControl control;
+    control.setBounds(Rect(0, 0, 300, 100));
+    control.setText(u"abcd efgh ijkl");
+    auto* sheet = new TextStyleSheet();
+    const auto add = [sheet](const char* name, const Color& color, bool bold, bool italic) {
+        auto* style = new TextStyle(name);
+        style->setColor(color);
+        style->setBold(bold);
+        style->setItalic(italic);
+        sheet->addStyle(style);
+    };
+    add("word", Color(1.0f, 0.0f, 0.0f, 1.0f), true, false);
+    add("member", Color(0.0f, 1.0f, 0.0f, 1.0f), false, true);
+    add("plain", Color(0.0f, 0.0f, 1.0f, 1.0f), false, false);
+    control.setStyleSheet(sheet);
+    control.setTokenStyles({ "", "word" });
+    control.setTokenStyles({ "", "member", "plain" }, TextControl::kParserTokens);
+    text::TokenRuns lexed;
+    lexed.append({ 0, 14, 1 });
+    control.setTokens(0, 14, std::move(lexed));
+    text::TokenRuns parsed;
+    parsed.append({ 0, 4, 0 });     // a kind without a look
+    parsed.append({ 5, 4, 1 });
+    parsed.append({ 10, 4, 2 });    // one whose look has no font
+    control.setTokens(0, 14, std::move(parsed), TextControl::kParserTokens);
+
+    const auto colorAt = [&control](std::size_t offset) {
+        Color color;
+        for (const text::TextColorRun& run : control.colorRuns()) {
+            color = offset >= run.start && offset < run.start + run.length ? run.color : color;
+        }
+        return color;
+    };
+    EXPECT_EQ(colorAt(0), Color(1.0f, 0.0f, 0.0f, 1.0f));
+    EXPECT_EQ(colorAt(5), Color(0.0f, 1.0f, 0.0f, 1.0f));
+    EXPECT_EQ(colorAt(9), Color(1.0f, 0.0f, 0.0f, 1.0f));
+    EXPECT_EQ(colorAt(10), Color(0.0f, 0.0f, 1.0f, 1.0f));
+    const std::vector<text::TextFontRun>& fonts = control.fontRuns();
+    ASSERT_EQ(fonts.size(), 3u);
+    EXPECT_TRUE(fonts[0].start == 0 && fonts[0].length == 5 && fonts[0].bold && !fonts[0].italic);
+    EXPECT_TRUE(fonts[1].start == 5 && fonts[1].length == 4 && !fonts[1].bold && fonts[1].italic);
+    EXPECT_TRUE(fonts[2].start == 9 && fonts[2].length == 1 && fonts[2].bold);
+
+    control.model().insert(9, u"x");   // the word is another one now: the lexer's look is back
+    EXPECT_EQ(control.tokenStyleAt(5, TextControl::kParserTokens), "");
+    EXPECT_EQ(control.tokenStyleAt(5), "word");
+    EXPECT_EQ(control.tokenStyleAt(11, TextControl::kParserTokens), "plain");
+    control.clearTokens(TextControl::kParserTokens);
+    EXPECT_EQ(colorAt(12), Color(1.0f, 0.0f, 0.0f, 1.0f));
+}
+
 TEST(TokenRuns, ALongTokenIsKeptWhole) {
     text::TokenRuns runs;
     runs.append({ 5, 200000, 1 });

@@ -313,6 +313,10 @@ namespace newui {
             return hoveredSubView_;
         }
 
+        // Shows the cursor of the view under the mouse now, for one that changed its cursor() without the mouse
+        // moving (a modifier key pressed over it). Nothing while the mouse is over no view of this window.
+        void refreshCursor();
+
         // Which SubView is currently receiving mouse input regardless of
         // where the cursor actually is - set by mouseDown()/
         // mouseDblClick(), cleared by mouseUp(). Standard mouse-capture

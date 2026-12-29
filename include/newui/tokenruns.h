@@ -63,18 +63,32 @@ namespace newui::text {
         }
 
     public:
-        // Moves each through an edit, as EditedRuns::edit() does.
-        void edit(const TextEdit& edit) {
+        // Moves each through an edit, as EditedRuns::edit() does; with `dropTouched`, one it changes or ends at goes
+        // instead: for what is known of a whole word, which another letter makes another word.
+        void edit(const TextEdit& edit, bool dropTouched = false) {
             if (blocks_.empty()) {
                 return;
             }
             // The blocks with a token that starts before the edit's end and one that ends after its start, or the next.
-            const std::size_t first = blockOf(edit.start);
+            std::size_t first = blockOf(edit.start);
+            if (dropTouched && first > 0 && blocks_[first].start >= edit.start) {
+                --first;   // its last one may end there
+            }
             std::size_t last = first;
-            while (last + 1 < blocks_.size() && blocks_[last + 1].start < edit.start + edit.removed) {
+            while (last + 1 < blocks_.size() && (blocks_[last + 1].start < edit.start + edit.removed ||
+                   (dropTouched && blocks_[last + 1].start == edit.start + edit.removed))) {
                 ++last;
             }
             std::vector<TextToken> touched = tokensOf(first, last + 1);
+            if (dropTouched) {
+                std::size_t kept = 0;
+                for (const TextToken& token : touched) {
+                    if (token.start + token.length < edit.start || token.start > edit.start + edit.removed) {
+                        touched[kept++] = token;
+                    }
+                }
+                touched.resize(kept);
+            }
             adjustForEdit(touched, edit);
             for (std::size_t i = last + 1; i < blocks_.size(); ++i) {
                 blocks_[i].start = edit.moved(blocks_[i].start);
