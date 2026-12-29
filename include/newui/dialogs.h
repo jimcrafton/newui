@@ -79,6 +79,7 @@ namespace newui {
         std::string initialDirectory;  // absolute filesystem path, optional
         std::vector<FileDialogFilter> filters;  // empty = no filtering (all files) -
                                                  // ignored entirely by ShowBrowseForFolder
+        std::size_t filter = 0;  // the one of `filters` chosen when a save dialog opens (Windows)
     };
 
     // ------------------------------------------------------------------
@@ -169,7 +170,8 @@ namespace newui {
 
         static bool showOpenFile(NativeWindowHandle owner, const FileDialogOptions& options, std::string& outPath);
         static bool showOpenFileMulti(NativeWindowHandle owner, const FileDialogOptions& options, std::vector<std::string>& outPaths);
-        static bool showSaveFile(NativeWindowHandle owner, const FileDialogOptions& options, std::string& outPath);
+        // outFilter, when given, is set to which of options.filters the user chose. Only Windows' dialog has such a choice: elsewhere it is options.filter.
+        static bool showSaveFile(NativeWindowHandle owner, const FileDialogOptions& options, std::string& outPath, std::size_t* outFilter = nullptr);
 
         // FOS_PICKFOLDERS on an IFileOpenDialog - the modern Common Item
         // Dialog replacement for the old SHBrowseForFolder.

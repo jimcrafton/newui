@@ -402,7 +402,7 @@ namespace newui {
         }
     }
 
-    bool Dialog::showSaveFile(NativeWindowHandle owner, const FileDialogOptions& options, std::string& outPath) {
+    bool Dialog::showSaveFile(NativeWindowHandle owner, const FileDialogOptions& options, std::string& outPath, std::size_t* outFilter) {
         if (NSApp == nil) {
             return false;
         }
@@ -411,6 +411,9 @@ namespace newui {
             detail::configureSavePanel(panel, options);
             if (!runPanel(panel, owner) || panel.URL == nil) {
                 return false;
+            }
+            if (outFilter != nullptr) {
+                *outFilter = options.filter;
             }
             outPath = pathOf(panel.URL);
             return true;

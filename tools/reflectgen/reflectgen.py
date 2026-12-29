@@ -577,7 +577,13 @@ def main():
     # argparse.REMAINDER interacts badly with a preceding nargs="+"
     # positional (it can swallow -o/--output too), so this is more
     # reliable than declaring clang_args as a REMAINDER argument.
-    argv = sys.argv[1:]
+    argv = []
+    for arg in sys.argv[1:]:
+        if arg.startswith("@"):  # a response file, one argument per line
+            with open(arg[1:], "r", encoding="utf-8") as f:
+                argv += f.read().splitlines()
+        else:
+            argv.append(arg)
     if "--" in argv:
         split = argv.index("--")
         argv, clang_args = argv[:split], argv[split + 1:]

@@ -402,7 +402,8 @@ Any input that's a directory is scanned recursively for `.h` files (pass
 `--ext .hpp` etc. - repeatable - to scan other extensions instead of/in
 addition to `.h`; pass `--no-recursive` to only scan that directory's top
 level). Every class/enum found across every input, file or directory,
-still lands in the single `-o` output:
+still lands in the single `-o` output. The CMake build passes the list in a response file (`@<output>.args.txt`, one argument
+per line), because a long one does not fit on a Windows command line:
 
 ```powershell
 .venv\Scripts\python reflectgen.py ..\..\include\newui -o all.gen.cpp `

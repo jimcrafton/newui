@@ -11,6 +11,7 @@ if(NOT WIN32)
         test_namemanager.cpp
         test_command.cpp
         test_undostack.cpp
+        test_imagedecode.cpp
         test_piecetree.cpp
         test_enumserialization.cpp
         test_delegateserialization.cpp
@@ -168,6 +169,7 @@ add_executable(newui_tests
     test_clipboard.cpp
     test_dragndrop.cpp
     test_undostack.cpp
+    test_imagedecode.cpp
     test_viewbuilder.cpp
     test_rootviewproxy.cpp
     test_frameproxy.cpp
