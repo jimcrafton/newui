@@ -119,6 +119,7 @@ namespace newui {
 
         // AppKit keeps the size a zoomed window goes back to for itself.
         bool nativeRestoredRect(NativeWindowHandle, Rect&) { return false; }
+        void setNativeDarkFrame(NativeWindowHandle, bool) {}
 
     }
 

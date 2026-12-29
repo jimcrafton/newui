@@ -13,6 +13,9 @@ namespace newui {
         // Sets the title bar text of the top-level window.
         void setNativeTitle(NativeWindowHandle window, const std::string& title);
 
+        // Whether the title bar and border are the system's dark ones. Does nothing where they follow the system by themselves.
+        void setNativeDarkFrame(NativeWindowHandle window, bool dark);
+
         // The size of window's client area, in the Frame's own units. False if there is no live window to ask.
         bool nativeClientSize(NativeWindowHandle window, Size& out);
 

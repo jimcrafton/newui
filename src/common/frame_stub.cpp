@@ -15,6 +15,7 @@ namespace newui {
         void maximizeNative(NativeWindowHandle) {}
         std::string nativeScreenName(NativeWindowHandle) { return std::string(); }
         bool nativeRestoredRect(NativeWindowHandle, Rect&) { return false; }
+        void setNativeDarkFrame(NativeWindowHandle, bool) {}
 
         // dialogs_platform.h: for every kind of frame, not only dialogs.
         void destroyNativeWindow(NativeWindowHandle) {}

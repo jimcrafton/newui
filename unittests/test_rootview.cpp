@@ -2345,6 +2345,62 @@ TEST(RootViewStandaloneConstruction, InitializeSucceedsAgainstAnExternalParentHw
     ::DestroyWindow(externalParent);
 }
 
+namespace {
+
+    // The pointer, where a test says it is.
+    class FixedPointer : public newui::PointerDevice {
+    public:
+        newui::Point at;
+        newui::Point position() const override { return at; }
+        bool setPosition(const newui::Point& screen) override { at = screen; return true; }
+        void setVisible(bool) override {}
+    };
+
+}
+
+// Windows sends WM_MOUSELEAVE once per asking: the move after a leave has to ask again, or the view the pointer leaves the
+// window from stays highlighted.
+TEST(RootViewHover, IsClearedEveryTimeThePointerLeavesTheWindow) {
+    HINSTANCE moduleHandle = ::GetModuleHandleA(nullptr);
+    HWND parent = ::CreateWindowExA(0, "STATIC", "", WS_POPUP, 0, 0, 0, 0, nullptr, nullptr, moduleHandle, nullptr);
+    ASSERT_NE(parent, nullptr);
+    TestOwner owner;
+    auto& root = *owner.make<newui::RootView>(parent, moduleHandle, newui::Rect(0, 0, 100, 100), "hoverRoot");
+    ASSERT_TRUE(root.initialize());
+    auto* item = new newui::SubView();
+    item->setBounds(newui::Rect(0, 0, 50, 50));
+    item->setVisible(true);
+    root.addChild(item);
+    int asked = 0;   // mouseEntered() comes with each asking
+    root.onMouseEntered.add([&asked](newui::View&, const newui::Point&, std::uint32_t, std::uint32_t) {
+        ++asked;
+        return newui::SyncReturn::Handled;
+    });
+    HWND window = newui::win32::toHWND(root.windowHandle());
+    for (int time = 1; time <= 3; ++time) {
+        ::SendMessageW(window, WM_MOUSEMOVE, 0, MAKELPARAM(10, 10));
+        EXPECT_EQ(root.hoveredSubView(), item);
+        EXPECT_TRUE(item->isHighlighted());
+        EXPECT_EQ(asked, time);
+        ::SendMessageW(window, WM_MOUSELEAVE, 0, 0);
+        EXPECT_EQ(root.hoveredSubView(), nullptr);
+        EXPECT_FALSE(item->isHighlighted());
+    }
+
+    // A menu's own loop kept the moves to itself: what is under the pointer is asked for.
+    FixedPointer pointer;
+    newui::UIInputManager::instance().setPointerDevice(&pointer);
+    pointer.at = root.localToScreen(newui::Point(20.0f, 20.0f));
+    root.refreshHover();
+    EXPECT_EQ(root.hoveredSubView(), item);
+    pointer.at = root.localToScreen(newui::Point(20.0f, 500.0f));
+    root.refreshHover();
+    EXPECT_EQ(root.hoveredSubView(), nullptr);
+    newui::UIInputManager::instance().setPointerDevice(nullptr);
+    root.free();
+    ::DestroyWindow(parent);
+}
+
 TEST(KeyEventInfo, AKeyIsLookedUpOnlyWhileAltIsUp) {
     BYTE saved[256] = {};
     ASSERT_TRUE(::GetKeyboardState(saved));

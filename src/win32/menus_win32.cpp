@@ -180,6 +180,7 @@ bool ContextMenu::show(NativeWindowHandle ownerNative, MenuItem& parentItem, int
     // the user's very next click into owner.
     ::PostMessageW(owner, WM_NULL, 0, 0);
 
+    onClosed(*this);
     bool clicked = (id != 0) && dispatchCommand(id);
 
     ::DestroyMenu(win32::toHMENU(hmenu_));

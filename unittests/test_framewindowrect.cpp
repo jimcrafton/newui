@@ -1,9 +1,11 @@
 #include "newui/application.h"
 #include "newui/frame.h"
 #include "newui/toolframe.h"
+#include "newui/uicolormanager.h"
 #include "newui/win32/nativehandles.h"
 #include "newui/win32/geometryconv.h"
 
+#include <dwmapi.h>
 #include <gtest/gtest.h>
 
 
@@ -94,4 +96,28 @@ TEST(FrameWindowRect, IsEmptyOnceTheWindowIsGone) {
     EXPECT_FALSE(frame.windowRect().empty());
     ::DestroyWindow(newui::win32::toHWND(frame.frameHandle()));
     EXPECT_TRUE(frame.windowRect().empty());
+}
+
+// The title bar and border follow the mode: at creation and on a switch.
+TEST(FrameDarkTitleBar, FollowsTheMode) {
+    const auto isDark = [](newui::Frame& frame) {
+        BOOL dark = FALSE;
+        EXPECT_TRUE(SUCCEEDED(::DwmGetWindowAttribute(newui::win32::toHWND(frame.frameHandle()), DWMWA_USE_IMMERSIVE_DARK_MODE, &dark, sizeof(dark))));
+        return dark != FALSE;
+    };
+    newui::UIColorManager::setDarkModeOverride(true);
+    auto* frame = newui::Application::instance().createFrame<newui::Frame>();
+    ASSERT_TRUE(frame->initialize());
+    ::ShowWindow(newui::win32::toHWND(frame->frameHandle()), SW_HIDE);
+    EXPECT_TRUE(isDark(*frame));
+    newui::UIColorManager::setDarkModeOverride(false);
+    newui::UIColorManager::instance().notifyThemeChanged();
+    EXPECT_FALSE(isDark(*frame));
+    newui::UIColorManager::setDarkModeOverride(true);
+    newui::UIColorManager::instance().notifyThemeChanged();
+    EXPECT_TRUE(isDark(*frame));
+    newui::UIColorManager::setDarkModeOverride(std::nullopt);
+    newui::UIColorManager::instance().notifyThemeChanged();
+    frame->free();
+    pumpMessages();
 }

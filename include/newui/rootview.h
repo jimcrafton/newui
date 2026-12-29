@@ -313,6 +313,10 @@ namespace newui {
             return hoveredSubView_;
         }
 
+        // Makes hoveredSubView() the view under the pointer now: after something with a message loop of its own (a native
+        // menu), whose mouse moves never came here.
+        void refreshHover();
+
         // Shows the cursor of the view under the mouse now, for one that changed its cursor() without the mouse
         // moving (a modifier key pressed over it). Nothing while the mouse is over no view of this window.
         void refreshCursor();

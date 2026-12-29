@@ -10,6 +10,7 @@
 #include "newui/uicolormanager.h"
 #include "newui/uiinputmanager.h"
 #include "newui/graphics.h"
+#include "newui/themedstyles.h"
 #include "menus_platform.h"
 
 #include <algorithm>
@@ -75,6 +76,14 @@ public:
         return false;
     }
 
+    // Drawn pressed while its menu is open, as a system menu bar does.
+    void setOpen(bool open) {
+        if (auto* themed = dynamic_cast<newui::ThemedMenuBarItemStyle*>(&style())) {
+            themed->pressed = open;
+            themed->markDirty();
+        }
+    }
+
     void paint(BLContext& ctx) override {
         if (menuItem == nullptr) {
             return;
@@ -134,7 +143,15 @@ newui::SyncReturn MenuBarButtonClicked(newui::View& sender, const newui::Point&,
     newui::Point screenPt = root->localToScreen(
         root->accumulatedOffset(&button) + newui::Point(0.0f, button.bounds().size().height));
 
+    button.setOpen(true);
+    root->paintNow();   // the menu's own loop keeps the run loop waiting
     newui::ContextMenu popup;
+    popup.onClosed.add([&button, root](newui::ContextMenu&) {
+        button.setOpen(false);
+        root->refreshHover();
+        root->repaintNow();   // the chosen command may keep the run loop waiting too
+        return newui::SyncReturn::Handled;
+    });
     popup.show(frame->frameHandle(), *button.menuItem, int(screenPt.x), int(screenPt.y));
     return newui::SyncReturn::Handled;
 }

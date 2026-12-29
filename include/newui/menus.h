@@ -343,6 +343,9 @@ namespace newui {
         // one).
         void setFirstHighlighted(bool on) { firstHighlighted_ = on; }
 
+        // Fired by show() once the popup is gone and before the chosen item's onClick, which may free anything (Windows only).
+        Delegate<ContextMenu> onClosed;
+
         // Looks up the leaf MenuItem registered for id (assigned during
         // the show() currently on the stack) and fires its onClick. If
         // item->radioGroup >= 0, first unchecks every sibling sharing the

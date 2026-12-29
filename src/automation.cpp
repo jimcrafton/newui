@@ -1,3 +1,5 @@
+#include "newui/themedata.h"
+#include "newui/uicolormanager.h"
 #include "newui/automation.h"
 #include "newui/controls.h"
 #include "automation_platform.h"
@@ -50,7 +52,8 @@
 //   {"cmd":"tree","name":"tree","limit":50}      -> count (visible rows), rows:[{depth,text,expanded,hasChildren,selected,x,y,w,h}] (a TreeView)
 //   {"cmd":"table","name":"problems","limit":50}  -> rowCount, columnCount, activeRow (-1: none), rows:[{text,cells,x,y,w,h}] (a TableView)
 //   {"cmd":"segment","name":"modes","index":1}   -> count, selected, label, x/y/w/h of that segment (a SegmentedControl)
-//   {"cmd":"screenshot","name":"root","path":"C:\\x.bmp"}  -> {"ok":true,"path":".."}  (name = a RootView)
+//   {"cmd":"screenshot","name":"root","path":"C:\\x.bmp"}  -> {"ok":true,"path":".."}  (name = a RootView, or a view for the whole window it is in)
+//   {"cmd":"darkMode","mode":"dark"}              -> the app looks as if the system had switched ("light"; "system" goes back)
 //   {"cmd":"idle"}                                -> replies once the loop has nothing pending
 //   {"cmd":"pointer"}                             -> hidden (UIInputManager::hidePointer is in force), x, y (screen pixels)
 //   {"cmd":"input","events":[...]}               -> the app delivers the events to itself, in order (Linux/Wayland, where
@@ -619,8 +622,11 @@ std::string segmentReply(const Request& request) {
 std::string screenshotReply(const Request& request) {
     View* view = findNamed(request.text("name"));
     auto* root = dynamic_cast<RootView*>(view);
+    if (auto* inside = dynamic_cast<SubView*>(view)) {
+        root = inside->rootView();
+    }
     if (root == nullptr) {
-        return failure(request, "'" + request.text("name") + "' is not a RootView");
+        return failure(request, "'" + request.text("name") + "' is not in a window");
     }
     std::string path = request.text("path");
     if (path.empty()) {
@@ -803,6 +809,16 @@ std::string Automation::handle(const std::string& requestJson) {
     }
     if (cmd == "segment") {
         return segmentReply(request);
+    }
+    if (cmd == "darkMode") {
+        const std::string mode = request.text("mode");
+        if (mode != "dark" && mode != "light" && mode != "system") {
+            return failure(request, "darkMode takes dark, light or system");
+        }
+        UIColorManager::setDarkModeOverride(mode == "system" ? std::nullopt : std::optional<bool>(mode == "dark"));
+        ThemeData::instance().reloadForCurrentMode();
+        UIColorManager::instance().notifyThemeChanged();
+        return reply(request, true, "");
     }
     if (cmd == "screenshot") {
         return screenshotReply(request);

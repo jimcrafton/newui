@@ -50,6 +50,12 @@ namespace newui {
 	Frame::Frame()
 	{
 		rootView_ = createOwned<RootView>(this, bounds_, "rootview");
+		connect(UIColorManager::instance().onThemeChanged, [this](UIColorManager&) {
+			if (frameHandle_ != nullptr) {
+				detail::setNativeDarkFrame(frameHandle_, UIColorManager::isDarkMode());
+			}
+			return SyncReturn::Ignored;
+		});
 	}
 
 	bool Frame::renderAllViewsToFile(const std::string& path) {
