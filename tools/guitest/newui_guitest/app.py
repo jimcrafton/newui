@@ -32,6 +32,7 @@ if sys.platform == "win32":
 # The events the input methods are written in (these are SendInput's own values; the macOS backend translates them).
 LEFT_DOWN, LEFT_UP, RIGHT_DOWN, RIGHT_UP = 0x0002, 0x0004, 0x0008, 0x0010
 WHEEL, WHEEL_DELTA = 0x0800, 120
+PRESSES = LEFT_DOWN | RIGHT_DOWN | 0x0020 | WHEEL      # what a window gets because the pointer is over it (0x0020: middle button)
 
 Point = Tuple[int, int]
 
@@ -90,7 +91,7 @@ class App:
     REPLY_TIMEOUT = 30.0       # seconds one request may go unanswered (a modal loop, or a hang)
     QUIET_PERIOD = 1.5         # the person must have left the mouse and keyboard alone this long before input is injected
     QUIET_TIMEOUT = 30.0       # ... and the driver waits this long for that before giving up
-    FOREGROUND_TIMEOUT = 3.0   # key_raw / type_raw wait this long for one of the app's windows to be in front
+    FOREGROUND_TIMEOUT = 3.0   # input waits this long for the app's window to be in front (or uncovered) before it is refused
     # Turn the guard off only for an unattended session (a VM or a build machine): the runner's --no-guard does it.
     user_input_guard = True
 
@@ -106,6 +107,7 @@ class App:
         self.pid = 0
         self._own_input = 0            # GetLastInputInfo tick right after our last injection (or the baseline)
         self._have_own_input = False
+        self._pointer = None           # where _move_to put the pointer
         self._buffer = b""
 
         command = subprocess.list2cmdline([exe] + [str(a) for a in args] + ["--automation", self.pipe_name])
@@ -392,15 +394,54 @@ class App:
                 w.ShowWindow(window, w.SW_RESTORE)
                 w.SetForegroundWindow(window)
         if not in_front():
-            raise GuiTestError("could not bring the app to the foreground")
+            raise GuiTestError("window not in front: Windows keeps %s in the foreground" % self._window_name(w.GetForegroundWindow()))
 
-    def _require_ours_at(self, point: Point):
-        hit = w.WindowFromPoint(wintypes.POINT(int(point[0]), int(point[1])))
+    @staticmethod
+    def _window_name(window) -> str:
+        if not window:
+            return "no window"
+        name, title = ctypes.create_unicode_buffer(128), ctypes.create_unicode_buffer(128)
+        w.GetClassNameW(window, name, 128)
+        w.GetWindowTextW(window, title, 128)
+        return "%r (%s)" % (title.value, name.value)
+
+    def _is_ours(self, window) -> bool:
         pid = wintypes.DWORD(0)
-        if hit:
-            w.GetWindowThreadProcessId(hit, ctypes.byref(pid))
-        if pid.value != self.pid:
-            raise GuiTestError("another window covers (%d,%d)" % (point[0], point[1]))
+        if window:
+            w.GetWindowThreadProcessId(window, ctypes.byref(pid))
+        return pid.value == self.pid
+
+    @staticmethod
+    def _window_at(point: Point):
+        return w.WindowFromPoint(wintypes.POINT(int(point[0]), int(point[1])))
+
+    def _require_ours_at(self, point: Point, raise_window: bool = False):
+        """Refuses input at a point another program's window covers, after giving that window time to go. raise_window: also lifts the
+        app's main window over windows that stay on top (not while a menu or dialog of the app is up: it would cover that)."""
+        deadline = time.monotonic() + self.FOREGROUND_TIMEOUT
+        while not self._is_ours(self._window_at(point)):
+            if raise_window:
+                raise_window = False
+                w.SetWindowPos(self._main_window(), w.HWND_TOPMOST, 0, 0, 0, 0, w.SWP_NOSIZE | w.SWP_NOMOVE | w.SWP_NOACTIVATE)
+                continue
+            if time.monotonic() >= deadline:
+                raise GuiTestError("window not in front: %s covers (%d,%d)" %
+                                   (self._window_name(w.GetAncestor(self._window_at(point), w.GA_ROOT)), point[0], point[1]))
+            time.sleep(0.05)
+
+    def _require_front_for(self, inputs):
+        """Keys go to the window in front and presses to the one under the pointer: both have to be the app's."""
+        moved = False
+        for i in inputs:
+            if i.type == w.INPUT_KEYBOARD:
+                if not i.ki.dwFlags & w.KEYEVENTF_KEYUP:
+                    self._require_ours_in_front(self.FOREGROUND_TIMEOUT)
+                    return
+            elif i.mi.dwFlags & w.MOUSEEVENTF_MOVE:
+                moved = True                                    # the batch moves the pointer itself
+            elif i.mi.dwFlags & PRESSES and not moved and self._pointer is not None:
+                self._require_ours_at(self._pointer)
+                return
 
     def foreground_class(self) -> Tuple[str, bool]:
         """(window class of the foreground window, whether it belongs to the app). A native file dialog is "#32770"."""
@@ -409,14 +450,13 @@ class App:
             return "", False
         name = ctypes.create_unicode_buffer(128)
         w.GetClassNameW(window, name, 128)
-        pid = wintypes.DWORD(0)
-        w.GetWindowThreadProcessId(window, ctypes.byref(pid))
-        return name.value, pid.value == self.pid
+        return name.value, self._is_ours(window)
 
     # ---- raw input ---------------------------------------------------------------------------------------------
 
     def _send(self, inputs):
         self._require_no_interruption()
+        self._require_front_for(inputs)
         array = (w.INPUT * len(inputs))(*inputs)
         if w.SendInput(len(inputs), array, ctypes.sizeof(w.INPUT)) != len(inputs):
             raise GuiTestError("SendInput was blocked (error %d)" % ctypes.get_last_error())
@@ -456,6 +496,7 @@ class App:
         dx = int((point[0] - left) * 65535.0 / (width - 1) + 0.5)
         dy = int((point[1] - top) * 65535.0 / (height - 1) + 0.5)
         self._send([self._mouse(w.MOUSEEVENTF_MOVE | w.MOUSEEVENTF_ABSOLUTE | w.MOUSEEVENTF_VIRTUALDESK, 0, dx, dy)])
+        self._pointer = (int(point[0]), int(point[1]))
 
     def _point(self, target) -> Point:
         return target if isinstance(target, tuple) else self.find(target).center
@@ -469,7 +510,7 @@ class App:
             self.bring_to_front()
         else:
             self._wait_quiet()
-        self._require_ours_at(point)
+        self._require_ours_at(point, raise_window=to_front)
         self._move_to(point)
         down, up = (RIGHT_DOWN, RIGHT_UP) if button == "right" else (LEFT_DOWN, LEFT_UP)
         self._send([self._mouse(down), self._mouse(up)])
@@ -484,7 +525,7 @@ class App:
         """Both clicks in one batch, so they are a real double click."""
         point = self._point(target)
         self.bring_to_front()
-        self._require_ours_at(point)
+        self._require_ours_at(point, raise_window=True)
         self._move_to(point)
         self._send([self._mouse(LEFT_DOWN), self._mouse(LEFT_UP), self._mouse(LEFT_DOWN), self._mouse(LEFT_UP)])
         self.wait_idle()
@@ -515,7 +556,7 @@ class App:
         """Positive = up (away from the user)."""
         point = self._point(target)
         self.bring_to_front()
-        self._require_ours_at(point)
+        self._require_ours_at(point, raise_window=True)
         self._move_to(point)
         self._send([self._mouse(WHEEL, notches * WHEEL_DELTA)])
         self.wait_idle()
@@ -525,7 +566,7 @@ class App:
         a = self._point(start)
         b = end if isinstance(end, tuple) else self.find(end).center
         self.bring_to_front()
-        self._require_ours_at(a)
+        self._require_ours_at(a, raise_window=True)
         self._move_to(a)
         self._send([self._mouse(LEFT_DOWN)])
         try:
@@ -650,7 +691,7 @@ class App:
         deadline = time.monotonic() + timeout
         while not self.foreground_class()[1]:
             if time.monotonic() >= deadline:
-                raise GuiTestError("the foreground window is not the app's: raw keys not sent")
+                raise GuiTestError("window not in front: %s is, so no keys were sent" % self._window_name(w.GetForegroundWindow()))
             time.sleep(0.05)
 
     def type_raw(self, text: str):

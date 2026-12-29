@@ -213,7 +213,7 @@ class MacApp(App):
             if m.is_frontmost(self.pid):
                 return
             time.sleep(0.025)
-        raise GuiTestError("could not bring the app to the foreground")
+        raise GuiTestError("window not in front: could not bring the app to the foreground")
 
     def _to_points(self, point):
         return (point[0] / self.scale, point[1] / self.scale)

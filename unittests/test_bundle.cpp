@@ -37,7 +37,7 @@ TEST(Bundle, ExecutableDirAndResourcesDirAreSane) {
 }
 
 // Bundle is a shared singleton - every test here that calls
-// setExecutableDirOverride() must restore the real value ("") before
+// setExecutableDirOverride() must restore the value it had before
 // returning, or every later test in this binary (most of which rely on
 // resourcesDir() pointing at the real build output) breaks.
 TEST(Bundle, ExecutableDirOverrideChangesResourcesDirToo) {
@@ -48,7 +48,7 @@ TEST(Bundle, ExecutableDirOverrideChangesResourcesDirToo) {
     EXPECT_EQ(bundle.executableDir(), "C:\\SomeOverriddenRoot");
     EXPECT_EQ(bundle.resourcesDir(), "C:\\SomeOverriddenRoot/Resources");
 
-    bundle.setExecutableDirOverride("");
+    bundle.setExecutableDirOverride(realExecutableDir);
     EXPECT_EQ(bundle.executableDir(), realExecutableDir);
 }
 
@@ -72,7 +72,7 @@ TEST(Bundle, ExecutableDirOverrideAffectsResourcePathResolution) {
     bundle.setExecutableDirOverride(overrideRoot);
     EXPECT_EQ(bundle.loadTextFile("overrideProbe.txt"), "hello from override root");
 
-    bundle.setExecutableDirOverride("");
+    bundle.setExecutableDirOverride(realExecutableDir);
     EXPECT_EQ(bundle.executableDir(), realExecutableDir);
     EXPECT_TRUE(bundle.loadTextFile("overrideProbe.txt").empty());  // no longer resolves once restored
 

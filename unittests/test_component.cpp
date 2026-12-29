@@ -486,14 +486,19 @@ TEST_F(ComponentQueuedWork, AnIdleTaskWhoseOwnerIsCancelledFromInsideItIsNotRunA
             return false;
         });
     });
-    // An idle task runs only when the loop has nothing else to do: wait for the first run, then give it a few more turns.
-    int ran = 0;
-    for (int turn = 0; turn < 50 && ran == 0; ++turn) {
-        onLoop([&]() { ran = runs; });
-    }
-    for (int turn = 0; turn < 5; ++turn) {
-        onLoop([&]() {});
-    }
+    // Idle tasks take turns, so when a later one has run twice the first would have run a second time too.
+    std::promise<void> later;
+    int laterRuns = 0;
+    onLoop([&]() {
+        thread_.loop->postIdle([&]() {
+            if (++laterRuns < 2) {
+                return false;
+            }
+            later.set_value();
+            return true;
+        });
+    });
+    ASSERT_EQ(later.get_future().wait_for(std::chrono::seconds(30)), std::future_status::ready);
     onLoop([&]() { EXPECT_EQ(runs, 1); });
 }
 

@@ -94,6 +94,7 @@ namespace detail {
     // immediately. Unlike the two wrappers above, there's no pointer-shaped
     // resource here to hand off to std::unique_ptr - just a scope to
     // close on exit - so this stays a plain RAII class.
+    // @reflect ignore=true
     class ClipboardScope {
     public:
         // Tries OpenClipboard(owner) up to maxAttempts times, waiting

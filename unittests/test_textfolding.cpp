@@ -1,4 +1,5 @@
 #include "newui/textfolding.h"
+#include "clipboardturn.h"
 #include "newui/clipboardmgr.h"
 #include "newui/win32/winheaders.h"
 #include "newui/utils.h"
@@ -1041,19 +1042,21 @@ TEST(TextControllerCursors, ToggleCursorAtAddsAPrimaryCursorAndTakesAnExtraOneAw
 }
 
 TEST(TextControllerCursors, APasteWithOneLinePerCursorGivesEachCursorItsLine) {
+    ClipboardTurn turn;
+    ASSERT_EQ(turn.problem(), "");
     TextFoldingControl control;
     control.setBounds(Rect(0, 0, 300, 200));
     control.setText(u"a = _;\nb = _;\nc = _;");
     TextController& c = control.controller();
     c.setCursors({ { 4, 5 }, { 11, 12 }, { 18, 19 } });
-    ASSERT_TRUE(newui::ClipboardManager::setText(u"1\r\n2\r\n3\r\n"));
-    ASSERT_TRUE(c.paste());
+    ASSERT_TRUE(ClipboardTurn::whenFree([&] { return newui::ClipboardManager::setText(u"1\r\n2\r\n3\r\n"); }));
+    ASSERT_TRUE(ClipboardTurn::whenFree([&] { return c.paste(); }));
     EXPECT_EQ(control.text(), u"a = 1;\nb = 2;\nc = 3;");
 
     control.setText(u"x x");
     c.setCursors({ { 0, 1 }, { 2, 3 } });
-    ASSERT_TRUE(newui::ClipboardManager::setText(u"p\nq\nr"));   // three lines, two cursors
-    ASSERT_TRUE(c.paste());
+    ASSERT_TRUE(ClipboardTurn::whenFree([&] { return newui::ClipboardManager::setText(u"p\nq\nr"); }));   // three lines, two cursors
+    ASSERT_TRUE(ClipboardTurn::whenFree([&] { return c.paste(); }));
     EXPECT_EQ(control.text(), u"p\nq\nr p\nq\nr") << "the whole text at each";
 }
 
