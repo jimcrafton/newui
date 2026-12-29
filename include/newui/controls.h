@@ -2319,19 +2319,24 @@ namespace newui {
         // The looks of a large text's words (a lexer's millions of tokens), drawn under the style layers: a token's kind is
         // an index into `names`, styles in the sheet ("" or one it does not have: none). Only a style's color and its font
         // (bold, italic, ...) count. Kept small, and not part of styledRanges(); edits move them along with the text.
+        // There are two sets, each with its own names. The second is for what a parse knows of the words: its looks take the
+        // place of the first's, a token whose kind has none leaves the first's as it is, and an edit drops a token it touches.
+        static constexpr std::size_t kLexerTokens = 0;
+        static constexpr std::size_t kParserTokens = 1;
+        static constexpr std::size_t kTokenSets = 2;
         //@reflect ignore=true
-        void setTokenStyles(std::vector<std::string> names);
+        void setTokenStyles(std::vector<std::string> names, std::size_t set = kLexerTokens);
         // Replaces the tokens in [from, to), offsets in the text as it is now; tokens' own are in there too. The rest stay as
         // they are, so what an edit did not change costs nothing.
         //@reflect ignore=true
-        void setTokens(std::size_t from, std::size_t to, text::TokenRuns tokens);
+        void setTokens(std::size_t from, std::size_t to, text::TokenRuns tokens, std::size_t set = kLexerTokens);
         //@reflect ignore=true
-        void clearTokens();
+        void clearTokens(std::size_t set = kLexerTokens);
         //@reflect ignore=true
-        const text::TokenRuns& tokens() const { return tokens_; }
-        // The style of the token that covers offset; "" when none does.
+        const text::TokenRuns& tokens(std::size_t set = kLexerTokens) const { return tokens_[set].runs; }
+        // The style of the set's token that covers offset; "" when none does.
         //@reflect ignore=true
-        std::string tokenStyleAt(std::size_t offset) const;
+        std::string tokenStyleAt(std::size_t offset, std::size_t set = kLexerTokens) const;
 
         // See TextController::setDecorations().
         //@reflect ignore=true
@@ -2489,7 +2494,7 @@ namespace newui {
         // Rebuilds the controller's run lists named by `kinds` from every layer.
         void rebuildStyles(unsigned kinds);
         // The token kinds' styles in the sheet; null for one it does not have.
-        std::vector<const TextStyle*> tokenLooks() const;
+        std::vector<const TextStyle*> tokenLooks(std::size_t set) const;
         void appendTokenColors(std::size_t from, std::size_t to, std::vector<text::TextColorRun>& runs) const;
         std::vector<text::TextFontRun> tokenFontRuns(std::size_t from, std::size_t to) const;
         void colorFromLayers();
@@ -2500,8 +2505,11 @@ namespace newui {
         mutable std::size_t styleEditsBase_ = 0;
         bool colorsFromLayers_ = false;   // else from setColorRuns()
         mutable std::optional<std::vector<text::TextColorRun>> layerColors_;   // colorRuns(), once asked for
-        text::TokenRuns tokens_;
-        std::vector<std::string> tokenStyles_;
+        struct TokenSet {
+            text::TokenRuns runs;
+            std::vector<std::string> styles;
+        };
+        TokenSet tokens_[kTokenSets];
         text::TextRenderer renderer_;
         ThemedEditStyle* editStyle_ = nullptr;
 

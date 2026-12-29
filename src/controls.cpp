@@ -16,6 +16,8 @@
 #include "newui/uicolormanager.h"
 #include "newui/utils.h"
 
+#include <unordered_map>
+#include <string_view>
 #include <algorithm>
 #include <any>
 #include <cmath>
@@ -4769,7 +4771,8 @@ namespace newui {
 
     SyncReturn TextControl::handleRunsAdjusted(TextController& /*sender*/, std::size_t start, std::size_t removed, std::size_t inserted) {
         layerColors_.reset();
-        tokens_.edit({ start, removed, inserted });
+        tokens_[kLexerTokens].runs.edit({ start, removed, inserted });
+        tokens_[kParserTokens].runs.edit({ start, removed, inserted }, true);
         if (styleLayers_.empty()) {
             return SyncReturn::Ignored;
         }
@@ -5005,23 +5008,33 @@ namespace newui {
         layerColors_.reset();
     }
 
-    void TextControl::setTokenStyles(std::vector<std::string> names) {
-        if (names != tokenStyles_) {
-            tokenStyles_ = std::move(names);
+    void TextControl::setTokenStyles(std::vector<std::string> names, std::size_t set) {
+        if (names != tokens_[set].styles) {
+            tokens_[set].styles = std::move(names);
             restyle();
         }
     }
 
-    std::vector<const TextStyle*> TextControl::tokenLooks() const {
+    std::vector<const TextStyle*> TextControl::tokenLooks(std::size_t set) const {
         std::vector<const TextStyle*> looks;
-        for (const std::string& name : tokenStyles_) {
-            looks.push_back(styleSheet_ != nullptr && !name.empty() ? styleSheet_->style(name) : nullptr);
+        looks.reserve(tokens_[set].styles.size());
+        std::unordered_map<std::string_view, const TextStyle*> found;   // many kinds may share a style
+        for (const std::string& name : tokens_[set].styles) {
+            if (styleSheet_ == nullptr || name.empty()) {
+                looks.push_back(nullptr);
+                continue;
+            }
+            const auto [at, added] = found.emplace(name, nullptr);
+            if (added) {
+                at->second = styleSheet_->style(name);
+            }
+            looks.push_back(at->second);
         }
         return looks;
     }
 
-    void TextControl::setTokens(std::size_t from, std::size_t to, text::TokenRuns tokens) {
-        tokens_.replace(from, to, std::move(tokens));
+    void TextControl::setTokens(std::size_t from, std::size_t to, text::TokenRuns tokens, std::size_t set) {
+        tokens_[set].runs.replace(from, to, std::move(tokens));
         layerColors_.reset();
         if (!colorsFromLayers_) {
             colorFromLayers();
@@ -5039,48 +5052,96 @@ namespace newui {
         }
     }
 
-    void TextControl::clearTokens() {
-        if (!tokens_.empty()) {
-            tokens_.clear();
+    void TextControl::clearTokens(std::size_t set) {
+        if (!tokens_[set].runs.empty()) {
+            tokens_[set].runs.clear();
             rebuildStyles(kColorKind | kFontKind);
         }
     }
 
-    std::string TextControl::tokenStyleAt(std::size_t offset) const {
+    std::string TextControl::tokenStyleAt(std::size_t offset, std::size_t set) const {
         std::string name;
-        tokens_.visit(offset, offset + 1, [&](const text::TextToken& token) {
-            name = token.kind < tokenStyles_.size() ? tokenStyles_[token.kind] : std::string();
+        tokens_[set].runs.visit(offset, offset + 1, [&](const text::TextToken& token) {
+            name = token.kind < tokens_[set].styles.size() ? tokens_[set].styles[token.kind] : std::string();
         });
         return name;
     }
 
     void TextControl::appendTokenColors(std::size_t from, std::size_t to, std::vector<text::TextColorRun>& runs) const {
-        const std::vector<const TextStyle*> looks = tokenLooks();
-        tokens_.visit(from, to, [&](const text::TextToken& token) {
-            const TextStyle* style = token.kind < looks.size() ? looks[token.kind] : nullptr;
-            if (style != nullptr && !style->color().isNull()) {
-                runs.push_back(text::TextColorRun{ token.start, token.length, style->color() });
+        for (std::size_t set = 0; set < kTokenSets; ++set) {   // a later run draws over an earlier one
+            if (tokens_[set].runs.empty()) {
+                continue;
             }
-        });
+            const std::vector<const TextStyle*> looks = tokenLooks(set);
+            tokens_[set].runs.visit(from, to, [&](const text::TextToken& token) {
+                const TextStyle* style = token.kind < looks.size() ? looks[token.kind] : nullptr;
+                if (style != nullptr && !style->color().isNull()) {
+                    runs.push_back(text::TextColorRun{ token.start, token.length, style->color() });
+                }
+            });
+        }
     }
 
     std::vector<text::TextFontRun> TextControl::tokenFontRuns(std::size_t from, std::size_t to) const {
         std::vector<text::TextFontRun> runs;
-        std::vector<text::TextFontRun> fonts;   // by kind; of no length when it has none
-        bool any = false;
-        for (const TextStyle* style : tokenLooks()) {
-            fonts.emplace_back();
-            any = (style != nullptr && text::fontRunOf(*style, 0, 1, fonts.back())) || any;
-        }
-        if (any) {
-            tokens_.visit(from, to, [&](const text::TextToken& token) {
-                if (token.kind < fonts.size() && fonts[token.kind].length > 0) {
+        for (std::size_t set = 0; set < kTokenSets; ++set) {
+            if (tokens_[set].runs.empty()) {
+                continue;
+            }
+            const std::vector<const TextStyle*> looks = tokenLooks(set);
+            std::vector<text::TextFontRun> fonts;   // by kind; of no length when it has none
+            bool any = false;
+            for (const TextStyle* style : looks) {
+                fonts.emplace_back();
+                any = (style != nullptr && text::fontRunOf(*style, 0, 1, fonts.back())) || any;
+            }
+            if (!any && runs.empty()) {
+                continue;
+            }
+            // In the text's order and apart, as replaceFontRuns() needs them: a look of this set, with a font or without,
+            // cuts the earlier sets' runs where it is.
+            std::vector<text::TextFontRun> under = std::move(runs);
+            runs.clear();
+            std::size_t next = 0;
+            const auto takeUnder = [&](std::size_t until, std::size_t resume) {
+                while (next < under.size() && under[next].start < until) {
+                    text::TextFontRun& run = under[next];
+                    const std::size_t end = run.start + run.length;
+                    if (end <= until) {
+                        runs.push_back(std::move(run));
+                        ++next;
+                        continue;
+                    }
+                    runs.push_back(run);
+                    runs.back().length = until - run.start;
+                    run.start = until;
+                    run.length = end - until;
+                }
+                while (next < under.size() && under[next].start < resume) {
+                    text::TextFontRun& run = under[next];
+                    const std::size_t end = run.start + run.length;
+                    if (end > resume) {
+                        run.start = resume;
+                        run.length = end - resume;
+                        break;
+                    }
+                    ++next;
+                }
+            };
+            tokens_[set].runs.visit(from, to, [&](const text::TextToken& token) {
+                if (token.kind >= looks.size() || looks[token.kind] == nullptr) {
+                    return;
+                }
+                const std::size_t start = token.start > from ? token.start : from;
+                const std::size_t end = token.start + token.length < to ? token.start + token.length : to;
+                takeUnder(start, end);
+                if (fonts[token.kind].length > 0) {
                     runs.push_back(fonts[token.kind]);
-                    const std::size_t end = token.start + token.length < to ? token.start + token.length : to;
-                    runs.back().start = token.start > from ? token.start : from;
-                    runs.back().length = end - runs.back().start;
+                    runs.back().start = start;
+                    runs.back().length = end - start;
                 }
             });
+            takeUnder(to, to);
         }
         return runs;
     }

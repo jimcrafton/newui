@@ -572,8 +572,13 @@ std::string textStylesReply(const Request& request) {
     }
     std::string ranges;
     std::vector<text::TextStyleRange> all;
-    for (const text::TextToken& token : edit->tokens().all()) {   // under the layers
-        all.push_back({ token.start, token.length, edit->tokenStyleAt(token.start) });
+    for (std::size_t set = 0; set < TextControl::kTokenSets; ++set) {   // under the layers
+        for (const text::TextToken& token : edit->tokens(set).all()) {
+            const std::string style = edit->tokenStyleAt(token.start, set);
+            if (set == TextControl::kLexerTokens || !style.empty()) {
+                all.push_back({ token.start, token.length, style });
+            }
+        }
     }
     const std::vector<text::TextStyleRange> layers = edit->styledRanges();
     all.insert(all.end(), layers.begin(), layers.end());

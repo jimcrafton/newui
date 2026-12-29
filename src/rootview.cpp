@@ -975,6 +975,14 @@ namespace newui {
 		}
 	}
 
+	void RootView::refreshCursor()
+	{
+		const SubView* shown = capturedSubView_ != nullptr ? capturedSubView_ : hoveredSubView_;
+		if (shown != nullptr) {
+			detail::applyCursor(shown->cursor());
+		}
+	}
+
 	void RootView::mouseMove(const Point& pt, std::uint32_t btnMask, std::uint32_t keyMask)
 	{
 		onMouseMove(*this, pt, btnMask, keyMask);
