@@ -3,6 +3,8 @@
 // visual order and script runs (SheenBidi), grapheme clusters and line break opportunities (libunibreak), and fallback
 // fonts (fontconfig). Text is UTF-16 throughout, positions are code units. Internal: not installed with the public
 // headers.
+#include "../colorglyphs.h"
+
 #include <blend2d/blend2d.h>
 
 #include <cstddef>
@@ -51,20 +53,6 @@ namespace newui {
 
         // The colour emoji font the desktop has (fontconfig's "emoji" family) at size pixels, if any.
         const BLFont* emojiFont(float size);
-
-        // ---- Colour glyphs (colorglyphs_linux.cpp) ----
-
-        // Whether font draws in colour (COLR, CBDT or sbix): its glyphs go through drawColorGlyphs, not fill_glyph_run.
-        bool isColorFont(const BLFont& font);
-
-        // Draws count glyphs of a colour font at placements (user units from origin, y down), as ctx's fill_glyph_run
-        // would place them. foreground: the colour a COLR glyph's "text colour" layers take.
-        void drawColorGlyphs(BLContext& ctx, const BLFont& font, const std::uint32_t* glyphs, const BLPoint* placements,
-                             std::size_t count, BLPoint origin, BLRgba32 foreground);
-
-        // Whether the grapheme cluster text[from, to) is shown as an emoji: a character shown so by default, or one
-        // asked for with U+FE0F, a keycap, skin tone, flag; U+FE0E asks for text instead.
-        bool wantsEmoji(const std::u16string& text, std::size_t from, std::size_t to);
 
         // ---- Analysis ----
 

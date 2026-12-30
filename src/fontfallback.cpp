@@ -2,9 +2,12 @@
 // has for a character is per platform (fontfallback_platform.h).
 #include "newui/font.h"
 #include "newui/textshaping.h"
+#include "colorglyphs.h"
 #include "fontfallback_platform.h"
+#include "harfbuzzfont.h"
 
 #include <graphemebreak.h>
+#include <hb.h>
 
 #include <algorithm>
 #include <cstdint>
@@ -84,25 +87,71 @@ namespace newui {
             return std::find(glyphs, glyphs + shaped.size(), 0u) != glyphs + shaped.size();
         }
 
-        // Calls draw(font, shaped glyphs, x of its start) for each run of text, and returns the whole width.
+        // Text in a colour font shaped with HarfBuzz: Blend2D leaves the parts of an emoji sequence (a skin tone, a family) apart.
+        struct ColorRun {
+            std::vector<std::uint32_t> glyphs;
+            std::vector<BLGlyphPlacement> placements;   // font units, y up
+            double width = 0.0;
+
+            ColorRun(const BLFont& font, const std::string& text) {
+                hb_buffer_t* buffer = hb_buffer_create();
+                hb_buffer_add_utf8(buffer, text.c_str(), int(text.size()), 0, int(text.size()));
+                hb_buffer_guess_segment_properties(buffer);
+                hb_shape(detail::harfBuzzFont(font.face()), buffer, nullptr, 0);
+                unsigned count = 0;
+                const hb_glyph_info_t* info = hb_buffer_get_glyph_infos(buffer, &count);
+                const hb_glyph_position_t* place = hb_buffer_get_glyph_positions(buffer, &count);
+                for (unsigned i = 0; i < count; ++i) {
+                    glyphs.push_back(info[i].codepoint);
+                    BLGlyphPlacement placement{};
+                    placement.placement = BLPointI(place[i].x_offset, place[i].y_offset);
+                    placement.advance = BLPointI(place[i].x_advance, place[i].y_advance);
+                    placements.push_back(placement);
+                    width += double(place[i].x_advance) * font.matrix().m00;
+                }
+                hb_buffer_destroy(buffer);
+            }
+
+            BLGlyphRun run() const {
+                BLGlyphRun made{};
+                made.size = glyphs.size();
+                made.placement_type = BL_GLYPH_PLACEMENT_TYPE_ADVANCE_OFFSET;
+                made.set_glyph_data(glyphs.data());
+                made.set_placement_data(placements.data());
+                return made;
+            }
+        };
+
+        // Calls draw(font, shaped glyphs, x of its start, whether font is a colour font) for each run of text, and returns the whole width.
         template<typename Draw>
         double shapeRuns(const BLFont& font, const std::string& text, const Draw& draw) {
             BLGlyphBuffer glyphs;
             BLTextMetrics metrics{};
-            if (glyphs.set_utf8_text(text.c_str(), text.size()) != BL_SUCCESS || font.shape(glyphs) != BL_SUCCESS) {
+            if (!font.is_valid()) {
                 return 0.0;
             }
-            if (!hasMissingGlyph(glyphs)) {
-                font.get_text_metrics(glyphs, metrics);
-                draw(font, glyphs, 0.0);
-                return metrics.advance.x;
+            if (!detail::isColorFont(font)) {
+                if (glyphs.set_utf8_text(text.c_str(), text.size()) != BL_SUCCESS || font.shape(glyphs) != BL_SUCCESS) {
+                    return 0.0;
+                }
+                if (!hasMissingGlyph(glyphs)) {
+                    font.get_text_metrics(glyphs, metrics);
+                    draw(font, glyphs.glyph_run(), 0.0, false);
+                    return metrics.advance.x;
+                }
             }
             double x = 0.0;
             for (const FontRun& run : fontRuns(font, text)) {
+                if (detail::isColorFont(run.font)) {
+                    const ColorRun shaped(run.font, run.text);
+                    draw(run.font, shaped.run(), x, true);
+                    x += shaped.width;
+                    continue;
+                }
                 glyphs.set_utf8_text(run.text.c_str(), run.text.size());
                 if (run.font.shape(glyphs) == BL_SUCCESS) {
                     run.font.get_text_metrics(glyphs, metrics);
-                    draw(run.font, glyphs, x);
+                    draw(run.font, glyphs.glyph_run(), x, false);
                     x += metrics.advance.x;
                 }
             }
@@ -174,23 +223,25 @@ namespace newui {
     }
 
     double textWidth(const BLFont& font, const std::string& text) {
-        return shapeRuns(font, text, [](const BLFont&, const BLGlyphBuffer&, double) {});
+        return shapeRuns(font, text, [](const BLFont&, const BLGlyphRun&, double, bool) {});
     }
 
     void fillText(BLContext& ctx, const BLPoint& origin, const BLFont& font, const std::string& text) {
-        shapeRuns(font, text, [&](const BLFont& runFont, const BLGlyphBuffer& glyphs, double x) {
+        shapeRuns(font, text, [&](const BLFont& runFont, const BLGlyphRun& glyphs, double x, bool colored) {
             const BLPoint at(origin.x + x, origin.y);
-            if (&runFont == &font || !detail::fillColorGlyphs(ctx, at, runFont, glyphs.glyph_run())) {
-                ctx.fill_glyph_run(at, runFont, glyphs.glyph_run());
+            if (colored) {
+                detail::fillColorGlyphs(ctx, at, runFont, glyphs);
+            } else {
+                ctx.fill_glyph_run(at, runFont, glyphs);
             }
         });
     }
 
     double addTextOutlines(BLPath& path, const BLMatrix2D& transform, const BLFont& font, const std::string& text) {
-        return shapeRuns(font, text, [&](const BLFont& runFont, const BLGlyphBuffer& glyphs, double x) {
+        return shapeRuns(font, text, [&](const BLFont& runFont, const BLGlyphRun& glyphs, double x, bool) {
             BLMatrix2D placed = transform;
             placed.translate(x, 0.0);
-            runFont.get_glyph_run_outlines(glyphs.glyph_run(), placed, path);
+            runFont.get_glyph_run_outlines(glyphs, placed, path);
         });
     }
 

@@ -521,14 +521,15 @@ class App:
         """Click the centre of a named view (or a screen point given as an (x, y) tuple)."""
         self.click_at(self._point(target), **kw)
 
-    def double_click(self, target):
-        """Both clicks in one batch, so they are a real double click."""
+    def double_click(self, target, settle: bool = True):
+        """Both clicks in one batch, so they are a real double click. settle=False when it opens a modal loop, as in click_at."""
         point = self._point(target)
         self.bring_to_front()
         self._require_ours_at(point, raise_window=True)
         self._move_to(point)
         self._send([self._mouse(LEFT_DOWN), self._mouse(LEFT_UP), self._mouse(LEFT_DOWN), self._mouse(LEFT_UP)])
-        self.wait_idle()
+        if settle:
+            self.wait_idle()
 
     @staticmethod
     def _utf16_units(text: str) -> List[str]:

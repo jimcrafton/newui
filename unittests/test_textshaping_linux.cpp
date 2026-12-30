@@ -260,7 +260,7 @@ TEST(TextShapingLinux, Sample) {
     image.write_to_file((std::string(dir) + "/text_sample.png").c_str());
 }
 
-// ---- Colour emoji (src/linux/colorglyphs_linux.cpp). The machine's emoji font: without one these skip. ----
+// ---- Colour emoji (src/colorglyphs.cpp). The machine's emoji font: without one these skip. ----
 
 TEST(TextShapingLinux, EmojiPresentation) {
     const auto wants = [](const std::u16string& s) { return detail::wantsEmoji(s, 0, s.size()); };

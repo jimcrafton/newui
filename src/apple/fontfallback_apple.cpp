@@ -63,7 +63,5 @@ namespace detail {
         return result;
     }
 
-    bool fillColorGlyphs(BLContext&, const BLPoint&, const BLFont&, const BLGlyphRun&) { return false; }
-
 }  // namespace detail
 }  // namespace newui
