@@ -1,12 +1,12 @@
-// Colour glyphs for the Linux text engine (textshaping_linux.h): emoji and other colour fonts, which Blend2D can't draw
-// itself. HarfBuzz reads the glyph (COLR v0/v1 layers and gradients, CBDT/sbix PNG bitmaps) and calls back with what to
+// Colour glyphs (colorglyphs.h) for fillText() and the Linux text engine: emoji and other colour fonts, which Blend2D can't
+// draw itself. HarfBuzz reads the glyph (COLR v0/v1 layers and gradients, CBDT/sbix PNG bitmaps) and calls back with what to
 // paint; this draws that with Blend2D into an image of the glyph, kept for the next time the same glyph is drawn at the
 // same size.
 //
 // Clips: Blend2D clips only to rectangles. A paint fills the innermost clip path with its brush; where clips nest, the
 // rest are applied afterwards as masks (rare: Noto Color Emoji has none).
-#include "textshaping_linux.h"
-#include "../harfbuzzfont.h"
+#include "colorglyphs.h"
+#include "harfbuzzfont.h"
 
 #include <hb-ot.h>
 #include <hb.h>
@@ -535,6 +535,31 @@ namespace newui {
                                       glyph.image.height() / scale),
                                glyph.image);
             }
+        }
+
+        void fillColorGlyphs(BLContext& ctx, const BLPoint& origin, const BLFont& font, const BLGlyphRun& run) {
+            std::vector<std::uint32_t> glyphs;
+            std::vector<BLPoint> at;
+            const BLFontMatrix& matrix = font.matrix();   // font units to user units, y down
+            BLPoint pen(0.0, 0.0);
+            BLGlyphRunIterator it(run);
+            while (!it.at_end()) {
+                const BLGlyphPlacement& placement = it.placement<BLGlyphPlacement>();
+                glyphs.push_back(it.glyph_id());
+                at.emplace_back(pen.x + placement.placement.x * matrix.m00, pen.y + placement.placement.y * matrix.m11);
+                pen.x += placement.advance.x * matrix.m00;
+                pen.y += placement.advance.y * matrix.m11;
+                it.advance();
+            }
+            BLRgba32 color(0xFF000000);
+            BLVar fill;
+            if (ctx.get_fill_style(fill) == BL_SUCCESS) {
+                fill.to_rgba32(&color);
+            }
+            const double alpha = ctx.global_alpha();
+            ctx.set_global_alpha(alpha * double(color.a()) / 255.0);
+            drawColorGlyphs(ctx, font, glyphs.data(), at.data(), glyphs.size(), origin, BLRgba32(color.r(), color.g(), color.b()));
+            ctx.set_global_alpha(alpha);
         }
 
         bool wantsEmoji(const std::u16string& text, std::size_t from, std::size_t to) {

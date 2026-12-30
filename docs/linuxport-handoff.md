@@ -379,7 +379,7 @@ editor of about 27,000 lines) stands in for it.
 ### Phase 3, step 1 (colour emoji) (2026-12-17): committed (a487342, 007fe5c)
 
 * Decided: no FreeType. HarfBuzz's paint API reads the colour glyph (COLR v0/v1 layers, gradients, groups and
-  composite modes; CBDT/sbix PNG bitmaps) and `src/linux/colorglyphs_linux.cpp` draws what it says with Blend2D: clip
+  composite modes; CBDT/sbix PNG bitmaps) and `src/colorglyphs.cpp` draws what it says with Blend2D: clip
   glyphs as paths, linear/radial/sweep gradients as `BLGradient`s, PNGs through Blend2D's codec (halved first when much
   larger than drawn), groups as layers composited with Blend2D's matching comp op (the four HSL modes fall back to
   source-over). Blend2D clips only to rectangles: a paint fills the innermost clip path, and any outer ones are applied

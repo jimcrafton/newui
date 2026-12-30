@@ -481,7 +481,8 @@ namespace newui::text {
                 // scrollOffsetY shifts everything up before rasterizing - see
                 // render()'s own doc comment (text.h).
                 renderTarget->DrawTextLayout(
-                    D2D1::Point2F(0.0f, piece.top - scrollOffsetY), piece.layout, brush.GetInterfacePtr());
+                    D2D1::Point2F(0.0f, piece.top - scrollOffsetY), piece.layout, brush.GetInterfacePtr(),
+                    D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT);
             }
         }
 

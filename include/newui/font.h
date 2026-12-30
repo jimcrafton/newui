@@ -22,7 +22,7 @@ namespace newui {
 
     // ---- Text drawn with Blend2D ----
     // A BLFont draws a box for each character it doesn't have. These set such characters in the font the system has for them (Chinese,
-    // Arabic, emoji: as outlines in the text colour, in colour on Linux) and the rest in font. Measure and draw text with them, never
+    // Arabic, emoji: in colour, faded by the fill's alpha) and the rest in font. Measure and draw text with them, never
     // with BLContext::fill_utf8_text() or a BLGlyphBuffer, so that what is measured is what is drawn. Text is one line of UTF-8. A
     // string font has every character of costs no more than Blend2D's own call.
 

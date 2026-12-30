@@ -38,9 +38,5 @@ namespace detail {
     // character no font has).
     std::vector<FontRange> fontRanges(const BLFont& font, const std::vector<std::uint32_t>& characters);
 
-    // Draws a shaped run whose font Blend2D can't fill (bitmap or layered colour emoji), in ctx's fill colour where the font leaves it
-    // open. False when the font is an ordinary one, or the platform draws colour fonts as their outlines.
-    bool fillColorGlyphs(BLContext& ctx, const BLPoint& origin, const BLFont& font, const BLGlyphRun& run);
-
 }  // namespace detail
 }  // namespace newui

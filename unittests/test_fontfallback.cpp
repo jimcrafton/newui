@@ -3,10 +3,13 @@
 #include "newui/font.h"
 #include "newui/fontmanager.h"
 #include "newui/shapes.h"
+#include "newui/text.h"
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -94,6 +97,35 @@ namespace {
         return right;
     }
 
+    template<typename Visit>
+    void eachPixel(const BLImage& image, const Visit& visit) {
+        BLImageData data;
+        image.get_data(&data);
+        for (int row = 0; row < data.size.h; ++row) {
+            const auto* pixels = reinterpret_cast<const std::uint32_t*>(static_cast<const char*>(data.pixel_data) + row * data.stride);
+            for (int x = 0; x < data.size.w; ++x) {
+                visit(pixels[x]);
+            }
+        }
+    }
+
+    // How many pixels are neither black nor a grey.
+    int colourful(const BLImage& image) {
+        int count = 0;
+        eachPixel(image, [&count](std::uint32_t pixel) {
+            const int r = int(pixel >> 16 & 0xFF), g = int(pixel >> 8 & 0xFF), b = int(pixel & 0xFF);
+            count += std::max({ r, g, b }) - std::min({ r, g, b }) > 60 ? 1 : 0;
+        });
+        return count;
+    }
+
+    // The highest alpha.
+    int strongest(const BLImage& image) {
+        int found = 0;
+        eachPixel(image, [&found](std::uint32_t pixel) { found = std::max(found, int(pixel >> 24)); });
+        return found;
+    }
+
     bool systemDraws(const std::string& text) { return missingGlyphs(text) == 0; }
 
 }
@@ -172,7 +204,77 @@ TEST(FontFallback, AnEmojiSequenceStaysTogether) {
     const std::vector<FontRun> runs = fontRuns(uiFont(), kFamily);
     ASSERT_EQ(runs.size(), 1u);
     EXPECT_EQ(missingGlyphs(runs[0]), 0u);
-    EXPECT_GT(inkRight(drawn([&](BLContext& ctx) { fillText(ctx, BLPoint(4, 25), uiFont(), kEmoji); })), 8) << "drawn, if only as an outline";
+    EXPECT_GT(inkRight(drawn([&](BLContext& ctx) { fillText(ctx, BLPoint(4, 25), uiFont(), kEmoji); })), 8);
+}
+
+TEST(FontFallback, TheSignsOfAnEmojiSequenceAreJoined) {
+    const char thumb[] = "\xF0\x9F\x91\x8D", tone[] = "\xF0\x9F\x8F\xBD";
+    if (!systemDraws(kEmoji) || !systemDraws(thumb) || !systemDraws(tone)) {
+        GTEST_SKIP() << "no emoji font";
+    }
+    const double one = textWidth(uiFont(), thumb);
+    EXPECT_GT(one, 0.0);
+    EXPECT_NEAR(textWidth(uiFont(), std::string(thumb) + tone), one, one * 0.1);
+    EXPECT_NEAR(textWidth(uiFont(), std::string("a") + thumb + tone + "b"), textWidth(uiFont(), "ab") + one, one * 0.1 + 1.0);
+    const BLImage image = drawn([&](BLContext& ctx) { fillText(ctx, BLPoint(4, 25), uiFont(), std::string(thumb) + tone); });
+    EXPECT_LT(inkRight(image), 4.0 + one * 1.2);
+    EXPECT_FALSE(same(image, drawn([&](BLContext& ctx) { fillText(ctx, BLPoint(4, 25), uiFont(), thumb); }))) << "the skin tone shows";
+}
+
+TEST(FontFallback, EmojiAreInColour) {
+    if (!systemDraws(kEmoji)) {
+        GTEST_SKIP() << "no emoji font";
+    }
+    const auto text = [](std::uint32_t fill, const std::string& what) {
+        return drawn([&](BLContext& ctx) {
+            ctx.set_fill_style(BLRgba32(fill));
+            fillText(ctx, BLPoint(4, 25), uiFont(), what);
+        });
+    };
+#ifndef _WIN32
+    if (colourful(text(0xFF000000, kEmoji)) == 0) {
+        GTEST_SKIP() << "the font this system has for emoji is not a colour font";
+    }
+#endif
+    EXPECT_GT(colourful(text(0xFF000000, kEmoji)), 20);
+    EXPECT_EQ(colourful(text(0xFF000000, std::string(kLatin) + kChinese)), 0);
+    EXPECT_EQ(strongest(text(0xFF000000, kEmoji)), 255);
+    EXPECT_NEAR(strongest(text(0x60000000, kEmoji)), 0x60, 2);   // as faint as the text it is in
+}
+
+#ifdef _WIN32
+TEST(FontFallback, EmojiInATextFieldAreInColourToo) {
+    const auto field = [](const std::u16string& what) {
+        return drawn([&](BLContext& ctx) { text::TextRenderer().render(ctx, 400, 40, what, FontManager::uiFont(), Color(0.0f, 0.0f, 0.0f, 1.0f)); });
+    };
+    EXPECT_GT(colourful(field(u"\U0001F600")), 20);
+    EXPECT_EQ(colourful(field(u"Layer")), 0);
+}
+#endif
+
+TEST(FontFallback, EmojiSample) {
+    const char* dir = std::getenv("NEWUI_GALLERY_DIR");
+    if (dir == nullptr) {
+        GTEST_SKIP() << "set NEWUI_GALLERY_DIR to write label_emoji.png";
+    }
+    const std::string text = std::string(kLatin) + kJapanese + " " + kEmoji + "\xF0\x9F\x91\x8D\xF0\x9F\x91\x8D\xF0\x9F\x8F\xBD" + kFamily +
+        "\xE2\x9D\xA4\xEF\xB8\x8F" "1\xEF\xB8\x8F\xE2\x83\xA3 end";
+    BLImage image(1000, 240, BL_FORMAT_PRGB32);
+    BLContext ctx(image);
+    ctx.fill_all(BLRgba32(0xFF202020));
+    double y = 40.0;
+    for (const double scale : { 1.0, 1.5, 3.0 }) {
+        ctx.save();
+        ctx.scale(scale);
+        ctx.set_fill_style(BLRgba32(0xFFF0F0F0));
+        fillText(ctx, BLPoint(10.0 / scale, y / scale), uiFont(), text);
+        ctx.restore();
+        y += 40.0 * scale;
+    }
+    ctx.set_fill_style(BLRgba32(0x60F0F0F0));
+    fillText(ctx, BLPoint(10.0, 220.0), uiFont(), text);
+    ctx.end();
+    EXPECT_EQ(image.write_to_file((std::string(dir) + "/label_emoji.png").c_str()), BL_SUCCESS);
 }
 
 TEST(FontFallback, ACharacterNoFontHasDrawsOneBoxOfTheFontItself) {
