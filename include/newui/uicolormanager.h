@@ -56,6 +56,35 @@ namespace newui {
         // A changed line's background in a diff (ordinary text on it).
         DiffAddedBackground,
         DiffRemovedBackground,
+        DiffAddedWordBackground,    // what changed inside such a line
+        DiffRemovedWordBackground,
+        DiffReindentedBackground,   // only the spaces before it changed
+        DiffReindentedText,         // a note about that, on it
+        DiffAddedMark,              // a sign or a tick for such a line, on an ordinary background
+        DiffRemovedMark,
+        DiffReindentedMark,
+        DiffFillerHatch,            // slanted lines where the other version has a line and this one doesn't
+
+        // The two sides of a merge conflict: neither takes anything away, so not the diff's red and green.
+        MergeMineBackground,
+        MergeMineHeadBackground,    // the line that names the side
+        MergeMineWordBackground,    // what the other side has otherwise
+        MergeMineText,              // on the head line, and a mark on an ordinary background
+        MergeTheirsBackground,
+        MergeTheirsHeadBackground,
+        MergeTheirsWordBackground,
+        MergeTheirsText,
+        MergeSeparatorBackground,   // the line between them
+
+        // Lines that are told apart by color, on an ordinary background: a graph's branches, a chart's series.
+        SeriesColor1,
+        SeriesColor2,
+        SeriesColor3,
+        SeriesColor4,
+        SeriesColor5,
+        SeriesColor6,
+        SeriesColor7,
+        SeriesColor8,   // the last one: uicolormanager.cpp counts them by it
     };
 
     // Tracks Windows' system-wide Light/Dark mode setting and hands back

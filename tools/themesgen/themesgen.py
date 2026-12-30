@@ -114,9 +114,13 @@ def _colorref_to_hex(colorref):
     return "#{:02x}{:02x}{:02x}ff".format(r, g, b)
 
 
+DARK_WINDOW = "#202020ff"
+DARK_CONTROL = 0x2B / 255.0  # what white becomes; the rest lies between it and white
+
+
 def invert_lightness_hex(hex_color):
     """Mirrors UIColorManager::invertLightness() (uicolormanager.cpp) -
-    a plain HSL-lightness invert, hue/alpha untouched. Kept in sync by
+    an HSL-lightness invert, hue untouched, from DARK_CONTROL up. Kept in sync by
     hand with that C++ function - relocating the *same* approximation
     offline (dark.theme is derived from light.theme's own raw queries,
     not separately queried - uxtheme has no live "give me the dark
@@ -128,7 +132,7 @@ def invert_lightness_hex(hex_color):
     b = int(hex_color[5:7], 16) / 255.0
     h, l, s = colorsys.rgb_to_hls(r, g, b)
     l = 1.0 - l
-    r2, g2, b2 = colorsys.hls_to_rgb(h, l, s)
+    r2, g2, b2 = (DARK_CONTROL + c * (1.0 - DARK_CONTROL) for c in colorsys.hls_to_rgb(h, l, s))
     return "#{:02x}{:02x}{:02x}ff".format(round(r2 * 255), round(g2 * 255), round(b2 * 255))
 
 
@@ -446,6 +450,7 @@ def main():
 
     light = build_light_theme()
     dark = _invert_theme_colors(light)
+    dark["roles"]["WindowBackground"] = DARK_WINDOW
 
     light_path = os.path.join(args.output_dir, "light.theme")
     dark_path = os.path.join(args.output_dir, "dark.theme")

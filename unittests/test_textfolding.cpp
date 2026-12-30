@@ -1060,6 +1060,37 @@ TEST(TextControllerCursors, APasteWithOneLinePerCursorGivesEachCursorItsLine) {
     EXPECT_EQ(control.text(), u"p\nq\nr p\nq\nr") << "the whole text at each";
 }
 
+TEST(TextFoldingControl, GutterLabelsStandInForTheLineNumbers) {
+    TestOwner owner;
+    auto& control = *owner.make<TextFoldingControl>();
+    control.setBounds(Rect(0.0f, 0.0f, 300.0f, 100.0f));
+    control.setText(u"a\nb\n");
+    TextFoldingController& folding = *control.foldingController();
+    const float plain = folding.gutterWidth();
+    folding.setGutterLabels({ { { "1200", "" }, "-" }, { { "", "1201" }, "+" } });
+    const float two = folding.gutterWidth();
+    EXPECT_GT(two, plain);
+    folding.setGutterLabels({ { { "1200" }, "" }, { { "1201" }, "" } });
+    EXPECT_LT(folding.gutterWidth(), two);
+    folding.setGutterLabels({});
+    EXPECT_EQ(folding.gutterWidth(), plain);
+}
+
+TEST(TextFoldingControl, ACopyIsWhatTheListenerMakesOfIt) {
+    TestOwner owner;
+    auto& control = *owner.make<TextFoldingControl>();
+    control.setText(u"one two");
+    std::u16string got;
+    control.controller().onCopying.add([&got](TextController&, const text::TextRange& range, std::u16string& copied) {
+        got = copied + (range.start() == 4 ? u"!" : u"?");
+        copied.clear();   // no copy: the user's clipboard stays
+        return SyncReturn::Handled;
+    });
+    control.selection().setRange(text::TextRange(4, 3));
+    EXPECT_FALSE(control.copy());
+    EXPECT_EQ(got, u"two!");
+}
+
 TEST(TextFoldingControl, ChangeLaneTakesItsOwnWidthAndClicks) {
     TestOwner owner;
     auto& control = *owner.make<TextFoldingControl>();
@@ -1084,6 +1115,36 @@ TEST(TextFoldingControl, ChangeLaneTakesItsOwnWidthAndClicks) {
     EXPECT_EQ(items[0].text, "2");
     EXPECT_EQ(items[1].text, "5");
     EXPECT_GE(items[0].bounds.left(), folding.changeLane().left());
+}
+
+TEST(TextFoldingControl, LineLinksSitAtTheRightEdgeAndMoveWithTheirLine) {
+    TestOwner owner;
+    auto& control = *owner.make<TextFoldingControl>();
+    control.setBounds(Rect(0, 0, 400, 200));
+    control.setText(u"a\nb\nc\nd");
+    TextFoldingController& folding = *control.foldingController();
+    folding.setLineLinks({ { 2, 7, { "One", "Two" } }, { 6, 8, { "Three" } } });
+    folding.ensureLayoutUpToDate();
+    const auto places = folding.linkPlaces();
+    ASSERT_EQ(places.size(), 3u);
+    EXPECT_FLOAT_EQ(places[1].bounds.right(), folding.textArea().right());
+    EXPECT_FLOAT_EQ(places[0].bounds.right(), places[1].bounds.left());
+    EXPECT_GT(places[2].bounds.top(), places[0].bounds.top());
+    folding.setLineLinkMargin(20.0f);
+    EXPECT_FLOAT_EQ(folding.linkPlaces()[1].bounds.right(), folding.textArea().right() - 20.0f);
+    std::vector<AutomationItem> items;
+    control.automationItems(items);
+    ASSERT_EQ(items.size(), 3u);
+    EXPECT_EQ(items[1].text, "Two");
+    EXPECT_EQ(items[1].detail, "2");
+
+    control.model().insert(0, u"new\n");
+    ASSERT_EQ(folding.lineLinks().size(), 2u);
+    EXPECT_EQ(folding.lineLinks()[0].offset, 6u);
+    control.model().remove(text::TextRange(4, 4));   // "a" and "b"
+    ASSERT_EQ(folding.lineLinks().size(), 1u) << "its line is gone";
+    EXPECT_EQ(folding.lineLinks()[0].id, 8u);
+    EXPECT_EQ(folding.lineLinks()[0].offset, 6u);
 }
 
 TEST(TextFoldingControl, ChangeMarksMoveWithLinesAddedAndTakenOut) {

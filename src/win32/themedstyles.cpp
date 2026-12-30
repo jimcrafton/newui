@@ -95,11 +95,10 @@ namespace {
 		return highlighted ? highlightedTable : normalTable;
 	}
 
-	// `floor`, when the host has a palette of its own (UIColorManager::setColorOverride): inverting white gives pure
-	// black, which is not what the host's dark panels look like, so the inverted range is remapped to run from `floor`
-	// (instead of black) up to white - a themed control's background then matches the host's.
+	// `floor`: what white becomes, with the rest between it and white. Black would not be what the panels around a control
+	// look like (UIColorRole::ControlBackground, the host's own when it overrides it).
 	void invertLightnessInPlace(RGBQUAD* bits, int width, int height, int strideInPixels, bool highlighted,
-	                            const std::optional<newui::Color>& floor = std::nullopt) {
+	                            const newui::Color& floor) {
 		const std::array<float, 256>& lut = gammaLUT(highlighted);
 
 		for (int y = 0; y < height; ++y) {
@@ -149,12 +148,10 @@ namespace {
 				// (unchanged) alpha byte before writing back to px.
 				uint8_t straightBytes[4];
 				newui::Color inverted = newui::Color::fromHSL(hsl);
-					if (floor.has_value()) {
-						inverted.r = floor->r + inverted.r * (1.0f - floor->r);
-						inverted.g = floor->g + inverted.g * (1.0f - floor->g);
-						inverted.b = floor->b + inverted.b * (1.0f - floor->b);
-					}
-					inverted.toBGRA32(straightBytes);
+				inverted.r = floor.r + inverted.r * (1.0f - floor.r);
+				inverted.g = floor.g + inverted.g * (1.0f - floor.g);
+				inverted.b = floor.b + inverted.b * (1.0f - floor.b);
+				inverted.toBGRA32(straightBytes);
 				float straightAlpha = float(straightBytes[3]) / 255.0f;
 				px.rgbBlue = uint8_t(std::lround(straightBytes[0] * straightAlpha));
 				px.rgbGreen = uint8_t(std::lround(straightBytes[1] * straightAlpha));
@@ -513,7 +510,7 @@ namespace newui {
 					// otherwise change brightness whenever the pointer wandered on or off it, e.g. during a thumb drag.
 					const bool hotLook = highlighted && stateId(true) != stateId(false);
 					invertLightnessInPlace(bits, width, height, rowWidthPixels, hotLook,
-											   newui::UIColorManager::colorOverride(newui::UIColorRole::ControlBackground));
+											   newui::UIColorManager::colorFor(newui::UIColorRole::ControlBackground));
 				}
 
 				// Premultiplied, top-down BGRA - exactly BL_FORMAT_PRGB32,

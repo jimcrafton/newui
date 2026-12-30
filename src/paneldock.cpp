@@ -468,6 +468,7 @@ namespace newui {
             button->setVisible(true);
         }
         for (std::size_t i = shown.size(); i < buttons_.size(); ++i) {
+            buttons_[i]->setName("");   // the panel's tab may be in another dock now
             buttons_[i]->setVisible(false);
         }
         Panel* current = selectedPanel();

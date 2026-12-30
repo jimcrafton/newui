@@ -166,6 +166,8 @@ TEST_F(DockingTest, HidingATabbedPanelDropsItsTab) {
     EXPECT_EQ(bottom().tabPanelId(1), "debug");
     EXPECT_TRUE(docks_->panel("output")->isVisible()) << "the first shown one is selected again";
     EXPECT_FALSE(docks_->panel("problems")->isVisible());
+    docks_->layout().setUserHidden("debug", true);
+    EXPECT_EQ(frame_.rootView().findView("debugDockTab"), nullptr) << "a spare tab keeps no panel's name";
 }
 
 TEST_F(DockingTest, ShowingAPanelOpensItsDockAndSelectsIt) {

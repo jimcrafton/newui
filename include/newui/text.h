@@ -798,8 +798,10 @@ namespace newui::text {
     struct LineAnnotation {
         std::size_t offset = 0;
         std::string text;      // UTF-8; only its first line is shown. Empty: no message
-        Color color;           // the message's color; null: the control's own text color
-        Color lineBackground;  // null: no tint; else the whole line (every row it wraps to) is filled with it
+        Color color = Color::null();           // the message's color; null: the control's own text color
+        Color lineBackground = Color::null();  // null: no tint; else the whole line (every row it wraps to) is filled with it
+        Color hatch = Color::null();           // null: none; else slanted lines over it: no text belongs here
+        Color badge = Color::null();           // null: the message follows the text; else it is a badge of this color at the view's right edge
     };
 
     // A foldable region of the text (outlining). Collapsed, [start, start + length) is hidden and

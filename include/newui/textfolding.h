@@ -31,6 +31,28 @@ namespace newui {
         bool operator==(const ChangeMark& other) const { return line == other.line && count == other.count && kind == other.kind; }
     };
 
+    // What the gutter shows beside a text line in place of its number: numbers in columns of their own (say, a line's in two
+    // versions of a text), then a sign.
+    struct GutterLabel {
+        std::vector<std::string> numbers;      // "" leaves a column empty
+        std::string sign;
+        Color signColor = Color::null();       // null: the numbers'
+        Color background = Color::null();      // null: the gutter's
+        bool operator==(const GutterLabel& other) const {
+            return numbers == other.numbers && sign == other.sign && signColor == other.signColor && background == other.background;
+        }
+    };
+
+    // Words to click at the right edge of the line holding `offset`, over the text ("Keep Mine", "Keep Theirs"). Generic: the host
+    // decides what they do.
+    struct LineLinks {
+        std::size_t offset = 0;
+        std::size_t id = 0;                 // the host's
+        std::vector<std::string> labels;    // UTF-8
+        Color color = Color::null();        // null: the theme's link color
+        Color background = Color::null();   // behind them; null: the text shows through
+    };
+
     class TextFoldingController : public TextController {
     public:
         explicit TextFoldingController(Control& owner);
@@ -66,6 +88,32 @@ namespace newui {
         // Where the lane is, in the owner's local space.
         Rect changeLane() const;
 
+        // One for each text line, in place of the line numbers (and the fold markers); none: the line numbers. Not moved by
+        // edits: for a text that is only read.
+        //@reflect ignore=true
+        const std::vector<GutterLabel>& gutterLabels() const { return labels_; }
+        //@reflect ignore=true
+        void setGutterLabels(std::vector<GutterLabel> labels);
+
+        //@reflect ignore=true
+        const std::vector<LineLinks>& lineLinks() const { return links_; }
+        // Replaces them, in order of their offsets. They move with edits; one whose line start is taken out goes.
+        //@reflect ignore=true
+        void setLineLinks(std::vector<LineLinks> links);
+        // Room kept free to the right of them, for something the host draws over the text there.
+        //@reflect ignore=true
+        void setLineLinkMargin(float margin);
+        // A link's id and which of its labels was clicked.
+        Delegate<TextFoldingController, std::size_t, std::size_t> onLineLinkClicked;
+        // Those on screen: which, and where in the owner's local space.
+        struct LinkPlace {
+            std::size_t link = 0;    // in lineLinks()
+            std::size_t label = 0;
+            Rect bounds;
+        };
+        std::vector<LinkPlace> linkPlaces() const;
+        void drawLineLinks(BLContext& ctx) const;   // in the owner's local space
+
         // Sorted by start (outermost first where folds start together).
         //@reflect ignore=true
         const std::vector<text::TextFold>& folds() const { return folds_; }
@@ -93,6 +141,8 @@ namespace newui {
         std::size_t markerFold(std::size_t line) const;
 
         SyncReturn handleMouseDown(const Point& pt, std::uint32_t btnMask, std::uint32_t keyMask) override;
+        SyncReturn handleMouseMove(const Point& pt, std::uint32_t btnMask, std::uint32_t keyMask) override;
+        SyncReturn handleMouseLeft(const Point& pt, std::uint32_t btnMask, std::uint32_t keyMask) override;
         SyncReturn handleKeyDown(std::uint32_t keyMask, int keyCharVal, int repeatCount, std::uint32_t VKeyCode) override;
 
     protected:
@@ -121,6 +171,7 @@ namespace newui {
             float edge = 0.0f;
         };
         GutterColumns gutterColumns() const;
+        void drawLabel(BLContext& ctx, const GutterLabel& label, const BLRgba32& color, float right, float top, float bottom, float baseline) const;
         void drawMarks(BLContext& ctx, std::size_t textLine, float columnLeft, float top, float baseline, float descent) const;
 
         // To the attached model, which may be shared; moved on each modelAttached().
@@ -129,7 +180,16 @@ namespace newui {
         std::vector<text::TextFold> folds_;
         void drawChanges(BLContext& ctx, std::size_t line, float laneLeft, float top, float bottom) const;
         std::vector<GutterMark> marks_;
+        std::vector<GutterLabel> labels_;
+        std::vector<std::size_t> labelDigits_;   // the longest number in each column
+        bool labelSigns_ = false;
         std::vector<ChangeMark> changes_;
+        void moveLinks(std::size_t start, std::size_t removed, std::size_t inserted);
+        void hoverLink(bool over);
+        std::vector<LineLinks> links_;
+        float linkMargin_ = 0.0f;
+        bool overLink_ = false;
+        CursorKind cursorBeforeLink_ = CursorKind::IBeam;
         bool changeLaneVisible_ = false;
         bool markColumnVisible_ = false;
         bool gutterVisible_ = true;
@@ -169,7 +229,8 @@ namespace newui {
         // TextControl's, then the placeholders' boxes and the gutter.
         void paint(BLContext& ctx) override;
 
-        // The change marks on screen: kind "added", "changed" or "deleted", text its 1-based line.
+        // The change marks on screen: kind "added", "changed" or "deleted", text its 1-based line. The line links: kind "link",
+        // text the label, detail its 1-based line.
         void automationItems(std::vector<AutomationItem>& out) const override;
     };
 

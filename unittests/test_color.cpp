@@ -672,6 +672,18 @@ TEST(Color, FromSystemColorProducesValidComponentsForEveryEnumerator) {
     }
 }
 
+TEST(UIColorManagerTest, DarkBackgroundsAreGrayNotBlack) {
+    newui::UIColorManager::setDarkModeOverride(true);
+    const float window = newui::UIColorManager::colorFor(newui::UIColorRole::WindowBackground).toHSL().l;
+    const float control = newui::UIColorManager::colorFor(newui::UIColorRole::ControlBackground).toHSL().l;
+    const float border = newui::UIColorManager::colorFor(newui::UIColorRole::ControlBorder).toHSL().l;
+    newui::UIColorManager::setDarkModeOverride(std::nullopt);
+    EXPECT_GT(window, 0.1f);
+    EXPECT_GE(control, window);
+    EXPECT_LT(control, 0.25f);
+    EXPECT_GT(border, control + 0.05f) << "a border can be seen on it";
+}
+
 TEST(UIColorManagerTest, TheHostCanOverrideTheWindowsLightDarkSetting) {
     const bool system = newui::UIColorManager::isDarkMode();
 
@@ -698,4 +710,11 @@ TEST(UIColorManagerTest, TheHostCanGiveARolesColor) {
 
     newui::UIColorManager::setColorOverride(newui::UIColorRole::ControlBackground, std::nullopt);
     EXPECT_EQ(newui::UIColorManager::colorFor(newui::UIColorRole::ControlBackground), computed);
+}
+
+TEST(UIColorManagerOverride, ReachesTheLastRole) {
+    const newui::Color forced(0x123456u, false);
+    newui::UIColorManager::setColorOverride(newui::UIColorRole::SeriesColor8, forced);
+    EXPECT_EQ(newui::UIColorManager::colorFor(newui::UIColorRole::SeriesColor8).toBLRgba32().value, forced.toBLRgba32().value);
+    newui::UIColorManager::setColorOverride(newui::UIColorRole::SeriesColor8, std::nullopt);
 }
