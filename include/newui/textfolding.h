@@ -35,11 +35,12 @@ namespace newui {
     // versions of a text), then a sign.
     struct GutterLabel {
         std::vector<std::string> numbers;      // "" leaves a column empty
-        std::string sign;
+        std::string sign;                      // U+2713 is drawn as a shape: few fonts have it
         Color signColor = Color::null();       // null: the numbers'
         Color background = Color::null();      // null: the gutter's
+        bool clickable = false;                // a click is onGutterLabelClicked's, and doesn't select the line
         bool operator==(const GutterLabel& other) const {
-            return numbers == other.numbers && sign == other.sign && signColor == other.signColor && background == other.background;
+            return clickable == other.clickable && numbers == other.numbers && sign == other.sign && signColor == other.signColor && background == other.background;
         }
     };
 
@@ -94,6 +95,8 @@ namespace newui {
         const std::vector<GutterLabel>& gutterLabels() const { return labels_; }
         //@reflect ignore=true
         void setGutterLabels(std::vector<GutterLabel> labels);
+        // Fires with the 0-based text line of a clickable one.
+        Delegate<TextFoldingController, std::size_t> onGutterLabelClicked;
 
         //@reflect ignore=true
         const std::vector<LineLinks>& lineLinks() const { return links_; }
@@ -186,6 +189,7 @@ namespace newui {
         std::vector<ChangeMark> changes_;
         void moveLinks(std::size_t start, std::size_t removed, std::size_t inserted);
         void hoverLink(bool over);
+        bool overLabel(const Point& pt) const;   // a clickable one
         std::vector<LineLinks> links_;
         float linkMargin_ = 0.0f;
         bool overLink_ = false;
@@ -230,7 +234,7 @@ namespace newui {
         void paint(BLContext& ctx) override;
 
         // The change marks on screen: kind "added", "changed" or "deleted", text its 1-based line. The line links: kind "link",
-        // text the label, detail its 1-based line.
+        // text the label, detail its 1-based line. The clickable gutter labels: kind "sign", text the sign, detail its 1-based line.
         void automationItems(std::vector<AutomationItem>& out) const override;
     };
 

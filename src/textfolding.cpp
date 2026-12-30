@@ -39,6 +39,8 @@ namespace newui {
 
     namespace {
         constexpr float kGutterPad = 4.0f;       // before the numbers
+        constexpr const char* kCheckMark = "\xE2\x9C\x93";
+        constexpr double kCheckWidth = 1.8;
         constexpr float kNumbersGap = 6.0f;      // numbers to markers
         constexpr float kMarkerSize = 9.0f;
         constexpr float kMarkerGap = 8.0f;       // markers to text, the gutter's edge between
@@ -111,7 +113,18 @@ namespace newui {
         }
         if (labelSigns_) {
             ctx.set_fill_style(label.signColor.isNull() ? color : label.signColor.toBLRgba32());
-            fillText(ctx, pixelSnappedText(ctx, BLPoint(right - digit, baseline)), font, label.sign);
+            if (label.sign == kCheckMark) {
+                const double x = right - digit;
+                const double y = std::floor(baseline);
+                ctx.set_stroke_style(label.signColor.isNull() ? color : label.signColor.toBLRgba32());
+                ctx.set_stroke_width(kCheckWidth);
+                ctx.stroke_line(x, y - digit * 0.5, x + digit * 0.38, y - 0.5);
+                ctx.stroke_line(x + digit * 0.38, y - 0.5, x + digit * 1.05, y - digit * 1.1);
+                ctx.set_stroke_style(color);
+                ctx.set_stroke_width(1.0);
+            } else {
+                fillText(ctx, pixelSnappedText(ctx, BLPoint(right - digit, baseline)), font, label.sign);
+            }
             right -= digit + kNumbersGap;
         }
         ctx.set_fill_style(color);
@@ -238,6 +251,16 @@ namespace newui {
         }
     }
 
+    bool TextFoldingController::overLabel(const Point& pt) const {
+        const text::TextLayoutEngine& engine = layoutEngine();
+        if (labels_.empty() || !gutterVisible_ || pt.x >= textArea().left() || engine.lineCount() == 0) {
+            return false;
+        }
+        const float y = toLayoutSpace(pt).y;
+        const std::size_t line = engine.lineNumber(engine.lineAtY(y));
+        return y < engine.contentHeight() && line < labels_.size() && labels_[line].clickable;
+    }
+
     void TextFoldingController::hoverLink(bool over) {
         if (over == overLink_) {
             return;
@@ -250,8 +273,9 @@ namespace newui {
     }
 
     SyncReturn TextFoldingController::handleMouseMove(const Point& pt, std::uint32_t btnMask, std::uint32_t keyMask) {
-        if (!links_.empty() || overLink_) {
-            bool over = false;
+        const bool sign = btnMask == 0 && overLabel(pt);
+        if (!links_.empty() || overLink_ || sign) {
+            bool over = sign;
             for (const LinkPlace& place : btnMask == 0 ? linkPlaces() : std::vector<LinkPlace>()) {
                 over = over || place.bounds.contains(pt);
             }
@@ -588,6 +612,10 @@ namespace newui {
                     return SyncReturn::Handled;
                 }
             }
+            if (overLabel(pt)) {
+                onGutterLabelClicked(*this, engine.lineNumber(line));
+                return SyncReturn::Handled;
+            }
             const std::size_t fold = labels_.empty() ? markerFold(line) : kNoFold;
             if (fold != kNoFold && pt.x >= gutterColumns().markerLeft - 2.0f) {
                 setFoldCollapsed(fold, !folds_[fold].collapsed);
@@ -776,10 +804,27 @@ namespace newui {
             item.bounds = place.bounds;
             out.push_back(std::move(item));
         }
+        const text::TextLayoutEngine& engine = folding->layoutEngine();
+        const std::vector<GutterLabel>& labels = folding->gutterLabels();
+        const Rect area = folding->textArea();
+        for (std::size_t line = labels.empty() ? engine.lineCount() : engine.lineAtY(folding->scrollOffsetY()); line < engine.lineCount(); ++line) {
+            const float top = area.top() + engine.lineTop(line) - folding->scrollOffsetY();
+            if (top >= area.bottom()) {
+                break;
+            }
+            const std::size_t textLine = engine.lineNumber(line);
+            if (textLine < labels.size() && labels[textLine].clickable) {
+                AutomationItem item;
+                item.kind = "sign";
+                item.text = labels[textLine].sign;
+                item.detail = std::to_string(textLine + 1);
+                item.bounds = Rect(getClientBounds().left(), top, folding->gutterWidth(), engine.lineHeight(line));
+                out.push_back(std::move(item));
+            }
+        }
         if (!folding->changeLaneVisible()) {
             return;
         }
-        const text::TextLayoutEngine& engine = folding->layoutEngine();
         const Rect lane = folding->changeLane();
         for (std::size_t line = engine.lineAtY(folding->scrollOffsetY()); line < engine.lineCount(); ++line) {
             const float top = lane.top() + engine.lineTop(line) - folding->scrollOffsetY();

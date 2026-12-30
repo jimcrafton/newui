@@ -1076,6 +1076,33 @@ TEST(TextFoldingControl, GutterLabelsStandInForTheLineNumbers) {
     EXPECT_EQ(folding.gutterWidth(), plain);
 }
 
+TEST(TextFoldingControl, ClickableGutterLabelsAreAutomationItems) {
+    TestOwner owner;
+    auto& control = *owner.make<TextFoldingControl>();
+    control.setBounds(Rect(0.0f, 0.0f, 300.0f, 100.0f));
+    control.setText(u"a\nb\nc\n");
+    TextFoldingController& folding = *control.foldingController();
+    std::vector<GutterLabel> labels(3);
+    labels[0].sign = "+";
+    labels[1].sign = "\xE2\x9C\x93";
+    labels[1].clickable = true;
+    folding.setGutterLabels(std::move(labels));
+    folding.ensureLayoutUpToDate();
+    std::vector<AutomationItem> items;
+    control.automationItems(items);
+    std::vector<AutomationItem> signs;
+    for (const AutomationItem& item : items) {
+        if (item.kind == "sign") {
+            signs.push_back(item);
+        }
+    }
+    ASSERT_EQ(signs.size(), 1u);
+    EXPECT_EQ(signs[0].detail, "2");
+    EXPECT_EQ(signs[0].text, "\xE2\x9C\x93");
+    EXPECT_GT(signs[0].bounds.width(), 0.0f);
+    EXPECT_LE(signs[0].bounds.right(), folding.gutterWidth());
+}
+
 TEST(TextFoldingControl, ACopyIsWhatTheListenerMakesOfIt) {
     TestOwner owner;
     auto& control = *owner.make<TextFoldingControl>();
