@@ -1,6 +1,7 @@
 #include "newui/textfolding.h"
 #include "newui/fontmanager.h"
 #include "newui/keyboard_constants.h"
+#include "newui/mouse_constants.h"
 #include "newui/uicolormanager.h"
 
 #include <algorithm>
@@ -46,6 +47,7 @@ namespace newui {
         constexpr float kMarkGlyphSize = 10.0f;
         constexpr float kChangeLaneWidth = 8.0f;    // the optional change bars, before the edge
         constexpr float kChangeBarWidth = 4.0f;
+        constexpr float kLinkPad = 9.0f;            // each side of a line link
         // No theme role is an added green or a changed blue: fixed, readable on light and dark.
         constexpr std::uint32_t kAddedColor = 0xFF3FA45Bu;
         constexpr std::uint32_t kChangedColor = 0xFF3B8EDBu;
@@ -150,6 +152,117 @@ namespace newui {
     Rect TextFoldingController::changeLane() const {
         const Rect client = control().getClientBounds();
         return changeLaneVisible_ && gutterVisible_ ? Rect(gutterColumns().changeLeft, client.top(), kChangeLaneWidth, client.height()) : Rect();
+    }
+
+    void TextFoldingController::setLineLinks(std::vector<LineLinks> links) {
+        links_ = std::move(links);
+        if (links_.empty()) {
+            hoverLink(false);
+        }
+        control().style().markDirty();
+    }
+
+    void TextFoldingController::setLineLinkMargin(float margin) {
+        if (margin != linkMargin_) {
+            linkMargin_ = margin;
+            control().style().markDirty();
+        }
+    }
+
+    std::vector<TextFoldingController::LinkPlace> TextFoldingController::linkPlaces() const {
+        std::vector<LinkPlace> places;
+        const text::TextLayoutEngine& engine = layoutEngine();
+        if (links_.empty() || engine.lineCount() == 0) {
+            return places;
+        }
+        const Rect area = textArea();
+        const std::size_t length = model().storage().length();
+        for (std::size_t i = 0; i < links_.size(); ++i) {
+            if (links_[i].offset > length) {
+                continue;
+            }
+            const Rect row = documentRectAt(links_[i].offset);
+            const float top = area.top() + row.top() - scrollOffsetY();
+            if (row.height() <= 0.0f || top + row.height() <= area.top() || top >= area.bottom()) {
+                continue;
+            }
+            float width = 0.0f;
+            for (const std::string& label : links_[i].labels) {
+                width += resolvedFont().measureText(label).width + 2.0f * kLinkPad;
+            }
+            float left = width + linkMargin_ < area.width() ? area.right() - linkMargin_ - width : area.left();   // too narrow: the first ones
+            for (std::size_t k = 0; k < links_[i].labels.size(); ++k) {
+                const float one = resolvedFont().measureText(links_[i].labels[k]).width + 2.0f * kLinkPad;
+                places.push_back({ i, k, Rect(left, top, one, row.height()) });
+                left += one;
+            }
+        }
+        return places;
+    }
+
+    void TextFoldingController::drawLineLinks(BLContext& ctx) const {
+        const std::vector<LinkPlace> places = linkPlaces();
+        BLFont* blFont = resolvedFont().blFont();
+        if (places.empty() || blFont == nullptr) {
+            return;
+        }
+        const Rect area = textArea();
+        const BLFontMetrics& metrics = blFont->metrics();
+        ctx.save();
+        ctx.clip_to_rect(BLRect(area.left(), area.top(), area.width(), area.height()));
+        for (const LinkPlace& place : places) {
+            const LineLinks& link = links_[place.link];
+            const Rect& r = place.bounds;
+            if (!link.background.isNull()) {
+                ctx.fill_rect(BLRect(r.left(), r.top(), r.width(), r.height()), link.background.toBLRgba32());
+            }
+            const BLRgba32 color = (link.color.isNull() ? UIColorManager::colorFor(UIColorRole::LinkText) : link.color).toBLRgba32();
+            const double baseline = r.top() + (r.height() - metrics.ascent - metrics.descent) * 0.5 + metrics.ascent;
+            const BLPoint at = pixelSnappedText(ctx, BLPoint(r.left() + kLinkPad, baseline));
+            ctx.set_fill_style(color);
+            fillText(ctx, at, *blFont, link.labels[place.label]);
+            ctx.fill_rect(BLRect(at.x, std::floor(at.y) + 2.0, r.width() - 2.0f * kLinkPad, 1.0), color);
+        }
+        ctx.restore();
+    }
+
+    void TextFoldingController::moveLinks(std::size_t start, std::size_t removed, std::size_t inserted) {
+        const text::TextEdit edit{ start, removed, inserted };
+        for (auto it = links_.begin(); it != links_.end();) {
+            if (it->offset >= start && it->offset < start + removed) {
+                it = links_.erase(it);
+            } else {
+                it->offset = edit.moved(it->offset);
+                ++it;
+            }
+        }
+    }
+
+    void TextFoldingController::hoverLink(bool over) {
+        if (over == overLink_) {
+            return;
+        }
+        overLink_ = over;
+        if (over) {
+            cursorBeforeLink_ = control().cursorKind();
+        }
+        control().cursor().setCursorKind(over ? CursorKind::Hand : cursorBeforeLink_);
+    }
+
+    SyncReturn TextFoldingController::handleMouseMove(const Point& pt, std::uint32_t btnMask, std::uint32_t keyMask) {
+        if (!links_.empty() || overLink_) {
+            bool over = false;
+            for (const LinkPlace& place : btnMask == 0 ? linkPlaces() : std::vector<LinkPlace>()) {
+                over = over || place.bounds.contains(pt);
+            }
+            hoverLink(over);
+        }
+        return TextController::handleMouseMove(pt, btnMask, keyMask);
+    }
+
+    SyncReturn TextFoldingController::handleMouseLeft(const Point& pt, std::uint32_t btnMask, std::uint32_t keyMask) {
+        hoverLink(false);
+        return TextController::handleMouseLeft(pt, btnMask, keyMask);
     }
 
     void TextFoldingController::moveChanges(std::size_t offset) {
@@ -486,6 +599,14 @@ namespace newui {
             moveCaret(end, true);
             return SyncReturn::Handled;
         }
+        if ((btnMask & mbmLeftButton) != 0) {
+            for (const LinkPlace& place : linkPlaces()) {
+                if (place.bounds.contains(pt)) {
+                    onLineLinkClicked(*this, links_[place.link].id, place.label);
+                    return SyncReturn::Handled;
+                }
+            }
+        }
         std::size_t foldStart = 0;
         if (engine.foldAtPoint(toLayoutSpace(pt), foldStart)) {
             for (text::TextFold& fold : folds_) {
@@ -541,8 +662,10 @@ namespace newui {
     SyncReturn TextFoldingController::handleModelAfterChar(text::TextModel& sender, size_t offset, char16_t ch, text::CharChangeKind kind) {
         if (kind == text::CharChangeKind::Inserted) {
             adjustFolds(offset, 0, 1);
+            moveLinks(offset, 0, 1);
         } else {
             adjustFolds(offset, 1, 0);
+            moveLinks(offset, 1, 0);
         }
         moveChanges(offset);
         return SyncReturn::Handled;
@@ -550,6 +673,7 @@ namespace newui {
 
     SyncReturn TextFoldingController::handleModelAfterRangeChanged(text::TextModel& sender, const text::TextRange& range, const std::u16string& replacement) {
         adjustFolds(range.start(), range.length(), replacement.size());
+        moveLinks(range.start(), range.length(), replacement.size());
         moveChanges(range.start());
         return SyncReturn::Handled;
     }
@@ -640,7 +764,19 @@ namespace newui {
 
     void TextFoldingControl::automationItems(std::vector<AutomationItem>& out) const {
         const TextFoldingController* folding = foldingController();
-        if (folding == nullptr || !folding->changeLaneVisible()) {
+        if (folding == nullptr) {
+            return;
+        }
+        for (const TextFoldingController::LinkPlace& place : folding->linkPlaces()) {
+            const LineLinks& link = folding->lineLinks()[place.link];
+            AutomationItem item;
+            item.kind = "link";
+            item.text = link.labels[place.label];
+            item.detail = std::to_string(folding->model().storage().lineOfOffset(link.offset) + 1);
+            item.bounds = place.bounds;
+            out.push_back(std::move(item));
+        }
+        if (!folding->changeLaneVisible()) {
             return;
         }
         const text::TextLayoutEngine& engine = folding->layoutEngine();
@@ -680,6 +816,7 @@ namespace newui {
             folding->drawFoldPlaceholders(ctx, area.height());
             ctx.restore();
         }
+        folding->drawLineLinks(ctx);
         folding->drawGutter(ctx);
     }
 

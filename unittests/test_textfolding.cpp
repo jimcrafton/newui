@@ -1117,6 +1117,36 @@ TEST(TextFoldingControl, ChangeLaneTakesItsOwnWidthAndClicks) {
     EXPECT_GE(items[0].bounds.left(), folding.changeLane().left());
 }
 
+TEST(TextFoldingControl, LineLinksSitAtTheRightEdgeAndMoveWithTheirLine) {
+    TestOwner owner;
+    auto& control = *owner.make<TextFoldingControl>();
+    control.setBounds(Rect(0, 0, 400, 200));
+    control.setText(u"a\nb\nc\nd");
+    TextFoldingController& folding = *control.foldingController();
+    folding.setLineLinks({ { 2, 7, { "One", "Two" } }, { 6, 8, { "Three" } } });
+    folding.ensureLayoutUpToDate();
+    const auto places = folding.linkPlaces();
+    ASSERT_EQ(places.size(), 3u);
+    EXPECT_FLOAT_EQ(places[1].bounds.right(), folding.textArea().right());
+    EXPECT_FLOAT_EQ(places[0].bounds.right(), places[1].bounds.left());
+    EXPECT_GT(places[2].bounds.top(), places[0].bounds.top());
+    folding.setLineLinkMargin(20.0f);
+    EXPECT_FLOAT_EQ(folding.linkPlaces()[1].bounds.right(), folding.textArea().right() - 20.0f);
+    std::vector<AutomationItem> items;
+    control.automationItems(items);
+    ASSERT_EQ(items.size(), 3u);
+    EXPECT_EQ(items[1].text, "Two");
+    EXPECT_EQ(items[1].detail, "2");
+
+    control.model().insert(0, u"new\n");
+    ASSERT_EQ(folding.lineLinks().size(), 2u);
+    EXPECT_EQ(folding.lineLinks()[0].offset, 6u);
+    control.model().remove(text::TextRange(4, 4));   // "a" and "b"
+    ASSERT_EQ(folding.lineLinks().size(), 1u) << "its line is gone";
+    EXPECT_EQ(folding.lineLinks()[0].id, 8u);
+    EXPECT_EQ(folding.lineLinks()[0].offset, 6u);
+}
+
 TEST(TextFoldingControl, ChangeMarksMoveWithLinesAddedAndTakenOut) {
     TestOwner owner;
     auto& control = *owner.make<TextFoldingControl>();

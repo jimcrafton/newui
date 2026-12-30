@@ -21,7 +21,7 @@ namespace newui {
 
 	namespace {
 		// Per role: 0 = none, else (1 << 32) | 0xRRGGBB.
-		constexpr std::size_t kRoleCount = static_cast<std::size_t>(UIColorRole::DiffRemovedBackground) + 1;
+		constexpr std::size_t kRoleCount = static_cast<std::size_t>(UIColorRole::SeriesColor8) + 1;
 		std::atomic<std::uint64_t> g_colorOverride[kRoleCount];
 
 		std::uint32_t channel(float v) {
@@ -123,6 +123,24 @@ namespace newui {
 				return Color(isDarkMode() ? 0x8C98F5u : 0x6673D9u, false);
 			case UIColorRole::DiffFillerHatch:
 				return Color(isDarkMode() ? 0x3C3C3Cu : 0xDADADAu, false);
+			case UIColorRole::MergeMineBackground:
+				return Color(isDarkMode() ? 0x24364Bu : 0xE2EEFCu, false);
+			case UIColorRole::MergeMineHeadBackground:
+				return Color(isDarkMode() ? 0x2C4A6Cu : 0xC4DCF8u, false);
+			case UIColorRole::MergeMineWordBackground:
+				return Color(isDarkMode() ? 0x3F6D9Fu : 0x9CC5F3u, false);
+			case UIColorRole::MergeMineText:
+				return Color(isDarkMode() ? 0x9CCAFFu : 0x0A56ADu, false);
+			case UIColorRole::MergeTheirsBackground:
+				return Color(isDarkMode() ? 0x3C2F47u : 0xF3E8FAu, false);
+			case UIColorRole::MergeTheirsHeadBackground:
+				return Color(isDarkMode() ? 0x543C66u : 0xE3CDF1u, false);
+			case UIColorRole::MergeTheirsWordBackground:
+				return Color(isDarkMode() ? 0x7A5495u : 0xD3AEEAu, false);
+			case UIColorRole::MergeTheirsText:
+				return Color(isDarkMode() ? 0xDCB5F7u : 0x7A2EA3u, false);
+			case UIColorRole::MergeSeparatorBackground:
+				return Color(isDarkMode() ? 0x383838u : 0xECECECu, false);
 			case UIColorRole::SeriesColor1:
 				return Color(isDarkMode() ? 0x4CA0FFu : 0x0A64C8u, false);
 			case UIColorRole::SeriesColor2:

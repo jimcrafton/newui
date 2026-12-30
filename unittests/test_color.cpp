@@ -711,3 +711,10 @@ TEST(UIColorManagerTest, TheHostCanGiveARolesColor) {
     newui::UIColorManager::setColorOverride(newui::UIColorRole::ControlBackground, std::nullopt);
     EXPECT_EQ(newui::UIColorManager::colorFor(newui::UIColorRole::ControlBackground), computed);
 }
+
+TEST(UIColorManagerOverride, ReachesTheLastRole) {
+    const newui::Color forced(0x123456u, false);
+    newui::UIColorManager::setColorOverride(newui::UIColorRole::SeriesColor8, forced);
+    EXPECT_EQ(newui::UIColorManager::colorFor(newui::UIColorRole::SeriesColor8).toBLRgba32().value, forced.toBLRgba32().value);
+    newui::UIColorManager::setColorOverride(newui::UIColorRole::SeriesColor8, std::nullopt);
+}
