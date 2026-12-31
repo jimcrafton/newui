@@ -54,6 +54,37 @@ SyncReturn Dialog::handleFrameClosed(Frame&) {
     return SyncReturn::Handled;
 }
 
+Dialog::FileDialogDelegate& Dialog::onFileDialogOpening() {
+    static FileDialogDelegate opening;
+    return opening;
+}
+
+namespace {
+
+bool mayOpen(FileDialogRequest::Kind kind, const FileDialogOptions& options) {
+    FileDialogRequest request{kind, options};
+    Dialog::onFileDialogOpening()(request);
+    return !request.cancelled;
+}
+
+}
+
+bool Dialog::showOpenFile(NativeWindowHandle owner, const FileDialogOptions& options, std::string& outPath) {
+    return mayOpen(FileDialogRequest::Kind::Open, options) && nativeOpenFile(owner, options, outPath);
+}
+
+bool Dialog::showOpenFileMulti(NativeWindowHandle owner, const FileDialogOptions& options, std::vector<std::string>& outPaths) {
+    return mayOpen(FileDialogRequest::Kind::OpenMulti, options) && nativeOpenFileMulti(owner, options, outPaths);
+}
+
+bool Dialog::showSaveFile(NativeWindowHandle owner, const FileDialogOptions& options, std::string& outPath, std::size_t* outFilter) {
+    return mayOpen(FileDialogRequest::Kind::Save, options) && nativeSaveFile(owner, options, outPath, outFilter);
+}
+
+bool Dialog::showBrowseForFolder(NativeWindowHandle owner, const FileDialogOptions& options, std::string& outPath) {
+    return mayOpen(FileDialogRequest::Kind::Folder, options) && nativeBrowseForFolder(owner, options, outPath);
+}
+
 bool Dialog::show() {
     return ensureInitialized();
 }

@@ -82,6 +82,17 @@ namespace newui {
         std::size_t filter = 0;  // the one of `filters` chosen when a save dialog opens (Windows)
     };
 
+    // A native file dialog that is about to open. A listener that sets `cancelled` keeps it closed: the call then returns false, as when the
+    // user cancels.
+    // @reflect ignore=true
+    struct FileDialogRequest {
+        enum class Kind { Open, OpenMulti, Save, Folder };
+
+        Kind kind = Kind::Open;
+        const FileDialogOptions& options;
+        bool cancelled = false;
+    };
+
     // ------------------------------------------------------------------
     // Dialog - a top-level window hosting real newui content (via
     // rootView(), same as Frame), shown either non-modally ("floating" -
@@ -177,6 +188,10 @@ namespace newui {
         // Dialog replacement for the old SHBrowseForFolder.
         static bool showBrowseForFolder(NativeWindowHandle owner, const FileDialogOptions& options, std::string& outPath);
 
+        // Fired on the calling thread just before any of the four above opens its dialog, whoever asked for it.
+        typedef Delegate<FileDialogRequest> FileDialogDelegate;
+        static FileDialogDelegate& onFileDialogOpening();
+
         virtual bool initialize();
 
 
@@ -241,6 +256,12 @@ namespace newui {
 
     private:
         bool ensureInitialized();
+
+        // The platform's half of the file dialogs.
+        static bool nativeOpenFile(NativeWindowHandle owner, const FileDialogOptions& options, std::string& outPath);
+        static bool nativeOpenFileMulti(NativeWindowHandle owner, const FileDialogOptions& options, std::vector<std::string>& outPaths);
+        static bool nativeSaveFile(NativeWindowHandle owner, const FileDialogOptions& options, std::string& outPath, std::size_t* outFilter);
+        static bool nativeBrowseForFolder(NativeWindowHandle owner, const FileDialogOptions& options, std::string& outPath);
 
         SyncReturn handleFrameClosed(Frame& frame);
 

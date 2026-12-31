@@ -11,6 +11,7 @@
 #include "testowner.h"
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <thread>
 
@@ -62,6 +63,32 @@ TEST_F(ClipboardManager, GetTextReturnsFalseWhenClipboardHoldsNoText) {
     std::u16string read = u"unchanged";
     EXPECT_FALSE(newui::ClipboardManager::getText(read));
     EXPECT_EQ(read, u"unchanged");
+}
+
+TEST_F(ClipboardManager, WaitsForAnotherHolderToLetGo) {
+    ASSERT_TRUE(whenFree([] { return newui::ClipboardManager::setText(u"held"); }));
+    std::atomic<int> state{0};   // 1: the other thread has the clipboard open, -1: it could not
+    std::thread holder([&state] {
+        const HWND window = ::CreateWindowExW(0, L"STATIC", L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, nullptr, nullptr);
+        if (!openClipboard(window)) {
+            state = -1;
+            ::DestroyWindow(window);
+            return;
+        }
+        state = 1;
+        std::this_thread::sleep_for(std::chrono::milliseconds(200));
+        ::CloseClipboard();
+        ::DestroyWindow(window);
+    });
+    while (state == 0) {
+        std::this_thread::yield();
+    }
+    std::u16string read;
+    const bool got = newui::ClipboardManager::getText(read);
+    holder.join();
+    ASSERT_EQ(1, state);
+    EXPECT_TRUE(got);
+    EXPECT_EQ(u"held", read);
 }
 
 TEST_F(ClipboardManager, RegisterCustomFormatIsStableAcrossCalls) {

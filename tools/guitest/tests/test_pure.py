@@ -57,6 +57,23 @@ class FrontWindow(unittest.TestCase):
             with self.assertRaisesRegex(GuiTestError, "window not in front"):
                 self.check(event)
 
+    def test_a_second_press_in_one_place_waits_out_the_double_click_time(self):
+        import time
+        from unittest import mock
+        self.app._last_press = None
+        press, wait = (self.app._mouse(0x0002), self.app._mouse(0x0004)), w.GetDoubleClickTime() / 1000.0
+        with mock.patch.object(time, "sleep") as sleep:
+            self.app._keep_presses_apart(press)
+            sleep.assert_not_called()
+            self.app._keep_presses_apart(press)
+            self.assertGreater(sleep.call_args[0][0], wait * 0.5)
+            sleep.reset_mock()
+            self.app._keep_presses_apart((self.app._mouse(0x0008),))    # the other button
+            self.app._pointer = (100, 10)
+            self.app._keep_presses_apart(press)                         # another place
+            self.app._keep_presses_apart((self.app._mouse(0x0004), self.app._key(VK["a"])))
+            sleep.assert_not_called()
+
     def test_releases_and_moves_always_go(self):
         self.check(self.app._key(VK["a"], up=True))
         self.check(self.app._mouse(0x0004))

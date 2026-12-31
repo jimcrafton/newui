@@ -5,7 +5,7 @@ VK = {
     "alt": 0x12, "menu": 0x12, "pause": 0x13, "esc": 0x1B, "escape": 0x1B, "space": 0x20,
     "pageup": 0x21, "pagedown": 0x22, "end": 0x23, "home": 0x24, "left": 0x25, "up": 0x26, "right": 0x27, "down": 0x28,
     "insert": 0x2D, "delete": 0x2E, "del": 0x2E,
-    "[": 0xDB, "]": 0xDD,   # VK_OEM_4 / VK_OEM_6: the bracket keys on a US layout
+    "[": 0xDB, "]": 0xDD, "'": 0xDE,   # VK_OEM_4 / VK_OEM_6 / VK_OEM_7: the bracket and quote keys on a US layout
     # "ctrl" is the shortcut key (kmCtrl): Command on macOS. "cmd" says the same; "maccontrol" is the Mac's Control key.
     "cmd": 0x11, "command": 0x11, "maccontrol": 0x100,
 }

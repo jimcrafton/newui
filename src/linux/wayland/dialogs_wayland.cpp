@@ -112,7 +112,7 @@ namespace newui {
 
     }
 
-    bool Dialog::showOpenFile(NativeWindowHandle owner, const FileDialogOptions& options, std::string& outPath) {
+    bool Dialog::nativeOpenFile(NativeWindowHandle owner, const FileDialogOptions& options, std::string& outPath) {
         std::vector<std::string> paths;
         if (!chooseFiles(detail::PortalFileRequest::Kind::Open, false, owner, options, paths)) {
             return false;
@@ -121,12 +121,12 @@ namespace newui {
         return true;
     }
 
-    bool Dialog::showOpenFileMulti(NativeWindowHandle owner, const FileDialogOptions& options, std::vector<std::string>& outPaths) {
+    bool Dialog::nativeOpenFileMulti(NativeWindowHandle owner, const FileDialogOptions& options, std::vector<std::string>& outPaths) {
         return chooseFiles(detail::PortalFileRequest::Kind::Open, true, owner, options, outPaths);
     }
 
     // The extension is added as the Windows dialog adds it: when the name typed has none.
-    bool Dialog::showSaveFile(NativeWindowHandle owner, const FileDialogOptions& options, std::string& outPath, std::size_t* outFilter) {
+    bool Dialog::nativeSaveFile(NativeWindowHandle owner, const FileDialogOptions& options, std::string& outPath, std::size_t* outFilter) {
         std::vector<std::string> paths;
         if (!chooseFiles(detail::PortalFileRequest::Kind::Save, false, owner, options, paths)) {
             return false;
@@ -138,7 +138,7 @@ namespace newui {
         return true;
     }
 
-    bool Dialog::showBrowseForFolder(NativeWindowHandle owner, const FileDialogOptions& options, std::string& outPath) {
+    bool Dialog::nativeBrowseForFolder(NativeWindowHandle owner, const FileDialogOptions& options, std::string& outPath) {
         std::vector<std::string> paths;
         if (!chooseFiles(detail::PortalFileRequest::Kind::Folder, false, owner, options, paths)) {
             return false;

@@ -10,13 +10,13 @@ namespace newui {
         return DialogResult::Cancel;
     }
 
-    bool Dialog::showOpenFile(NativeWindowHandle, const FileDialogOptions&, std::string&) { return false; }
+    bool Dialog::nativeOpenFile(NativeWindowHandle, const FileDialogOptions&, std::string&) { return false; }
 
-    bool Dialog::showOpenFileMulti(NativeWindowHandle, const FileDialogOptions&, std::vector<std::string>&) { return false; }
+    bool Dialog::nativeOpenFileMulti(NativeWindowHandle, const FileDialogOptions&, std::vector<std::string>&) { return false; }
 
-    bool Dialog::showSaveFile(NativeWindowHandle, const FileDialogOptions&, std::string&, std::size_t*) { return false; }
+    bool Dialog::nativeSaveFile(NativeWindowHandle, const FileDialogOptions&, std::string&, std::size_t*) { return false; }
 
-    bool Dialog::showBrowseForFolder(NativeWindowHandle, const FileDialogOptions&, std::string&) { return false; }
+    bool Dialog::nativeBrowseForFolder(NativeWindowHandle, const FileDialogOptions&, std::string&) { return false; }
 
     Size Dialog::chromeSize() { return Size(); }
 

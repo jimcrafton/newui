@@ -143,6 +143,7 @@ GetCurrentThreadId = _sig(kernel32.GetCurrentThreadId, wintypes.DWORD)
 
 SetProcessDpiAwarenessContext = _sig(user32.SetProcessDpiAwarenessContext, wintypes.BOOL, ctypes.c_void_p)
 SendInput = _sig(user32.SendInput, wintypes.UINT, wintypes.UINT, ctypes.POINTER(INPUT), ctypes.c_int)
+GetDoubleClickTime = _sig(user32.GetDoubleClickTime, wintypes.UINT)
 GetSystemMetrics = _sig(user32.GetSystemMetrics, ctypes.c_int, ctypes.c_int)
 GetLastInputInfo = _sig(user32.GetLastInputInfo, wintypes.BOOL, ctypes.POINTER(LASTINPUTINFO))
 MapVirtualKeyW = _sig(user32.MapVirtualKeyW, wintypes.UINT, wintypes.UINT, wintypes.UINT)

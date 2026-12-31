@@ -808,4 +808,5 @@ TEST(TranslateVirtualKey, EditingKeysAreTranslated)
     EXPECT_EQ(newui::translateVirtualKey(VK_OEM_5, 0), static_cast<std::uint32_t>(newui::vkBackSlash)) << "Shift+\\ types | but is still the key";
     EXPECT_EQ(newui::translateVirtualKey(VK_OEM_3, 0), static_cast<std::uint32_t>(newui::vkLeftApostrophe))
         << "hotkey matching has no character: ` is the key itself";
+    EXPECT_EQ(newui::translateVirtualKey(VK_OEM_7, 0), static_cast<std::uint32_t>(newui::vkSingleQuote)) << "Ctrl+Shift+' types nothing";
 }
