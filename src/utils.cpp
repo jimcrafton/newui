@@ -137,6 +137,11 @@ namespace newui {
 		}
 		break;
 
+		case VK_OEM_7: {
+			result = vkSingleQuote;
+		}
+		break;
+
 		case VK_F1: {
 			result = vkF1;
 		}

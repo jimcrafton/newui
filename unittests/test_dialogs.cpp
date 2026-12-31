@@ -40,6 +40,30 @@ TEST(Dialog, StartsUnclosedWithNoResult) {
     EXPECT_EQ(dialog.dialogHandle(), nullptr);
 }
 
+TEST(Dialog, EveryFileDialogIsAnnouncedAndAListenerCanKeepItClosed) {
+    using Kind = newui::FileDialogRequest::Kind;
+    std::vector<Kind> kinds;
+    std::vector<std::string> titles;
+    newui::Connection connection = newui::Dialog::onFileDialogOpening().add([&](newui::FileDialogRequest& request) {
+        kinds.push_back(request.kind);
+        titles.push_back(request.options.title);
+        request.cancelled = true;
+        return newui::SyncReturn(newui::SyncReturn::Ignored);
+    });
+    newui::FileDialogOptions options;
+    options.title = "Pick";
+    std::string path = "as it was";
+    std::vector<std::string> paths;
+    EXPECT_FALSE(newui::Dialog::showOpenFile(nullptr, options, path));
+    EXPECT_FALSE(newui::Dialog::showOpenFileMulti(nullptr, options, paths));
+    EXPECT_FALSE(newui::Dialog::showSaveFile(nullptr, options, path));
+    EXPECT_FALSE(newui::Dialog::showBrowseForFolder(nullptr, options, path));
+    EXPECT_EQ(kinds, (std::vector<Kind>{Kind::Open, Kind::OpenMulti, Kind::Save, Kind::Folder}));
+    EXPECT_EQ(titles, std::vector<std::string>(4, "Pick"));
+    EXPECT_EQ(path, "as it was");
+    connection.disconnect();
+}
+
 TEST(Dialog, CloseBeforeShowFinalizesImmediately) {
     newui::Dialog dialog;
 

@@ -108,6 +108,7 @@ class App:
         self._own_input = 0            # GetLastInputInfo tick right after our last injection (or the baseline)
         self._have_own_input = False
         self._pointer = None           # where _move_to put the pointer
+        self._last_press = None        # (time, point, button) of the last press sent
         self._buffer = b""
 
         command = subprocess.list2cmdline([exe] + [str(a) for a in args] + ["--automation", self.pipe_name])
@@ -456,7 +457,21 @@ class App:
 
     # ---- raw input ---------------------------------------------------------------------------------------------
 
+    def _keep_presses_apart(self, inputs):
+        """Two presses at one point in separate batches are two clicks: waits until Windows no longer makes them a double click."""
+        presses = [i.mi.dwFlags & (LEFT_DOWN | RIGHT_DOWN) for i in inputs if i.type == w.INPUT_MOUSE and i.mi.dwFlags & (LEFT_DOWN | RIGHT_DOWN)]
+        if not presses:
+            return
+        if self._last_press is not None and self._pointer is not None:
+            sent, point, button = self._last_press
+            left = sent + w.GetDoubleClickTime() / 1000.0 + 0.05 - time.monotonic()
+            near = max(abs(self._pointer[0] - point[0]), abs(self._pointer[1] - point[1])) <= 8
+            if near and button == presses[0] and left > 0:
+                time.sleep(left)
+        self._last_press = (time.monotonic(), self._pointer, presses[-1]) if self._pointer is not None else None
+
     def _send(self, inputs):
+        self._keep_presses_apart(inputs)
         self._require_no_interruption()
         self._require_front_for(inputs)
         array = (w.INPUT * len(inputs))(*inputs)
