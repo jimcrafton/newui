@@ -368,6 +368,8 @@ class App:
             raise GuiTestError("the app has no visible window")
         if w.IsIconic(window):
             w.ShowWindow(window, w.SW_RESTORE)
+        if w.GetAncestor(w.GetForegroundWindow(), w.GA_ROOT) == window:
+            return    # AttachThreadInput below resets the app's key state: a Ctrl sent right after it could be lost
         # Windows only lets the foreground thread hand over the foreground: attach to its input queue for the call.
         current = w.GetForegroundWindow()
         theirs = w.GetWindowThreadProcessId(current, None) if current else 0
