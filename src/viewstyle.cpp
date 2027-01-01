@@ -734,6 +734,24 @@ namespace newui {
 		ctx.restore();
 	}
 
+	Size LabelStyle::textSize(float width) const {
+		if (text().empty()) {
+			return Size();
+		}
+		BLFont* blFont = resolvedFont().blFont();
+		if (blFont == nullptr || !blFont->is_valid()) {
+			throw std::runtime_error("LabelStyle::textSize: font not resolved to a valid BLFont");
+		}
+		const std::vector<std::string> lines = wordWrap() ? wrapLabelText(text(), *blFont, width) : std::vector<std::string>{ text() };
+		double widest = 0.0;
+		for (const std::string& line : lines) {
+			const double lineWidth = newui::textWidth(*blFont, line);
+			widest = lineWidth > widest ? lineWidth : widest;
+		}
+		const BLFontMetrics& fontMetrics = blFont->metrics();
+		return Size(static_cast<float>(widest), static_cast<float>((fontMetrics.ascent + fontMetrics.descent) * static_cast<double>(lines.size())));
+	}
+
 	void LabelStyle::paint(BLContext& ctx, const Size& size, bool highlighted, Rect& clientBounds) const {
 		ViewStyle::paint(ctx, size, highlighted, clientBounds);
 

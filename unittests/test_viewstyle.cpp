@@ -243,6 +243,20 @@ TEST(ViewStyle, NoBorderLeavesClientBoundsAtFullSize) {
 // crashing in a headless test (see controls.cpp) - every pre-existing
 // caller only ever ran from a live message pump where a RootView was
 // already guaranteed to exist, so this went unnoticed until then.
+TEST(LabelStyle, TextSizeIsWhatItsLinesNeed) {
+    newui::LabelStyle label;
+    EXPECT_EQ(label.textSize(100.0f), newui::Size());
+    label.setText("one two three four five six");
+    const newui::Size whole = label.textSize(10.0f);   // no wrapping: the width doesn't matter
+    EXPECT_GT(whole.width, 50.0f);
+    EXPECT_GT(whole.height, 5.0f);
+    label.setWordWrap(true);
+    EXPECT_EQ(label.textSize(whole.width + 1.0f), whole);
+    const newui::Size half = label.textSize(whole.width * 0.6f);
+    EXPECT_LE(half.width, whole.width * 0.6f);
+    EXPECT_FLOAT_EQ(half.height, whole.height * 2.0f);
+}
+
 TEST(ViewStyle, MarkDirtyDoesNotCrashWithNoLiveRootView) {
     auto* view = new newui::SubView();
     view->setStyle(std::make_unique<newui::ViewStyle>());

@@ -610,6 +610,10 @@ namespace newui {
 
         void paint(BLContext& ctx, const Size& size, bool highlighted, Rect& clientBounds) const override;
 
+        // The room text() needs as paint() draws it: its widest line, and the height of all lines. width: what wordWrap() breaks
+        // lines at; no matter without it. Nothing for an empty text.
+        Size textSize(float width) const;
+
     private:
         void applyTextRole() {
             Color color;
