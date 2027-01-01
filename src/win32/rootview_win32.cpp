@@ -372,7 +372,8 @@ namespace newui {
 			}
 			break;
 
-			case WM_LBUTTONDOWN: case WM_MBUTTONDOWN: case WM_RBUTTONDOWN: {
+			case WM_LBUTTONDOWN: case WM_MBUTTONDOWN: case WM_RBUTTONDOWN:
+			case WM_LBUTTONDBLCLK: case WM_MBUTTONDBLCLK: case WM_RBUTTONDBLCLK: {
 				// Signed: a captured drag that leaves the window above or to the left reports negative coordinates.
 				Point pt(static_cast<short>(LOWORD(lParam)), static_cast<short>(HIWORD(lParam)));
 				auto btnMask = translateButtonMask(wParam);
@@ -387,7 +388,12 @@ namespace newui {
 				}
 				*/
 
-				mouseDown(pt, btnMask, keyMask);
+				// Windows sends the double click in place of the second press, so everything after it is the same.
+				if (message == WM_LBUTTONDBLCLK || message == WM_MBUTTONDBLCLK || message == WM_RBUTTONDBLCLK) {
+					mouseDblClick(pt, btnMask, keyMask);
+				} else {
+					mouseDown(pt, btnMask, keyMask);
+				}
 
 				// mouseDown() above may have synchronously torn this
 				// window down (a target's own onMouseDown handler closing
@@ -417,7 +423,8 @@ namespace newui {
 					// WM_CAPTURECHANGED if something else steals it first).
 					// Not when the button is already up: a handler that ran a modal loop (a context menu) had its
 					// button-up eaten, and capturing now would swallow the next click anywhere else.
-					const int button = message == WM_LBUTTONDOWN ? VK_LBUTTON : (message == WM_MBUTTONDOWN ? VK_MBUTTON : VK_RBUTTON);
+					const int button = message == WM_LBUTTONDOWN || message == WM_LBUTTONDBLCLK ? VK_LBUTTON
+						: (message == WM_MBUTTONDOWN || message == WM_MBUTTONDBLCLK ? VK_MBUTTON : VK_RBUTTON);
 					if ((::GetKeyState(button) & 0x8000) != 0) {
 						::SetCapture(newui::win32::toHWND(viewHandle_));
 					} else {
@@ -557,30 +564,6 @@ namespace newui {
 				
 				mouseEnteredControl_ = false;   // the next move asks for WM_MOUSELEAVE again: it comes once per asking
 				mouseLeft(pt2, btnMask, keyMask);
-				result = true;
-			}
-			break;
-
-			case WM_LBUTTONDBLCLK: case WM_MBUTTONDBLCLK: case WM_RBUTTONDBLCLK: {
-
-				Point pt(static_cast<short>(LOWORD(lParam)), static_cast<short>(HIWORD(lParam)));
-				/*
-				Scrollable* scrollable = msg->control_->getScrollable();
-				if (NULL != scrollable) {
-					pt.x_ += scrollable->getHorizontalPosition();
-					pt.y_ += scrollable->getVerticalPosition();
-				}
-				*/
-				auto btnMask = translateButtonMask(wParam);
-				auto keyMask = translateKeyMask(wParam);
-
-				mouseDblClick(pt, btnMask, keyMask);
-				// See the WM_LBUTTONDOWN/etc. comment - mouseDblClick()
-				// re-establishes capturedSubView_ the same way mouseDown()
-				// does, since Windows sends WM_LBUTTONDBLCLK instead of a
-				// second WM_LBUTTONDOWN, so the Win32-level capture needs
-				// re-establishing here too.
-				::SetCapture(newui::win32::toHWND(viewHandle_));
 				result = true;
 			}
 			break;

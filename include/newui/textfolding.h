@@ -2,6 +2,8 @@
 
 #include <newui/controls.h>
 
+#include <optional>
+
 namespace newui {
 
     // A TextController with outlining: regions of the text (text::TextFold) that collapse to an
@@ -29,6 +31,15 @@ namespace newui {
         std::size_t count = 1;   // lines from there on; not used for Deleted
         ChangeMarkKind kind = ChangeMarkKind::Changed;
         bool operator==(const ChangeMark& other) const { return line == other.line && count == other.count && kind == other.kind; }
+    };
+
+    // How much a line, or some lines together, count for (a profiler's share of the time, say), drawn in the gutter's heat lane.
+    struct HeatMark {
+        std::size_t line = 0;    // 0-based text line
+        std::size_t count = 1;   // more: these lines together. A bracket beside them, the label on the first
+        float heat = 0.0f;       // 0 to 1: how strong the color is
+        std::string label;       // "12%": a color alone says too little
+        bool operator==(const HeatMark& other) const { return line == other.line && count == other.count && heat == other.heat && label == other.label; }
     };
 
     // What the gutter shows beside a text line in place of its number: numbers in columns of their own (say, a line's in two
@@ -88,6 +99,23 @@ namespace newui {
         Delegate<TextFoldingController, std::size_t> onChangeMarkClicked;
         // Where the lane is, in the owner's local space.
         Rect changeLane() const;
+
+        // The heat lane: a strip left of the line numbers for the marks below, as wide as their longest label. Off by default (the gutter is
+        // then as it was).
+        bool heatLaneVisible() const { return heatLaneVisible_; }
+        void setHeatLaneVisible(bool visible);
+        //@reflect ignore=true
+        const std::vector<HeatMark>& heatMarks() const { return heat_; }
+        // Replaces the marks, in line order; where a line has several, the label of the one with most lines is drawn. Moved by edits as the
+        // change marks are.
+        //@reflect ignore=true
+        void setHeatMarks(std::vector<HeatMark> marks);
+        // Where the lane is, in the owner's local space.
+        Rect heatLane() const;
+        // The text line beside a point (in the owner's local space) in the lane; nullopt: the point is elsewhere.
+        std::optional<std::size_t> heatLineAt(const Point& pt) const;
+        // Its color, for a host that says the same elsewhere.
+        static Color heatColor();
 
         // One for each text line, in place of the line numbers (and the fold markers); none: the line numbers. Not moved by
         // edits: for a text that is only read.
@@ -162,12 +190,13 @@ namespace newui {
         std::size_t stepOver(std::size_t offset, bool forward) const;
         void foldsChanged();
         void countTextLines();
-        // The lines are counted again after an edit at `offset`: the change marks below it move along.
+        // The lines are counted again after an edit at `offset`: the change and heat marks below it move along.
         void moveChanges(std::size_t offset);
 
         // x of the line numbers' right edge and the markers' column, in the owner's local space.
         struct GutterColumns {
             float markLeft = 0.0f;
+            float heatLeft = 0.0f;
             float numbersRight = 0.0f;
             float markerLeft = 0.0f;
             float changeLeft = 0.0f;
@@ -194,6 +223,10 @@ namespace newui {
         float linkMargin_ = 0.0f;
         bool overLink_ = false;
         CursorKind cursorBeforeLink_ = CursorKind::IBeam;
+        void drawHeat(BLContext& ctx, std::size_t textLine, const GutterColumns& columns, const BLRgba32& ink, float top, float bottom, float baseline) const;
+        std::vector<HeatMark> heat_;
+        std::size_t heatDigits_ = 0;   // the longest label
+        bool heatLaneVisible_ = false;
         bool changeLaneVisible_ = false;
         bool markColumnVisible_ = false;
         bool gutterVisible_ = true;
@@ -233,6 +266,7 @@ namespace newui {
         // TextControl's, then the placeholders' boxes and the gutter.
         void paint(BLContext& ctx) override;
 
+        // The heat marks on screen: kind "heat", text the label, detail its 1-based lines ("3" or "3-9").
         // The change marks on screen: kind "added", "changed" or "deleted", text its 1-based line. The line links: kind "link",
         // text the label, detail its 1-based line. The clickable gutter labels: kind "sign", text the sign, detail its 1-based line.
         void automationItems(std::vector<AutomationItem>& out) const override;

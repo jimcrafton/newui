@@ -14,6 +14,9 @@ namespace detail {
 
     std::string jsonQuote(const std::string& text);   // automation.cpp
 
+    // The number of the driver's last marker that came in as input; "idle" says it (automation.cpp).
+    void inputMarkSeen(int mark);
+
     // Whether root is in the window the user is working in.
     bool isInFront(const RootView& root);
 

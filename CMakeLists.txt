@@ -119,6 +119,13 @@ set(ASMJIT_DIR ${NEWUI_ASMJIT_DIR} CACHE PATH "" FORCE)
 
 add_subdirectory(${NEWUI_BLEND2D_DIR} ${CMAKE_CURRENT_BINARY_DIR}/3rdparty/blend2d)
 
+# A newer Blend2D is C++20 and asks it of everything that links it; its headers are used from C++17 here and in the projects above.
+foreach(newui_blend2d_target blend2d asmjit)
+    if(TARGET ${newui_blend2d_target})
+        set_property(TARGET ${newui_blend2d_target} PROPERTY INTERFACE_COMPILE_FEATURES "")
+    endif()
+endforeach()
+
 # zlib - Dependency
 # =================
 # Vendored under 3rdparty/ as a permanent part of the project (madler/zlib

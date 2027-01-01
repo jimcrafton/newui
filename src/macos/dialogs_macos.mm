@@ -369,7 +369,7 @@ namespace newui {
         }
     }
 
-    bool Dialog::showOpenFile(NativeWindowHandle owner, const FileDialogOptions& options, std::string& outPath) {
+    bool Dialog::nativeOpenFile(NativeWindowHandle owner, const FileDialogOptions& options, std::string& outPath) {
         if (NSApp == nil) {
             return false;
         }
@@ -384,7 +384,7 @@ namespace newui {
         }
     }
 
-    bool Dialog::showOpenFileMulti(NativeWindowHandle owner, const FileDialogOptions& options, std::vector<std::string>& outPaths) {
+    bool Dialog::nativeOpenFileMulti(NativeWindowHandle owner, const FileDialogOptions& options, std::vector<std::string>& outPaths) {
         if (NSApp == nil) {
             return false;
         }
@@ -402,7 +402,7 @@ namespace newui {
         }
     }
 
-    bool Dialog::showSaveFile(NativeWindowHandle owner, const FileDialogOptions& options, std::string& outPath, std::size_t* outFilter) {
+    bool Dialog::nativeSaveFile(NativeWindowHandle owner, const FileDialogOptions& options, std::string& outPath, std::size_t* outFilter) {
         if (NSApp == nil) {
             return false;
         }
@@ -420,7 +420,7 @@ namespace newui {
         }
     }
 
-    bool Dialog::showBrowseForFolder(NativeWindowHandle owner, const FileDialogOptions& options, std::string& outPath) {
+    bool Dialog::nativeBrowseForFolder(NativeWindowHandle owner, const FileDialogOptions& options, std::string& outPath) {
         if (NSApp == nil) {
             return false;
         }

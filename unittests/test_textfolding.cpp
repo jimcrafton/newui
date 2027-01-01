@@ -1190,6 +1190,77 @@ TEST(TextFoldingControl, ChangeMarksMoveWithLinesAddedAndTakenOut) {
     EXPECT_EQ(folding.changeMarks()[1].line, 0u);
 }
 
+TEST(TextFoldingControl, HeatLaneIsAsWideAsItsLabelsAndTellsItsLines) {
+    TestOwner owner;
+    auto& control = *owner.make<TextFoldingControl>();
+    control.setBounds(Rect(0, 0, 300, 200));
+    control.setText(u"a\nb\nc\nd\ne");
+    TextFoldingController& folding = *control.foldingController();
+    folding.setMarkColumnVisible(true);
+    folding.setChangeLaneVisible(true);
+    const float before = folding.gutterWidth();
+    folding.setHeatMarks({ { 1, 3, 0.5f, "31%" }, { 1, 1, 0.1f, "4%" }, { 2, 1, 0.4f, "4.1%" } });
+    EXPECT_FLOAT_EQ(folding.gutterWidth(), before) << "off until it is asked for";
+    EXPECT_FALSE(folding.heatLineAt(Point(20.0f, 5.0f)));
+    EXPECT_FLOAT_EQ(folding.heatLane().width(), 0.0f);
+    folding.setHeatLaneVisible(true);
+    const Rect lane = folding.heatLane();
+    EXPECT_NEAR(folding.gutterWidth(), before + lane.width(), 1.01f);
+    EXPECT_GE(lane.left(), 16.0f) << "right of the mark column, which stays";
+    EXPECT_LT(lane.right(), folding.changeLane().left());
+    folding.setHeatMarks({ { 1, 3, 0.5f, "31%" }, { 1, 1, 0.1f, "4%" }, { 2, 1, 0.4f, "4%" } });
+    EXPECT_LT(folding.heatLane().width(), lane.width());
+
+    folding.ensureLayoutUpToDate();
+    const float x = folding.heatLane().left() + 2.0f;
+    const float height = folding.layoutEngine().lineTop(1);
+    EXPECT_EQ(folding.heatLineAt(Point(x, height * 2.5f)), 2u);
+    EXPECT_FALSE(folding.heatLineAt(Point(x, height * 5.5f))) << "below the text";
+    EXPECT_FALSE(folding.heatLineAt(Point(folding.textArea().left() + 2.0f, height * 2.5f)));
+
+    std::vector<AutomationItem> items;
+    control.automationItems(items);
+    ASSERT_EQ(items.size(), 3u);
+    EXPECT_EQ(items[0].kind, "heat");
+    EXPECT_EQ(items[0].text, "31%");
+    EXPECT_EQ(items[0].detail, "2-4");
+    EXPECT_EQ(items[2].detail, "3");
+    EXPECT_GE(items[0].bounds.left(), folding.heatLane().left());
+
+    // It is drawn: the line's strip has the heat's color, a line without a mark hasn't.
+    BLImage image(300, 200, BL_FORMAT_PRGB32);
+    BLContext ctx(image);
+    folding.drawGutter(ctx);
+    ctx.end();
+    BLImageData data;
+    ASSERT_EQ(image.get_data(&data), BL_SUCCESS);
+    const auto pixel = [&](float px, float py) {
+        return BLRgba32(reinterpret_cast<const std::uint32_t*>(static_cast<const std::uint8_t*>(data.pixel_data) + static_cast<int>(py) * data.stride)[static_cast<int>(px)]);
+    };
+    const float strip = folding.heatLane().left() + 6.0f;
+    EXPECT_GT(static_cast<int>(pixel(strip, height * 2.5f).r()) - static_cast<int>(pixel(strip, height * 2.5f).b()), 60);
+    EXPECT_LT(std::abs(static_cast<int>(pixel(strip, height * 4.5f).r()) - static_cast<int>(pixel(strip, height * 4.5f).b())), 30);
+}
+
+TEST(TextFoldingControl, HeatMarksMoveWithLinesAddedAndTakenOut) {
+    TestOwner owner;
+    auto& control = *owner.make<TextFoldingControl>();
+    control.setBounds(Rect(0, 0, 300, 200));
+    control.setText(u"a\nb\nc\nd\ne");
+    TextFoldingController& folding = *control.foldingController();
+    folding.setHeatMarks({ { 1, 3, 0.5f, "31%" }, { 3, 1, 0.5f, "4%" } });
+    control.model().insert(4, u"x\ny\n");   // before "c", in the three lines
+    EXPECT_EQ(folding.heatMarks()[0].line, 1u);
+    EXPECT_EQ(folding.heatMarks()[0].count, 5u);
+    EXPECT_EQ(folding.heatMarks()[1].line, 5u);
+    control.model().insert(0, u"new\n");
+    EXPECT_EQ(folding.heatMarks()[0].line, 2u);
+    EXPECT_EQ(folding.heatMarks()[0].count, 5u);
+    control.model().remove(text::TextRange(0, control.model().length()));
+    EXPECT_EQ(folding.heatMarks()[0].line, 0u);
+    EXPECT_EQ(folding.heatMarks()[0].count, 1u);
+}
+
 TEST(TextControllerSecure, LaysOutDotsNotTheText) {
     TestOwner owner;
     auto& field = *owner.make<TextField>();

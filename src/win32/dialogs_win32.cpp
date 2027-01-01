@@ -237,7 +237,7 @@ DialogResult Dialog::showMessageBox(NativeWindowHandle ownerNative, const std::s
     }
 }
 
-bool Dialog::showOpenFile(NativeWindowHandle ownerNative, const FileDialogOptions& options, std::string& outPath) {
+bool Dialog::nativeOpenFile(NativeWindowHandle ownerNative, const FileDialogOptions& options, std::string& outPath) {
     HWND owner = newui::win32::toHWND(ownerNative);
     ComScope com;
     if (!com.valid()) {
@@ -259,7 +259,7 @@ bool Dialog::showOpenFile(NativeWindowHandle ownerNative, const FileDialogOption
     return result;
 }
 
-bool Dialog::showOpenFileMulti(NativeWindowHandle ownerNative, const FileDialogOptions& options, std::vector<std::string>& outPaths) {
+bool Dialog::nativeOpenFileMulti(NativeWindowHandle ownerNative, const FileDialogOptions& options, std::vector<std::string>& outPaths) {
     HWND owner = newui::win32::toHWND(ownerNative);
     ComScope com;
     if (!com.valid()) {
@@ -305,7 +305,7 @@ bool Dialog::showOpenFileMulti(NativeWindowHandle ownerNative, const FileDialogO
     return result;
 }
 
-bool Dialog::showSaveFile(NativeWindowHandle ownerNative, const FileDialogOptions& options, std::string& outPath, std::size_t* outFilter) {
+bool Dialog::nativeSaveFile(NativeWindowHandle ownerNative, const FileDialogOptions& options, std::string& outPath, std::size_t* outFilter) {
     HWND owner = newui::win32::toHWND(ownerNative);
     ComScope com;
     if (!com.valid()) {
@@ -334,7 +334,7 @@ bool Dialog::showSaveFile(NativeWindowHandle ownerNative, const FileDialogOption
     return result;
 }
 
-bool Dialog::showBrowseForFolder(NativeWindowHandle ownerNative, const FileDialogOptions& options, std::string& outPath) {
+bool Dialog::nativeBrowseForFolder(NativeWindowHandle ownerNative, const FileDialogOptions& options, std::string& outPath) {
     HWND owner = newui::win32::toHWND(ownerNative);
     ComScope com;
     if (!com.valid()) {

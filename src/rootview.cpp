@@ -1171,16 +1171,20 @@ namespace newui {
 	{
 		onMouseDblClick(*this, pt, btnMask, keyMask);
 
-		// Windows doesn't send a fresh WM_LBUTTONDOWN for the second
-		// click of a double-click (WM_LBUTTONDBLCLK stands in for it), so
-		// this re-establishes capture/focus exactly like mouseDown() does -
-		// otherwise a click-drag starting on a double-click would have no
-		// capturedSubView_ to route through.
+		// Windows sends this in place of the second press of a double click, so it is a press for a view that does not listen to
+		// double clicks: a button clicked twice quickly is clicked twice.
 		Point localPt;
 		SubView* target = resolveInteractiveHit(pt, localPt);
+		if (target != nullptr ? target->onMouseDblClick.empty() : onMouseDblClick.empty()) {
+			mouseDown(pt, btnMask, keyMask);
+			return;
+		}
+
 		capturedSubView_ = target;
-		// See mouseDown()'s own comment - same capture-vs-focus split.
-		setFocusedSubView(UIInputManager::instance().resolveClickFocusTarget(target));
+		pressTakesFocus_ = target == nullptr || target->clickTakesFocus();
+		if (pressTakesFocus_) {
+			setFocusedSubView(UIInputManager::instance().resolveClickFocusTarget(target));
+		}
 
 		if (target != nullptr) {
 			if (!target->isDesignTime()) {

@@ -1492,6 +1492,53 @@ TEST(RootViewDesignTimeGating, MouseUpWithoutCaptureIgnoresADesignTimeChild) {
     delete root;
 }
 
+// The second press of a quick double click arrives as mouseDblClick(), never as a second mouseDown().
+TEST(RootViewDoubleClick, IsAPressForAViewThatDoesNotListenToDoubleClicks) {
+    auto* root = new TestableRootView(nullptr, newui::Rect(0, 0, 200, 200), "root");
+    auto* button = new newui::Button();
+    button->setBounds(newui::Rect(10, 10, 80, 30));
+    button->setVisible(true);
+    root->addChild(button);
+    int clicks = 0, rootDowns = 0, rootDoubles = 0;
+    button->onClick.add([&](newui::Control&) { ++clicks; return newui::SyncReturn(newui::SyncReturn::Handled); });
+    root->onMouseDown.add([&](newui::View&, const newui::Point&, std::uint32_t, std::uint32_t) { ++rootDowns; return newui::SyncReturn(newui::SyncReturn::Handled); });
+    root->onMouseDblClick.add([&](newui::View&, const newui::Point&, std::uint32_t, std::uint32_t) { ++rootDoubles; return newui::SyncReturn(newui::SyncReturn::Handled); });
+
+    const newui::Point at(20, 20);
+    root->mouseDown(at, 1, 0);
+    root->mouseUp(at, 1, 0);
+    root->mouseDblClick(at, 1, 0);
+    EXPECT_EQ(root->capturedSubView(), button);
+    root->mouseUp(at, 1, 0);
+
+    EXPECT_EQ(clicks, 2);
+    EXPECT_EQ(rootDowns, 2);
+    EXPECT_EQ(rootDoubles, 1);
+
+    root->destroy();
+    delete root;
+}
+
+TEST(RootViewDoubleClick, StaysADoubleClickForAViewThatListens) {
+    auto* root = new TestableRootView(nullptr, newui::Rect(0, 0, 200, 200), "root");
+    auto* child = new newui::SubView();
+    child->setBounds(newui::Rect(10, 10, 50, 50));
+    child->setVisible(true);
+    root->addChild(child);
+    int downs = 0, doubles = 0;
+    child->onMouseDown.add([&](newui::View&, const newui::Point&, std::uint32_t, std::uint32_t) { ++downs; return newui::SyncReturn(newui::SyncReturn::Handled); });
+    child->onMouseDblClick.add([&](newui::View&, const newui::Point&, std::uint32_t, std::uint32_t) { ++doubles; return newui::SyncReturn(newui::SyncReturn::Handled); });
+
+    root->mouseDblClick(newui::Point(20, 20), 1, 0);
+    EXPECT_EQ(root->capturedSubView(), child);
+
+    EXPECT_EQ(downs, 0);
+    EXPECT_EQ(doubles, 1);
+
+    root->destroy();
+    delete root;
+}
+
 TEST(RootViewDesignTimeGating, MouseDblClickDoesNotDispatchToADesignTimeChildButStillCapturesIt) {
     ResetMouseEvents();
     auto* root = new TestableRootView(nullptr, newui::Rect(0, 0, 200, 200), "root");

@@ -262,6 +262,9 @@ strict readers refuse. In the vendored copy the two lines `s1 %= kAdler32Divisor
 `if (size)` block, to just before `return s1 | (s2 << 16);`. Writing that block's loop as `for (size_t i = 0; i < size; i++)` over `data[i]` also
 avoids it. `ImageDecode.ReadsEveryRowOfWhatBlend2dWrites` in `newui_tests` tells whether the fix is there.
 
+A newer Blend2D or AsmJit may ask for C++20 of everything that links it. newui is C++17 and its `CMakeLists.txt` takes that request away; the
+library itself is still compiled as it asks.
+
 To keep the choice to yourself, put it in a `CMakeUserPresets.json` beside the project's `CMakePresets.json` (git ignores it). For curvy, whose
 presets include `x64-release`; the new preset has a build folder of its own:
 

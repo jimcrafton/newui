@@ -18,8 +18,9 @@ Sources of truth: `D:\code\newui-demos\automation.md` (protocol v1, writing/cust
 | `caret name` | `line`, `column` (1-based), `offset` |
 | `menuBar name` | top-level menu button rects |
 | `popupMenu` | open native popup's items (answered off the UI thread, works inside a modal menu) |
+| `answerFileDialog path`, `fileDialogAnswers` | the next native file dialog is not shown, the app gets `path`; how many are still `waiting` (driver: `answer_file_dialog(path, open_it)`) |
 | `screenshot name path` | RootView to `.bmp` |
-| `idle` | replies when the run loop is empty (cannot answer while a native menu is open) |
+| `idle` | replies when the run loop is empty (cannot answer while a native menu is open); `inputMark`: the number of the last marker key that came in (Windows: the driver sends one after its input, so `wait_idle` does not return while input is still on its way) |
 
 ## Driver API (`newui_guitest.App`, Python)
 

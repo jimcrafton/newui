@@ -89,7 +89,7 @@ namespace detail {
     // RAII wrapper around OpenClipboard()/CloseClipboard(). The clipboard
     // is a single, process-wide, briefly-lockable resource another
     // process can be holding at the moment this is constructed - the
-    // constructor retries a few times with a short delay before giving
+    // constructor retries for about half a second before giving
     // up, since a competing OpenClipboard() is normally released almost
     // immediately. Unlike the two wrappers above, there's no pointer-shaped
     // resource here to hand off to std::unique_ptr - just a scope to
@@ -100,7 +100,7 @@ namespace detail {
         // Tries OpenClipboard(owner) up to maxAttempts times, waiting
         // retryDelay between attempts. Throws std::runtime_error if every
         // attempt fails.
-        explicit ClipboardScope(HWND owner = nullptr, unsigned maxAttempts = 5,
+        explicit ClipboardScope(HWND owner = nullptr, unsigned maxAttempts = 50,
             std::chrono::milliseconds retryDelay = std::chrono::milliseconds(10));
 
         ~ClipboardScope();

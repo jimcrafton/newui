@@ -40,6 +40,55 @@ TEST(Dialog, StartsUnclosedWithNoResult) {
     EXPECT_EQ(dialog.dialogHandle(), nullptr);
 }
 
+TEST(Dialog, EveryFileDialogIsAnnouncedAndAListenerCanKeepItClosed) {
+    using Kind = newui::FileDialogRequest::Kind;
+    std::vector<Kind> kinds;
+    std::vector<std::string> titles;
+    newui::Connection connection = newui::Dialog::onFileDialogOpening().add([&](newui::FileDialogRequest& request) {
+        kinds.push_back(request.kind);
+        titles.push_back(request.options.title);
+        request.cancelled = true;
+        return newui::SyncReturn(newui::SyncReturn::Ignored);
+    });
+    newui::FileDialogOptions options;
+    options.title = "Pick";
+    std::string path = "as it was";
+    std::vector<std::string> paths;
+    EXPECT_FALSE(newui::Dialog::showOpenFile(nullptr, options, path));
+    EXPECT_FALSE(newui::Dialog::showOpenFileMulti(nullptr, options, paths));
+    EXPECT_FALSE(newui::Dialog::showSaveFile(nullptr, options, path));
+    EXPECT_FALSE(newui::Dialog::showBrowseForFolder(nullptr, options, path));
+    EXPECT_EQ(kinds, (std::vector<Kind>{Kind::Open, Kind::OpenMulti, Kind::Save, Kind::Folder}));
+    EXPECT_EQ(titles, std::vector<std::string>(4, "Pick"));
+    EXPECT_EQ(path, "as it was");
+    connection.disconnect();
+}
+
+TEST(Dialog, AListenerCanAnswerAFileDialogInstead) {
+    newui::Connection connection = newui::Dialog::onFileDialogOpening().add([&](newui::FileDialogRequest& request) {
+        request.answer = {"one", "two"};
+        return newui::SyncReturn(newui::SyncReturn::Ignored);
+    });
+    newui::FileDialogOptions options;
+    options.filters = {{"A", "*.a"}, {"B", "*.b"}};
+    options.filter = 1;
+    std::string opened;
+    std::string saved;
+    std::string folder;
+    std::vector<std::string> several;
+    std::size_t filter = 7;
+    EXPECT_TRUE(newui::Dialog::showOpenFile(nullptr, options, opened));
+    EXPECT_TRUE(newui::Dialog::showOpenFileMulti(nullptr, options, several));
+    EXPECT_TRUE(newui::Dialog::showSaveFile(nullptr, options, saved, &filter));
+    EXPECT_TRUE(newui::Dialog::showBrowseForFolder(nullptr, options, folder));
+    EXPECT_EQ(opened, "one");
+    EXPECT_EQ(several, (std::vector<std::string>{"one", "two"}));
+    EXPECT_EQ(saved, "one");
+    EXPECT_EQ(filter, 1u);
+    EXPECT_EQ(folder, "one");
+    connection.disconnect();
+}
+
 TEST(Dialog, CloseBeforeShowFinalizesImmediately) {
     newui::Dialog dialog;
 

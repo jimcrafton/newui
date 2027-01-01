@@ -7,6 +7,8 @@
 #include "newui/runloop.h"
 #include "newui/utils.h"
 
+#include <optional>
+
 namespace newui {
 
 Dialog::Dialog() {
@@ -52,6 +54,61 @@ SyncReturn Dialog::handleFrameClosed(Frame&) {
     closed_ = true;
     onClosed(*this);
     return SyncReturn::Handled;
+}
+
+Dialog::FileDialogDelegate& Dialog::onFileDialogOpening() {
+    static FileDialogDelegate opening;
+    return opening;
+}
+
+namespace {
+
+// What a listener decided instead of the dialog: false when it was cancelled, true with paths when it was answered. Nothing: it opens.
+std::optional<bool> decided(FileDialogRequest::Kind kind, const FileDialogOptions& options, std::vector<std::string>& paths) {
+    FileDialogRequest request{kind, options};
+    Dialog::onFileDialogOpening()(request);
+    if (request.cancelled) {
+        return false;
+    }
+    if (request.answer.empty()) {
+        return std::nullopt;
+    }
+    paths = request.answer;
+    return true;
+}
+
+std::optional<bool> decided(FileDialogRequest::Kind kind, const FileDialogOptions& options, std::string& path) {
+    std::vector<std::string> paths;
+    const std::optional<bool> result = decided(kind, options, paths);
+    if (!paths.empty()) {
+        path = paths.front();
+    }
+    return result;
+}
+
+}
+
+bool Dialog::showOpenFile(NativeWindowHandle owner, const FileDialogOptions& options, std::string& outPath) {
+    const std::optional<bool> done = decided(FileDialogRequest::Kind::Open, options, outPath);
+    return done ? *done : nativeOpenFile(owner, options, outPath);
+}
+
+bool Dialog::showOpenFileMulti(NativeWindowHandle owner, const FileDialogOptions& options, std::vector<std::string>& outPaths) {
+    const std::optional<bool> done = decided(FileDialogRequest::Kind::OpenMulti, options, outPaths);
+    return done ? *done : nativeOpenFileMulti(owner, options, outPaths);
+}
+
+bool Dialog::showSaveFile(NativeWindowHandle owner, const FileDialogOptions& options, std::string& outPath, std::size_t* outFilter) {
+    const std::optional<bool> done = decided(FileDialogRequest::Kind::Save, options, outPath);
+    if (done && *done && outFilter != nullptr) {
+        *outFilter = options.filter;
+    }
+    return done ? *done : nativeSaveFile(owner, options, outPath, outFilter);
+}
+
+bool Dialog::showBrowseForFolder(NativeWindowHandle owner, const FileDialogOptions& options, std::string& outPath) {
+    const std::optional<bool> done = decided(FileDialogRequest::Kind::Folder, options, outPath);
+    return done ? *done : nativeBrowseForFolder(owner, options, outPath);
 }
 
 bool Dialog::show() {

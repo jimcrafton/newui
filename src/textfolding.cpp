@@ -49,11 +49,14 @@ namespace newui {
         constexpr float kMarkGlyphSize = 10.0f;
         constexpr float kChangeLaneWidth = 8.0f;    // the optional change bars, before the edge
         constexpr float kChangeBarWidth = 4.0f;
+        constexpr float kHeatStrip = 4.0f;          // the optional heat lane, before the numbers: a strip and a label
+        constexpr float kHeatGap = 4.0f;            // before, between and after them
         constexpr float kLinkPad = 9.0f;            // each side of a line link
         // No theme role is an added green or a changed blue: fixed, readable on light and dark.
         constexpr std::uint32_t kAddedColor = 0xFF3FA45Bu;
         constexpr std::uint32_t kChangedColor = 0xFF3B8EDBu;
         constexpr std::uint32_t kDeletedColor = 0xFFD9534Fu;
+        constexpr std::uint32_t kHeatColor = 0xFFE8832Au;
 
         std::size_t digitCount(std::size_t value) {
             std::size_t digits = 1;
@@ -165,6 +168,56 @@ namespace newui {
     Rect TextFoldingController::changeLane() const {
         const Rect client = control().getClientBounds();
         return changeLaneVisible_ && gutterVisible_ ? Rect(gutterColumns().changeLeft, client.top(), kChangeLaneWidth, client.height()) : Rect();
+    }
+
+    void TextFoldingController::setHeatLaneVisible(bool visible) {
+        if (heatLaneVisible_ != visible) {
+            heatLaneVisible_ = visible;
+            foldsChanged();
+        }
+    }
+
+    void TextFoldingController::setHeatMarks(std::vector<HeatMark> marks) {
+        if (heat_ == marks) {
+            return;
+        }
+        heat_ = std::move(marks);
+        std::size_t digits = 0;
+        for (const HeatMark& mark : heat_) {
+            digits = std::max(digits, mark.label.size());
+        }
+        const bool resized = digits != heatDigits_ && heatLaneVisible_;
+        heatDigits_ = digits;
+        if (resized) {
+            foldsChanged();
+        } else {
+            control().style().markDirty();
+        }
+    }
+
+    Rect TextFoldingController::heatLane() const {
+        if (!heatLaneVisible_ || !gutterVisible_) {
+            return Rect();
+        }
+        const Rect client = control().getClientBounds();
+        const float width = kHeatGap + kHeatStrip + kHeatGap + static_cast<float>(heatDigits_) * resolvedFont().measureText("0").width;
+        return Rect(gutterColumns().heatLeft, client.top(), width, client.height());
+    }
+
+    std::optional<std::size_t> TextFoldingController::heatLineAt(const Point& pt) const {
+        const text::TextLayoutEngine& engine = layoutEngine();
+        if (!heatLane().contains(pt) || engine.lineCount() == 0) {
+            return std::nullopt;
+        }
+        const float y = pt.y - control().getClientBounds().top() + scrollOffsetY();
+        if (y >= engine.contentHeight()) {
+            return std::nullopt;
+        }
+        return engine.lineNumber(engine.lineAtY(y));
+    }
+
+    Color TextFoldingController::heatColor() {
+        return Color(BLRgba32(kHeatColor));
     }
 
     void TextFoldingController::setLineLinks(std::vector<LineLinks> links) {
@@ -292,16 +345,21 @@ namespace newui {
     void TextFoldingController::moveChanges(std::size_t offset) {
         const std::size_t before = textLineCount_;
         countTextLines();
-        if (changes_.empty() || textLineCount_ == before) {
+        if ((changes_.empty() && heat_.empty()) || textLineCount_ == before) {
             return;
         }
         const std::size_t edited = model().storage().lineOfOffset(offset);
+        const auto movedTo = [&](std::size_t line) {
+            const std::size_t moved = line + textLineCount_;
+            return line <= edited ? line : moved > before + edited ? moved - before : edited;
+        };
         for (ChangeMark& mark : changes_) {
-            if (mark.line <= edited) {
-                continue;
-            }
-            const std::size_t moved = mark.line + textLineCount_;
-            mark.line = moved > before + edited ? moved - before : edited;
+            mark.line = movedTo(mark.line);
+        }
+        for (HeatMark& mark : heat_) {
+            const std::size_t last = movedTo(mark.line + mark.count - 1);
+            mark.line = movedTo(mark.line);
+            mark.count = last - mark.line + 1;
         }
     }
 
@@ -317,7 +375,9 @@ namespace newui {
                 numbers += static_cast<float>(column) * digit + kNumbersGap;
             }
         }
-        columns.numbersRight = columns.markLeft + (markColumnVisible_ ? kMarkColumnWidth : 0.0f) + kGutterPad + numbers;
+        columns.heatLeft = columns.markLeft + (markColumnVisible_ ? kMarkColumnWidth : 0.0f);
+        const float heat = heatLaneVisible_ ? kHeatGap + kHeatStrip + kHeatGap + static_cast<float>(heatDigits_) * digit : 0.0f;
+        columns.numbersRight = columns.heatLeft + heat + kGutterPad + numbers;
         columns.markerLeft = columns.numbersRight + kNumbersGap;
         columns.changeLeft = columns.markerLeft + (labels_.empty() ? kMarkerSize + kEdgeInset : 0.0f);
         columns.edge = columns.changeLeft + (changeLaneVisible_ ? kChangeLaneWidth : 0.0f);
@@ -435,6 +495,46 @@ namespace newui {
         }
     }
 
+    void TextFoldingController::drawHeat(BLContext& ctx, std::size_t textLine, const GutterColumns& columns, const BLRgba32& ink, float top, float bottom,
+                                         float baseline) const {
+        const HeatMark* labelled = nullptr;
+        const double x = std::floor(columns.heatLeft + kHeatGap);
+        const double right = heatLane().right();
+        const auto shade = [](float heat, float weakest, float strongest) {
+            const float part = heat < 0.0f ? 0.0f : heat > 1.0f ? 1.0f : heat;
+            return BLRgba32((kHeatColor & 0x00FFFFFFu) | static_cast<std::uint32_t>((weakest + (strongest - weakest) * part) * 255.0f) << 24);
+        };
+        for (const HeatMark& mark : heat_) {
+            if (mark.line > textLine) {
+                break;   // in line order
+            }
+            if (textLine >= mark.line + mark.count) {
+                continue;
+            }
+            if (mark.count > 1) {
+                // A bracket: its line beside all of them, its ends pointing at the first and the last.
+                const double left = std::floor(columns.heatLeft) + 1.0;
+                ctx.fill_rect(BLRect(left, textLine == mark.line ? top + 2.0 : top, 1.0, bottom - top - (textLine == mark.line ? 2.0 : 0.0)), BLRgba32(kHeatColor));
+                if (textLine == mark.line) {
+                    ctx.fill_rect(BLRect(left, top + 2.0, kHeatGap, 1.0), BLRgba32(kHeatColor));
+                }
+                if (textLine + 1 == mark.line + mark.count) {
+                    ctx.fill_rect(BLRect(left, bottom - 2.0, kHeatGap, 1.0), BLRgba32(kHeatColor));
+                }
+            } else {
+                ctx.fill_rect(BLRect(x, top, right - x, bottom - top), shade(mark.heat, 0.06f, 0.45f));
+                ctx.fill_rect(BLRect(x, top, kHeatStrip, bottom - top), shade(mark.heat, 0.35f, 1.0f));
+            }
+            if (mark.line == textLine && !mark.label.empty() && (labelled == nullptr || mark.count > labelled->count)) {
+                labelled = &mark;
+            }
+        }
+        if (labelled != nullptr) {
+            ctx.set_fill_style(ink);
+            fillText(ctx, pixelSnappedText(ctx, BLPoint(right - resolvedFont().measureText(labelled->label).width, baseline)), *resolvedFont().blFont(), labelled->label);
+        }
+    }
+
     void TextFoldingController::drawGutter(BLContext& ctx) const {
         const Rect client = control().getClientBounds();
         BLFont* blFont = resolvedFont().blFont();
@@ -482,6 +582,10 @@ namespace newui {
             const float baseline = top + engine.lineBaseline(line);
             const float bottom = line + 1 < engine.lineCount() ? client.top() + engine.lineTop(line + 1) - scrollOffsetY()
                 : top + engine.contentHeight() - engine.lineTop(line);
+            if (heatLaneVisible_ && !heat_.empty()) {
+                drawHeat(ctx, engine.lineNumber(line), columns, ink.toBLRgba32(), top, bottom, baseline);
+                ctx.set_fill_style(color);
+            }
             const std::string number = labels_.empty() ? std::to_string(engine.lineNumber(line) + 1) : std::string();
             if (engine.lineNumber(line) < labels_.size()) {
                 drawLabel(ctx, labels_[engine.lineNumber(line)], color, columns.numbersRight, top, bottom, baseline);
@@ -820,6 +924,25 @@ namespace newui {
                 item.detail = std::to_string(textLine + 1);
                 item.bounds = Rect(getClientBounds().left(), top, folding->gutterWidth(), engine.lineHeight(line));
                 out.push_back(std::move(item));
+            }
+        }
+        if (folding->heatLaneVisible()) {
+            const Rect heat = folding->heatLane();
+            for (std::size_t line = engine.lineAtY(folding->scrollOffsetY()); line < engine.lineCount(); ++line) {
+                const float top = heat.top() + engine.lineTop(line) - folding->scrollOffsetY();
+                if (top >= heat.bottom()) {
+                    break;
+                }
+                for (const HeatMark& mark : folding->heatMarks()) {
+                    if (mark.line == engine.lineNumber(line)) {
+                        AutomationItem item;
+                        item.kind = "heat";
+                        item.text = mark.label;
+                        item.detail = std::to_string(mark.line + 1) + (mark.count > 1 ? "-" + std::to_string(mark.line + mark.count) : std::string());
+                        item.bounds = Rect(heat.left(), top, heat.width(), engine.lineBaseline(line));
+                        out.push_back(std::move(item));
+                    }
+                }
             }
         }
         if (!folding->changeLaneVisible()) {
