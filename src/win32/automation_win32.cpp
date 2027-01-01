@@ -25,6 +25,21 @@ constexpr const char* kPipePrefix = "\\\\.\\pipe\\";
 // The UI loop's thread (set by start); 0 when no server runs, then the calling thread is the one asked about.
 std::atomic<DWORD> uiThreadId{0};
 
+// SendInput returns before its events are in the app's queue. The driver ends its input with the release of a key that does not
+// exist, its number in the scan code: Windows keeps input in order, so once that is here, all before it is too.
+constexpr WPARAM kMarkKey = 0xE8;
+HHOOK markHook = nullptr;
+
+LRESULT CALLBACK takeInputMark(int code, WPARAM removed, LPARAM param) {
+    MSG* message = reinterpret_cast<MSG*>(param);
+    if (code == HC_ACTION && removed == PM_REMOVE && message->wParam == kMarkKey &&
+        (message->message == WM_KEYUP || message->message == WM_SYSKEYUP)) {
+        inputMarkSeen(int((message->lParam >> 16) & 0xFF));
+        message->message = WM_NULL;
+    }
+    return ::CallNextHookEx(nullptr, code, removed, param);
+}
+
 HWND openPopupMenuWindow() {
     struct Search { HWND found = nullptr; } search;
     const DWORD thread = uiThreadId != 0 ? uiThreadId.load() : ::GetCurrentThreadId();
@@ -198,6 +213,7 @@ bool startAutomationServer(const std::string& name, std::size_t uiThread, std::f
         return false;
     }
     pipeHandle = pipe;
+    markHook = ::SetWindowsHookExW(WH_GETMESSAGE, takeInputMark, nullptr, uiThreadId);
     serverThread = std::thread([pipe, answer]() {
         while (running) {
             bool connected = ::ConnectNamedPipe(pipe, nullptr) || ::GetLastError() == ERROR_PIPE_CONNECTED;
@@ -217,6 +233,10 @@ bool startAutomationServer(const std::string& name, std::size_t uiThread, std::f
 void stopAutomationServer() {
     if (!running.exchange(false)) {
         return;
+    }
+    if (markHook != nullptr) {
+        ::UnhookWindowsHookEx(markHook);
+        markHook = nullptr;
     }
     HANDLE pipe = pipeHandle.exchange(INVALID_HANDLE_VALUE);
     if (pipe != INVALID_HANDLE_VALUE) {

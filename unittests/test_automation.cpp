@@ -1,6 +1,7 @@
 #include "newui/automation.h"
 #include "newui/win32/winheaders.h"
 #include "newui/controls.h"
+#include "newui/dialogs.h"
 #include "newui/menus.h"
 #include "newui/rootview.h"
 #include "newui/runloop.h"
@@ -41,6 +42,19 @@ bool contains(const std::string& text, const std::string& part) {
     return text.find(part) != std::string::npos;
 }
 
+}
+
+TEST(AutomationIdle, SaysTheLastMarkerKeyThatCameInAndKeepsItFromTheApp) {
+    RunLoop& loop = RunLoop::current();
+    ASSERT_TRUE(Automation::start("newuiTestMark" + std::to_string(::GetCurrentProcessId()), loop));
+    ::PostThreadMessageW(::GetCurrentThreadId(), WM_KEYUP, 0xE8, LPARAM(7) << 16);
+    MSG message = {};
+    EXPECT_TRUE(::PeekMessageW(&message, nullptr, WM_KEYUP, WM_KEYUP, PM_NOREMOVE));
+    EXPECT_FALSE(contains(Automation::handle("{\"cmd\":\"idle\"}"), "\"inputMark\":7")) << "still in the queue";
+    EXPECT_TRUE(::PeekMessageW(&message, nullptr, WM_KEYUP, WM_KEYUP, PM_REMOVE));
+    EXPECT_EQ(UINT(WM_NULL), message.message);
+    EXPECT_TRUE(contains(Automation::handle("{\"cmd\":\"idle\"}"), "\"inputMark\":7"));
+    Automation::stop();
 }
 
 TEST(AutomationRegistry, ADestroyedRootIsForgottenSoItsViewsAreNotLookedUpAfterwards) {
@@ -239,4 +253,18 @@ TEST_F(AutomationFixture, MenuBarListsItsTopLevelButtons) {
 #ifdef _WIN32   // TODO(macport): popupMenu
     EXPECT_TRUE(contains(Automation::handle("{\"cmd\":\"popupMenu\"}"), "no menu is open"));
 #endif
+}
+
+TEST(Automation, AnswersTheNextFileDialogsInOrder) {
+    EXPECT_TRUE(contains(Automation::handle("{\"cmd\":\"answerFileDialog\"}"), "\"ok\":false")) << "it needs a path";
+    EXPECT_TRUE(contains(Automation::handle("{\"cmd\":\"answerFileDialog\",\"path\":\"a.txt\"}"), "\"ok\":true"));
+    EXPECT_TRUE(contains(Automation::handle("{\"cmd\":\"answerFileDialog\",\"path\":\"b.txt\"}"), "\"ok\":true"));
+    EXPECT_TRUE(contains(Automation::handle("{\"cmd\":\"fileDialogAnswers\"}"), "\"waiting\":2"));
+
+    std::string path;
+    EXPECT_TRUE(Dialog::showOpenFile(nullptr, FileDialogOptions(), path));
+    EXPECT_EQ(path, "a.txt");
+    EXPECT_TRUE(Dialog::showSaveFile(nullptr, FileDialogOptions(), path));
+    EXPECT_EQ(path, "b.txt");
+    EXPECT_TRUE(contains(Automation::handle("{\"cmd\":\"fileDialogAnswers\"}"), "\"waiting\":0"));
 }

@@ -64,6 +64,31 @@ TEST(Dialog, EveryFileDialogIsAnnouncedAndAListenerCanKeepItClosed) {
     connection.disconnect();
 }
 
+TEST(Dialog, AListenerCanAnswerAFileDialogInstead) {
+    newui::Connection connection = newui::Dialog::onFileDialogOpening().add([&](newui::FileDialogRequest& request) {
+        request.answer = {"one", "two"};
+        return newui::SyncReturn(newui::SyncReturn::Ignored);
+    });
+    newui::FileDialogOptions options;
+    options.filters = {{"A", "*.a"}, {"B", "*.b"}};
+    options.filter = 1;
+    std::string opened;
+    std::string saved;
+    std::string folder;
+    std::vector<std::string> several;
+    std::size_t filter = 7;
+    EXPECT_TRUE(newui::Dialog::showOpenFile(nullptr, options, opened));
+    EXPECT_TRUE(newui::Dialog::showOpenFileMulti(nullptr, options, several));
+    EXPECT_TRUE(newui::Dialog::showSaveFile(nullptr, options, saved, &filter));
+    EXPECT_TRUE(newui::Dialog::showBrowseForFolder(nullptr, options, folder));
+    EXPECT_EQ(opened, "one");
+    EXPECT_EQ(several, (std::vector<std::string>{"one", "two"}));
+    EXPECT_EQ(saved, "one");
+    EXPECT_EQ(filter, 1u);
+    EXPECT_EQ(folder, "one");
+    connection.disconnect();
+}
+
 TEST(Dialog, CloseBeforeShowFinalizesImmediately) {
     newui::Dialog dialog;
 

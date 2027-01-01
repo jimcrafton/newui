@@ -92,8 +92,12 @@ class App:
     QUIET_PERIOD = 1.5         # the person must have left the mouse and keyboard alone this long before input is injected
     QUIET_TIMEOUT = 30.0       # ... and the driver waits this long for that before giving up
     FOREGROUND_TIMEOUT = 3.0   # input waits this long for the app's window to be in front (or uncovered) before it is refused
+    MARK_TIMEOUT = 3.0         # input sent reaches the app within this time
     # Turn the guard off only for an unattended session (a VM or a build machine): the runner's --no-guard does it.
     user_input_guard = True
+    _input_on_its_way = False  # input was sent and is not yet known to have reached the app
+    _input_mark = 0            # number of the last marker key sent (1 to 255)
+    _screen = None             # the screen area when input was first sent
 
     def __init__(self, exe: str, args=(), cwd: Optional[str] = None):
         exe = os.path.abspath(exe)
@@ -234,7 +238,23 @@ class App:
     def wait_idle(self):
         """Blocks until the app has nothing pending (use instead of sleeping after input). Does NOT mean background work
         is done, and cannot be answered while a native menu or dialog is open."""
-        self.ask("idle")
+        reply = self.ask("idle")
+        if not self._input_on_its_way or "inputMark" not in reply:
+            return
+        # SendInput returns before the app has the input, so the app can be idle too early. A marker key sent after it tells.
+        for _ in range(2):
+            interrupted = self.user_input_guard and self._last_input_tick() != self._own_input
+            if interrupted or not self._is_ours(w.GetForegroundWindow()):
+                return                                          # the marker would hide that, or go to another program
+            self._input_mark = self._input_mark % 255 + 1
+            self._send([self._marker(self._input_mark)])
+            deadline = time.monotonic() + self.MARK_TIMEOUT
+            while time.monotonic() < deadline:
+                if self.ask("idle").get("inputMark") == self._input_mark:
+                    self._input_on_its_way = False
+                    return
+                time.sleep(0.002)
+        raise GuiTestError("the input sent did not reach the app within %d s" % (2 * self.MARK_TIMEOUT))
 
     # ---- queries -----------------------------------------------------------------------------------------------
 
@@ -306,6 +326,8 @@ class App:
             if value:
                 return value
             if time.monotonic() > deadline:
+                if self._screen is not None:
+                    self._require_same_screen()
                 raise GuiTestError("timed out after %d s waiting for %s" % (int(timeout), what))
             time.sleep(interval)
 
@@ -336,7 +358,21 @@ class App:
         self._own_input = self._last_input_tick()
         self._have_own_input = True
 
+    @staticmethod
+    def _screen_area():
+        return tuple(w.GetSystemMetrics(m) for m in (w.SM_XVIRTUALSCREEN, w.SM_YVIRTUALSCREEN, w.SM_CXVIRTUALSCREEN, w.SM_CYVIRTUALSCREEN))
+
+    def _require_same_screen(self):
+        """Windows moves the pointer and the windows when a monitor is switched away or changes its resolution."""
+        now = self._screen_area()
+        if self._screen is None:
+            self._screen = now
+        elif now != self._screen:
+            raise GuiTestError("the screen changed during the test: from %dx%d to %dx%d (a monitor switched to another computer?)" %
+                               (self._screen[2:] + now[2:]))
+
     def _require_no_interruption(self):
+        self._require_same_screen()
         if self.user_input_guard and self._have_own_input and self._last_input_tick() != self._own_input:
             raise UserBusyError("mouse or keyboard input from outside the test was detected; stopping")
 
@@ -479,6 +515,15 @@ class App:
             raise GuiTestError("SendInput was blocked (error %d)" % ctypes.get_last_error())
         self._own_input = self._last_input_tick()
         self._have_own_input = True
+        self._input_on_its_way = True
+
+    @staticmethod
+    def _marker(number):
+        """The release of a key that does not exist (0xE8), which the app's automation server takes out and counts."""
+        i = w.INPUT()
+        i.type = w.INPUT_KEYBOARD
+        i.ki.wVk, i.ki.wScan, i.ki.dwFlags = 0xE8, number, w.KEYEVENTF_KEYUP
+        return i
 
     @staticmethod
     def _mouse(flags, data=0, dx=0, dy=0):
@@ -696,6 +741,12 @@ class App:
     # ---- native dialogs ----------------------------------------------------------------------------------------
     # A native file dialog is another top-level window of the app. The input methods above bring the MAIN window to the
     # front first, which would pull it over the dialog: use these while a dialog is up.
+
+    def answer_file_dialog(self, path: str, open_it, timeout: float = 6.0):
+        """open_it (a click, a key) makes the app ask for a file: it gets path, and no file dialog is shown."""
+        self.ask("answerFileDialog", path=path)
+        open_it()
+        self.wait_until(lambda: self.ask("fileDialogAnswers")["waiting"] == 0, "the app to ask for a file", timeout=timeout)
 
     def wait_for_dialog(self, timeout: float = 6.0) -> str:
         """Waits until a standard dialog ("#32770") belonging to the app is the foreground window; returns its class."""

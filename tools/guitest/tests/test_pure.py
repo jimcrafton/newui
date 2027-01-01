@@ -74,6 +74,17 @@ class FrontWindow(unittest.TestCase):
             self.app._keep_presses_apart((self.app._mouse(0x0004), self.app._key(VK["a"])))
             sleep.assert_not_called()
 
+    def test_a_screen_that_changes_during_a_test_is_named_as_the_cause(self):
+        from newui_guitest.app import GuiTestError
+        self.app._screen_area = lambda: (0, 0, 2560, 1440)
+        self.app._require_same_screen()
+        self.app._require_same_screen()
+        self.app._screen_area = lambda: (0, 0, 1920, 1080)
+        with self.assertRaisesRegex(GuiTestError, "the screen changed during the test: from 2560x1440 to 1920x1080"):
+            self.app._require_same_screen()
+        with self.assertRaisesRegex(GuiTestError, "the screen changed"):
+            self.app.wait_until(lambda: False, "a field", timeout=0.0)
+
     def test_releases_and_moves_always_go(self):
         self.check(self.app._key(VK["a"], up=True))
         self.check(self.app._mouse(0x0004))

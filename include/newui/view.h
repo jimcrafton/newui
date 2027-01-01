@@ -639,6 +639,7 @@ namespace newui {
         MouseEventDelegate onNavigateButton;
         MouseEventDelegate onMouseEntered;
         MouseEventDelegate onMouseLeft;
+        // The second press of a double click, in place of onMouseDown. A view nothing listens to this on gets onMouseDown for it.
         MouseEventDelegate onMouseDblClick;
 
 		FocusDelegate onGotFocus;

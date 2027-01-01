@@ -2,6 +2,7 @@
 #include "newui/uicolormanager.h"
 #include "newui/automation.h"
 #include "newui/controls.h"
+#include "newui/dialogs.h"
 #include "automation_platform.h"
 #include "newui/keyboard_constants.h"
 #include "newui/menus.h"
@@ -23,6 +24,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstdio>
+#include <deque>
 #include <future>
 #include <mutex>
 #include <any>
@@ -53,8 +55,11 @@
 //   {"cmd":"table","name":"problems","limit":50}  -> rowCount, columnCount, activeRow (-1: none), rows:[{text,cells,x,y,w,h}] (a TableView)
 //   {"cmd":"segment","name":"modes","index":1}   -> count, selected, label, x/y/w/h of that segment (a SegmentedControl)
 //   {"cmd":"screenshot","name":"root","path":"C:\\x.bmp"}  -> {"ok":true,"path":".."}  (name = a RootView, or a view for the whole window it is in)
+//   {"cmd":"answerFileDialog","path":"C:\\a.png"} -> the next native file dialog is not shown: the app goes on as if this was chosen
+//   {"cmd":"fileDialogAnswers"}                   -> waiting: how many of those have not been used yet
 //   {"cmd":"darkMode","mode":"dark"}              -> the app looks as if the system had switched ("light"; "system" goes back)
-//   {"cmd":"idle"}                                -> replies once the loop has nothing pending
+//   {"cmd":"idle"}                                -> replies once the loop has nothing pending; inputMark: the number of the
+//                                                    driver's last marker key (Windows), so input still on its way is noticed
 //   {"cmd":"pointer"}                             -> hidden (UIInputManager::hidePointer is in force), x, y (screen pixels)
 //   {"cmd":"input","events":[...]}               -> the app delivers the events to itself, in order (Linux/Wayland, where
 //       a driver cannot send input to another program; elsewhere fails, as real input is used). Events:
@@ -729,17 +734,49 @@ std::string inputReply(const Request& request) {
     return reply(request, true, "");
 }
 
+// Paths for the file dialogs to come, in order (UI thread only).
+std::deque<std::string>& fileDialogAnswers() {
+    static std::deque<std::string> answers;
+    return answers;
+}
+
+std::atomic<std::size_t> fileDialogAnswersWaiting{0};   // how many, for the thread that serves the pipe
+
+std::string answerFileDialogReply(const Request& request) {
+    const std::string path = request.text("path");
+    if (path.empty()) {
+        return failure(request, "answerFileDialog needs a path");
+    }
+    static bool listening = false;
+    if (!listening) {
+        listening = true;
+        Dialog::onFileDialogOpening().add([&answers = fileDialogAnswers()](FileDialogRequest& dialog) {
+            if (!dialog.cancelled && dialog.answer.empty() && !answers.empty()) {
+                dialog.answer.push_back(answers.front());
+                answers.pop_front();
+                fileDialogAnswersWaiting = answers.size();
+            }
+            return SyncReturn(SyncReturn::Ignored);
+        });
+    }
+    fileDialogAnswers().push_back(path);
+    fileDialogAnswersWaiting = fileDialogAnswers().size();
+    return reply(request, true, "");
+}
+
+std::atomic<int> lastInputMark{0};
 std::atomic<bool> stopping{false};
 
 std::string runOnLoop(RunLoop& loop, const std::string& line) {
     auto promise = std::make_shared<std::promise<std::string>>();
     std::future<std::string> future = promise->get_future();
     Request request(line);
-    if (request.valid && (request.text("cmd") == "popupMenu" || request.text("cmd") == "hello")) {
+    if (request.valid && (request.text("cmd") == "popupMenu" || request.text("cmd") == "hello" || request.text("cmd") == "fileDialogAnswers")) {
         // A native menu runs its own modal loop on the UI thread, which never picks up posted work, so this one
         // is answered right here (a sent message to the menu window is still dispatched by that loop). "hello"
         // reads nothing of the app, so it is answered here too: an app that asks a question at start (a native
-        // message box, whose loop runs no idle work either) can still be connected to while the question is up.
+        // message box, whose loop runs no idle work either) can still be connected to while the question is up. And
+        // "fileDialogAnswers", which only reads a counter: a file that was given may make the app ask such a question.
         return Automation::handle(line);
     }
     // Idle tasks, not post(): a modal loop (a Dialog's) runs idle work but drops posted thread messages, so a
@@ -756,6 +793,10 @@ std::string runOnLoop(RunLoop& loop, const std::string& line) {
     return future.get();
 }
 
+}
+
+void detail::inputMarkSeen(int mark) {
+    lastInputMark = mark;
 }
 
 std::string Automation::handle(const std::string& requestJson) {
@@ -812,6 +853,12 @@ std::string Automation::handle(const std::string& requestJson) {
     if (cmd == "segment") {
         return segmentReply(request);
     }
+    if (cmd == "answerFileDialog") {
+        return answerFileDialogReply(request);
+    }
+    if (cmd == "fileDialogAnswers") {
+        return reply(request, true, "\"waiting\":" + std::to_string(fileDialogAnswersWaiting.load()));
+    }
     if (cmd == "darkMode") {
         const std::string mode = request.text("mode");
         if (mode != "dark" && mode != "light" && mode != "system") {
@@ -829,7 +876,7 @@ std::string Automation::handle(const std::string& requestJson) {
         return inputReply(request);
     }
     if (cmd == "idle") {
-        return reply(request, true, "");
+        return reply(request, true, "\"inputMark\":" + std::to_string(lastInputMark.load()));
     }
     if (cmd == "pointer") {
         const UIInputManager& input = UIInputManager::instance();

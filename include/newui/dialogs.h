@@ -83,7 +83,8 @@ namespace newui {
     };
 
     // A native file dialog that is about to open. A listener that sets `cancelled` keeps it closed: the call then returns false, as when the
-    // user cancels.
+    // user cancels. One that fills `answer` keeps it closed too, and the call returns that as what the user chose (the first path, for a
+    // dialog of one).
     // @reflect ignore=true
     struct FileDialogRequest {
         enum class Kind { Open, OpenMulti, Save, Folder };
@@ -91,6 +92,7 @@ namespace newui {
         Kind kind = Kind::Open;
         const FileDialogOptions& options;
         bool cancelled = false;
+        std::vector<std::string> answer;
     };
 
     // ------------------------------------------------------------------
