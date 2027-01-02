@@ -256,11 +256,16 @@ Configuring prints which one is used, and stops when a folder is not what it sho
 it. The vendored copy has no float format, so code that needs one goes inside `#if NEWUI_BLEND2D_FLOAT`. A project that adds newui with
 `add_subdirectory()` finds Blend2D's include folder in `NEWUI_BLEND2D_INCLUDE_DIR`.
 
-**The other Blend2D must carry one fix.** MSVC 19.52 at `/O2` compiles the end of `adler32_update_simd()` in
-`blend2d/compression/checksumadler32simdimpl_p.h` wrongly (it drops the modulo of `s2`), and most PNGs written then have a wrong checksum, which
-strict readers refuse. In the vendored copy the two lines `s1 %= kAdler32Divisor;` and `s2 %= kAdler32Divisor;` are moved out of the last
-`if (size)` block, to just before `return s1 | (s2 << 16);`. Writing that block's loop as `for (size_t i = 0; i < size; i++)` over `data[i]` also
-avoids it. `ImageDecode.ReadsEveryRowOfWhatBlend2dWrites` in `newui_tests` tells whether the fix is there.
+**The other Blend2D must carry three fixes** that the vendored copy has:
+
+| Fix | File under `blend2d/` | newui commit |
+| --- | --- | --- |
+| PNG checksum: MSVC 19.52 at `/O2` compiles the end of `adler32_update_simd()` wrongly (it drops the modulo of `s2`), and most PNGs written then have a wrong checksum, which strict readers refuse. The lines `s1 %= kAdler32Divisor;` and `s2 %= kAdler32Divisor;` are moved out of the last `if (size)` block, to just before `return s1 \| (s2 << 16);` | `compression/checksumadler32simdimpl_p.h` | db32554 |
+| Turned or skewed radial gradients were up to a pixel off: `init_radial_gradient()` adds `(xx + yx) * 0.5, (xy + yy) * 0.5` for the pixel centre, not `(xx + xy), (yx + yy)` | `pipeline/pipedefs.cpp` | 93e1205 |
+| Wrong colours where gradient stops lie within one entry of the colour table (AVX2): `interpolate_prgb32_avx2()` needs parentheses, `div255_u16((c_pix \| argb64_a255) * cA)` | `pixelops/interpolation_avx2.cpp` | 93e1205 |
+
+`ImageDecode.ReadsEveryRowOfWhatBlend2dWrites` in `newui_tests` tells whether the first is there. The float fork (`blend2d_gpu_port`) has all three: 07da204
+(checksum), 1e90a3b (radial gradients, its B16) and 8478331 (close stops).
 
 A newer Blend2D or AsmJit may ask for C++20 of everything that links it. newui is C++17 and its `CMakeLists.txt` takes that request away; the
 library itself is still compiled as it asks.
